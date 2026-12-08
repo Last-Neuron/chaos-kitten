@@ -8,10 +8,12 @@ concept they can hand directly to developers.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
 import re
+import shlex
 import textwrap
 from datetime import datetime
 from pathlib import Path
@@ -231,10 +233,37 @@ class PoCGenerator:
 
             # Strip markdown fences if the LLM included them anyway
             code = self._strip_markdown_fences(result)
+            if not self._is_safe_llm_poc(code):
+                logger.warning("LLM PoC failed safety check; falling back to template.")
+                return None
             return code
         except Exception as exc:  # noqa: BLE001
             logger.warning("LLM PoC generation failed: %s", exc)
             return None
+
+    @staticmethod
+    def _is_safe_llm_poc(code: str) -> bool:
+        """Allow only simple httpx/asyncio scripts with no dynamic execution or shell calls."""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return False
+        allowed_imports = {"httpx", "asyncio", "json", "sys"}
+        blocked_names = {"eval", "exec", "compile", "__import__", "open", "system", "popen"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                if any(alias.name.split(".")[0] not in allowed_imports for alias in node.names):
+                    return False
+            elif isinstance(node, ast.ImportFrom):
+                mod = (node.module or "").split(".")[0]
+                if mod not in allowed_imports:
+                    return False
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in blocked_names:
+                    return False
+                if isinstance(node.func, ast.Attribute) and node.func.attr in blocked_names:
+                    return False
+        return True
 
     @staticmethod
     def _strip_markdown_fences(text: str) -> str:
@@ -256,10 +285,8 @@ class PoCGenerator:
         
         is_race = "race" in vuln_type.lower() or "race" in str(finding.get("type", "")).lower()
 
-        # Escape values for safe embedding in a Python source string literal
-        safe_url = self._escape_for_python_string(full_url)
+        # Escape values for safe embedding in a Python docstring
         safe_vuln = self._escape_for_python_string(vuln_type)
-        safe_method = self._escape_for_python_string(method)
 
         if is_race:
             return textwrap.dedent(f"""\
@@ -272,14 +299,16 @@ class PoCGenerator:
                 import asyncio
                 import httpx
 
-                TARGET_URL = "{safe_url}"
+                VULN_TYPE = {vuln_type!r}
+                TARGET_URL = {full_url!r}
+                HTTP_METHOD = {method!r}
                 PAYLOAD = {payload!r}
                 CONCURRENCY = 10
 
                 async def send_request(client, idx):
                     try:
                         resp = await client.request(
-                            method="{safe_method}",
+                            method=HTTP_METHOD,
                             url=TARGET_URL,
                             json=PAYLOAD if PAYLOAD else None,
                         )
@@ -290,7 +319,7 @@ class PoCGenerator:
                         return None
 
                 async def main() -> None:
-                    print(f"[*] Starting concurrent PoC for {safe_vuln}")
+                    print("[*] Starting concurrent PoC for", VULN_TYPE)
                     async with httpx.AsyncClient(timeout=30) as client:
                         tasks = [send_request(client, i) for i in range(CONCURRENCY)]
                         responses = await asyncio.gather(*tasks)
@@ -307,12 +336,14 @@ class PoCGenerator:
                     asyncio.run(main())
             """)
 
-        # Build a curl equivalent (also escaped for inclusion in a docstring)
+        # Build a shell-escaped curl equivalent
+        curl_args = ["curl"]
         if method in ("POST", "PUT", "PATCH"):
-            curl = f"curl -X {method} '{full_url}' -H 'Content-Type: application/json' -d '{payload}'"
+            body = json.dumps(payload) if isinstance(payload, dict | list) else str(payload)
+            curl_args.extend(["-X", method, full_url, "-H", "Content-Type: application/json", "-d", body])
         else:
-            curl = f"curl '{full_url}'"
-        safe_curl = self._escape_for_python_string(curl)
+            curl_args.append(full_url)
+        safe_curl = self._escape_for_python_string(shlex.join(curl_args))
 
         return textwrap.dedent(f"""\
             #!/usr/bin/env python3
@@ -326,16 +357,18 @@ class PoCGenerator:
 
             import httpx
 
-            TARGET_URL = "{safe_url}"
+            VULN_TYPE = {vuln_type!r}
+            TARGET_URL = {full_url!r}
+            HTTP_METHOD = {method!r}
             PAYLOAD = {payload!r}
 
             def main() -> None:
-                print(f"[*] PoC for {safe_vuln}")
-                print(f"[*] Target: {{TARGET_URL}}")
+                print("[*] PoC for", VULN_TYPE)
+                print("[*] Target:", TARGET_URL)
 
                 with httpx.Client(timeout=30) as client:
                     response = client.request(
-                        method="{safe_method}",
+                        method=HTTP_METHOD,
                         url=TARGET_URL,
                         json=PAYLOAD if PAYLOAD else None,
                     )
