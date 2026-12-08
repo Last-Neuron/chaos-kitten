@@ -1,105 +1,72 @@
-# Byte-compiled / optimized / DLL files
+# ---------------------------------------------------------------- Python
 __pycache__/
 *.py[cod]
 *$py.class
-
-# C extensions
 *.so
-
-# Distribution / packaging
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
+/build/
+/dist/
+/sdist/
+/wheels/
 *.egg-info/
-.installed.cfg
+.eggs/
 *.egg
+pip-wheel-metadata/
+.installed.cfg
 
-# PyInstaller
-*.manifest
-*.spec
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
 
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
-
-# Unit test / coverage reports
+# Test / coverage / type-check caches
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
 htmlcov/
 .tox/
 .nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
 .hypothesis/
-.pytest_cache/
-
-# Translations
-*.mo
-*.pot
-
-# Environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# IDEs
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-
-# Jupyter Notebooks
-.ipynb_checkpoints
-
-# mypy
 .mypy_cache/
 .dmypy.json
 dmypy.json
-
-# Ruff
 .ruff_cache/
 
-# OS
-.DS_Store
-Thumbs.db
+# ---------------------------------------------------------------- Node
+node_modules/
+/dashboard/dist/
+/dashboard/dist-demo/
+/website/.next/
+/website/out/
+*.tsbuildinfo
+npm-debug.log*
 
-# Project specific
-reports/
-*.html
-!chaos_kitten/litterbox/templates/*.html
-!website/**/*.html
-chaos-kitten.yaml
-*.log
+# Built dashboard bundle (produced by `npm run build` in dashboard/, shipped in the wheel)
+/chaos_kitten/server/static/*
+!/chaos_kitten/server/static/.gitkeep
 
-# Secrets
-.env.local
-.env.*.local
+# ---------------------------------------------------------------- Chaos Kitten runtime output
+/reports/
+/chaos-kitten-reports/
+*.checkpoint.json
+/scan-summary.md
+/examples/demo_api/*.db
+/examples/demo_api/demo.db
+
+# Local configuration and secrets (example configs live in examples/)
+/chaos-kitten.yaml
+.env
+.env.*
+!.env.example
 secrets.yaml
 *.pem
 *.key
 
-*.db
-
-# Chaos Kitten Artifacts
-.chaos-checkpoint.json
-test_out.txt
-test_resume_out.txt
-temp_test_out.txt
+# ---------------------------------------------------------------- Editors / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

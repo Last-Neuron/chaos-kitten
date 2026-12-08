@@ -1,0 +1,161 @@
+# Hand-written OpenAPI 3.0 fixture exercising the normalizer's edge cases.
+openapi: 3.0
+info:
+  title: Kitten Store
+  version: 1.10
+servers:
+  - url: https://{env}.kitten.example/{basePath}
+    variables:
+      env:
+        default: api
+        enum: [api, staging]
+      basePath:
+        default: v1
+security:
+  - bearerAuth: []
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      tags: [pets]
+      security: []          # explicitly public
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50}
+        - name: status
+          in: query
+          schema: {type: string, enum: [admin, available, sold]}
+        - name: X-Request-Id
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Authorization      # must be ignored per the OAS spec
+          in: header
+          schema: {type: string}
+      responses:
+        200:
+          description: ok
+        default:
+          description: error
+    post:
+      operationId: createPet
+      tags: [pets]
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema: {$ref: '#/components/schemas/Pet'}
+          application/json:
+            schema: {$ref: '#/components/schemas/Pet'}
+            example:
+              name: Whiskers
+              id: 999
+              unknown: dropped
+      responses:
+        201: {description: created}
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema: {type: string}
+        description: path-level
+      - name: verbose
+        in: query
+        schema: {type: boolean}
+    get:
+      operationId: getPet
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: petId
+          in: path
+          schema: {type: integer, format: int64, minimum: 1}
+          description: operation-level
+      responses:
+        200: {description: ok}
+    delete:
+      operationId: deletePet
+      security:
+        - oauth: [pets:admin]
+      responses:
+        204: {description: gone}
+    head:
+      responses:
+        200: {description: ok}
+    options:
+      responses:
+        200: {description: ok}
+  /pets/{petId}/photo:
+    post:
+      operationId: uploadPhoto
+      servers:
+        - url: /uploads
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                caption: {type: string, maxLength: 20}
+      responses:
+        200: {description: ok}
+  /login:
+    post:
+      operationId: login
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        200: {description: ok}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: Bearer, bearerFormat: JWT}
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.kitten.example/token
+          scopes: {pets:admin: admin, pets:read: read}
+    apiKey: {type: apiKey, in: header, name: X-API-Key}
+  schemas:
+    Pet:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, format: int64, readOnly: true}
+        name: {type: string, example: Tom}
+        email: {type: string, format: email}
+        birthday: {type: string, format: date}
+        createdAt: {type: string, format: date-time, readOnly: true}
+        homepage: {type: string, format: uri}
+        uuid: {type: string, format: uuid}
+        role: {type: string, enum: [admin, user]}
+        weight: {type: number, minimum: 0.5, maximum: 20}
+        tags:
+          type: array
+          items: {type: string}
+        owner:
+          allOf:
+            - $ref: '#/components/schemas/Owner'
+            - type: object
+              properties:
+                nickname: {type: string}
+        parent:
+          $ref: '#/components/schemas/Pet'
+    Owner:
+      type: object
+      properties:
+        name: {type: string}
+        phone: {type: string}

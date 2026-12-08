@@ -1,0 +1,104 @@
+{
+  "info": {
+    "_postman_id": "0a6b1c2d-0000-4000-8000-000000000000",
+    "name": "Kitten Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{access_token}}", "type": "string"}]},
+  "variable": [
+    {"key": "base_url", "value": "https://api.kitten.example/v2"},
+    {"key": "access_token", "value": "SUPER-SECRET-COLLECTION-TOKEN"},
+    {"key": "user_id", "value": "42"}
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "auth": {"type": "noauth"},
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{base_url}}/auth/login", "host": ["{{base_url}}"], "path": ["auth", "login"]},
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\": \"admin\", \"password\": \"hunter2\", \"remember\": true}",
+              "options": {"raw": {"language": "json"}}
+            }
+          },
+          "response": [{"name": "ok", "code": 200}]
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Get User",
+          "request": {
+            "method": "GET",
+            "header": [
+              {"key": "X-Trace", "value": "trace-1"},
+              {"key": "X-Disabled", "value": "x", "disabled": true},
+              {"key": "X-NoValue"},
+              {"key": "Authorization", "value": "Bearer {{access_token}}"}
+            ],
+            "url": {
+              "raw": "{{base_url}}/users/:id?expand=profile&api_key=abc123",
+              "host": ["{{base_url}}"],
+              "path": ["users", ":id"],
+              "query": [
+                {"key": "expand", "value": "profile"},
+                {"key": "api_key", "value": "abc123"},
+                {"key": "debug", "value": "1", "disabled": true}
+              ],
+              "variable": [{"key": "id", "value": "{{user_id}}"}]
+            }
+          }
+        },
+        {
+          "name": "Update User (apikey auth)",
+          "request": {
+            "method": "PUT",
+            "auth": {"type": "apikey", "apikey": [{"key": "key", "value": "X-API-Key"}, {"key": "value", "value": "k"}, {"key": "in", "value": "header"}]},
+            "url": "{{base_url}}/users/{{user_id}}/profile/{{unknown_segment}}",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {"key": "display_name", "value": "Kitty"},
+                {"key": "token", "value": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"},
+                {"key": "off", "value": "x", "disabled": true}
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload Avatar",
+          "request": {
+            "method": "POST",
+            "url": "https://files.kitten.example/avatars",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {"key": "file", "type": "file", "src": "/home/someone/cat.png"},
+                {"key": "caption", "value": "meow", "type": "text"}
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "GraphQL",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/graphql",
+        "body": {
+          "mode": "graphql",
+          "graphql": {"query": "query GetCat($id: ID!) { cat(id: $id) { name } }", "variables": "{\"id\": \"7\"}"}
+        }
+      }
+    }
+  ]
+}

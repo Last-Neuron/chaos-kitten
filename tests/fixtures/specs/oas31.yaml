@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info: {title: Thirty-One, version: "2"}
+servers:
+  - url: /api
+paths:
+  /items:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, kind]
+              properties:
+                label: {type: [string, "null"], examples: [first-label]}
+                count: {type: [integer, "null"], exclusiveMinimum: 0, exclusiveMaximum: 5}
+                kind: {const: widget}
+                ratio: {type: number, multipleOf: 0.25, minimum: 2.1}
+                nothing: {type: "null"}
+                choice:
+                  oneOf:
+                    - {type: "null"}
+                    - {type: string, format: ipv4}
+      responses: {"200": {description: ok}}
+webhooks:
+  newItem:
+    post:
+      responses: {"200": {description: ok}}

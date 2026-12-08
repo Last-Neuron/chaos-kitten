@@ -1,0 +1,61 @@
+schema_version: 2
+id: open-redirect
+name: Open Redirect
+category: misconfiguration
+check: open_redirect
+severity: medium
+confidence: firm
+description: >-
+  Detects open (unvalidated) redirects where a user-supplied URL controls where
+  the server sends the client. The open_redirect check targets URL-like fields,
+  sends a canary destination, follows no redirects, and raises a finding only
+  when the response's Location header points at the attacker-controlled canary
+  host. The canary is a reserved example host, so nothing is ever directed at a
+  real third party.
+cwe:
+  - CWE-601
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A01:2021 Broken Access Control"
+targets:
+  locations: [query, body]
+  json_types: [string]
+  fields:
+    - "*redirect*"
+    - "*url*"
+    - "*uri*"
+    - "*next*"
+    - "*return*"
+    - "*returnurl*"
+    - "*dest*"
+    - "*destination*"
+    - "*continue*"
+    - "*target*"
+    - "*callback*"
+    - "*goto*"
+    - "*to*"
+# Canary host is the reserved example.com / .invalid space. The check compares
+# the resolved Location host against the canary; the forms below cover absolute
+# URLs, scheme-relative URLs and parser-confusion bypasses.
+payloads:
+  - value: "https://ck-redirect.example.com/"
+    description: Absolute URL to the canary host.
+  - value: "//ck-redirect.example.com/"
+    description: Scheme-relative URL (common filter bypass).
+  - value: "https:/ck-redirect.example.com/"
+    description: Missing-slash scheme bypass.
+  - value: "https://trusted.invalid@ck-redirect.example.com/"
+    description: Userinfo parser-confusion bypass (lands on the canary host).
+  - value: "/\\ck-redirect.example.com/"
+    description: Backslash scheme-relative bypass.
+remediation: >-
+  Do not redirect to a destination taken directly from user input. Use an
+  allowlist of permitted targets or server-side mapping keys instead of raw
+  URLs; if external redirects are required, validate the host against an
+  allowlist and show an interstitial warning. Reject scheme-relative ("//")
+  and backslash-prefixed values.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"
+  - "https://portswigger.net/kb/issues/00500100_open-redirection-reflected"
+  - "https://cwe.mitre.org/data/definitions/601.html"
+tags: [misconfiguration, open-redirect, owasp-api8]

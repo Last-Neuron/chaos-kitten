@@ -1,0 +1,48 @@
+schema_version: 2
+id: jwt
+name: JWT Validation Weaknesses
+category: authentication
+check: jwt
+severity: critical
+confidence: certain
+description: >-
+  Detects JSON Web Token validation flaws. When the configured bearer token is
+  a JWT, the jwt check mutates that captured token at runtime and replays it:
+  an alg=none / unsigned variant, and a signature-stripped variant. If the
+  server accepts a forged token on an endpoint that rejects a tampered one, the
+  signature is not being verified and the finding is certain. The check also
+  offline-tests the token's HMAC signature against a small list of common weak
+  secrets. It never sends tokens to third parties and forges nothing destructive.
+cwe:
+  - CWE-347
+  - CWE-345
+owasp:
+  - "API2:2023 Broken Authentication"
+  - "A02:2021 Cryptographic Failures"
+targets:
+  locations: [header]
+options:
+  # Mutations the check applies to the live token (behaviour, not raw tokens).
+  mutations:
+    - alg_none
+    - signature_strip
+    - signature_corrupt
+  # Offline weak-secret candidates for HS256 cracking (no network).
+  weak_secrets:
+    - secret
+    - password
+    - "123456"
+    - changeme
+    - jwt
+    - ""
+remediation: >-
+  Verify every JWT's signature with an explicitly pinned algorithm; never
+  accept alg=none and never let the token's own header choose the algorithm (to
+  prevent RS256 to HS256 confusion). Use a strong, random signing key (256-bit+
+  for HMAC) kept out of source control, validate exp/nbf/iss/aud, and do not
+  trust kid/jku/x5u headers to fetch keys from arbitrary locations.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/jwt"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"
+tags: [authentication, jwt, owasp-api2]

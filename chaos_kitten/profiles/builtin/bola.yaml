@@ -1,0 +1,48 @@
+schema_version: 2
+id: bola
+name: Broken Object Level Authorization
+category: access-control
+check: bola
+severity: high
+confidence: tentative
+description: >-
+  Detects Broken Object Level Authorization (BOLA / IDOR), where an object
+  identifier in the request can be changed to access another user's data. This
+  is an endpoint-level differential check, not a payload fuzzer. When a second
+  identity is configured it fetches the first identity's object as the second
+  user and flags success. With only one identity it enumerates adjacent ids and
+  flags distinct, non-error objects (reported tentatively, since ownership
+  cannot be proven without a second identity). Status code alone is never
+  sufficient.
+cwe:
+  - CWE-639
+  - CWE-285
+owasp:
+  - "API1:2023 Broken Object Level Authorization"
+  - "A01:2021 Broken Access Control"
+targets:
+  locations: [path, query]
+# Normalised id-like parameter names this check considers object references.
+options:
+  id_field_patterns:
+    - "id"
+    - "*_id"
+    - "*id"
+    - "uuid"
+    - "guid"
+    - "uid"
+    - "*_ref"
+    - "ref"
+    - "*key"
+remediation: >-
+  Enforce object-level authorization on every request that references an object
+  by id: verify the authenticated principal owns, or is explicitly permitted to
+  access, that specific object before returning or modifying it. Centralise the
+  check in middleware or a policy layer rather than per-handler, and prefer
+  random, unguessable identifiers as defence in depth (not as the control
+  itself).
+references:
+  - "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/access-control/idor"
+tags: [access-control, bola, idor, owasp-api1]

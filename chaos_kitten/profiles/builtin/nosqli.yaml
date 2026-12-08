@@ -1,0 +1,51 @@
+schema_version: 2
+id: nosqli
+name: NoSQL Injection
+category: injection
+check: nosqli
+severity: high
+confidence: firm
+description: >-
+  Detects NoSQL injection (MongoDB-style operator injection) where a JSON
+  value can be replaced by a query operator object such as {"$ne": null}. The
+  nosqli check injects typed operator objects into JSON leaves and looks for an
+  authentication/authorisation differential against the baseline or a database
+  error signature absent from the baseline. Server-side JavaScript ($where)
+  payloads that can loop forever are excluded as denial of service.
+cwe:
+  - CWE-943
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A03:2021 Injection"
+targets:
+  locations: [query, body]
+  json_types: [string, object]
+# Typed JSON operator objects (not strings). The nosqli check injects these as
+# real JSON values via "property"/"replace" semantics.
+payloads:
+  - value: {"$ne": null}
+    description: Not-equal-null operator; the canonical auth-bypass probe.
+  - value: {"$gt": ""}
+    description: Greater-than empty string; matches any value.
+  - value: {"$ne": ""}
+    description: Not-equal empty string differential.
+  - value: {"$regex": ".*"}
+    description: Match-anything regular expression.
+  - value: {"$in": ["admin", "administrator", "root"]}
+    description: Membership probe for privileged identifiers.
+  - value: {"$exists": true}
+    description: Field-exists operator.
+  - value: {"$nin": []}
+    description: Not-in-empty-set (always true) operator.
+remediation: >-
+  Cast every user-supplied value to its expected primitive type before using
+  it in a query (reject objects where a string is expected), so query
+  operators like $ne, $gt and $where can never be injected. Use schema
+  validation at the API boundary, disable server-side JavaScript execution
+  ($where / mapReduce) on the database, and apply least-privilege database
+  accounts.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/nosql-injection"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [injection, nosqli, mongodb, owasp-api8]

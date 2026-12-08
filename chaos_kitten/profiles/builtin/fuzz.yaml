@@ -1,0 +1,35 @@
+schema_version: 2
+id: fuzz
+name: Schema Fuzzing
+category: other
+check: fuzz
+severity: info
+confidence: tentative
+description: >-
+  Schema-aware negative fuzzing. The fuzz check sends boundary, type-confusion,
+  encoding and Unicode edge-case values (from the bundled fuzz_strings wordlist)
+  into injection points and flags responses that reveal unhandled errors
+  (stack traces, 5xx with internal detail) compared to the baseline. It is a
+  robustness and information-disclosure aid, off by default, and reports at info
+  severity: a crash signals a handling bug, not a confirmed vulnerability. The
+  wordlist contains only non-destructive boundary and encoding strings.
+cwe:
+  - CWE-20
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A04:2021 Insecure Design"
+default_enabled: false
+targets:
+  locations: [query, body, path]
+options:
+  wordlist: fuzz_strings
+remediation: >-
+  Validate and coerce all inputs against a strict schema at the API boundary and
+  reject malformed input with a generic 4xx error. Never return stack traces or
+  internal error details to clients; log them server-side instead, and run the
+  service with debug mode disabled in production.
+references:
+  - "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html"
+  - "https://cwe.mitre.org/data/definitions/20.html"
+tags: [fuzzing, robustness, owasp-api8]

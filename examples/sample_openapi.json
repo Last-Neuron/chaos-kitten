@@ -1,308 +1,974 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Chaos Kitten Demo API",
-    "description": "An intentionally vulnerable API for testing Chaos Kitten security scanner",
+    "title": "Vulnerable Kitten Lab",
     "version": "1.0.0",
-    "contact": {
-      "name": "Chaos Kitten Team",
-      "url": "https://github.com/mdhaarishussain/chaos-kitten"
+    "description": "The Chaos Kitten benchmark API. **It is intentionally vulnerable** -- run it\nlocally only (`python examples/demo_api/app.py` binds 127.0.0.1:5000).\n\nEvery endpoint is either a deliberately vulnerable target (tagged\n`vulnerable`) or a safe control (tagged `safe`) on which a good scanner\nmust report nothing beyond passive, host-wide header findings. The\nexpected results are listed in `examples/demo_api/expected_findings.yaml`.\n\nAuthentication: `Authorization: Bearer <token>`. Static demo tokens:\n`alice-token` (user 2) and `bob-token` (user 3); `POST /api/login` returns\na user's token as well.\n\nNote: this document describes the API *as designed*. Where the\nimplementation deviates (e.g. `GET /api/admin/users` is declared\nbearer-secured but does not check tokens), that deviation is the\nvulnerability a scanner is expected to find.\n",
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
     }
   },
   "servers": [
     {
       "url": "http://localhost:5000",
-      "description": "Local development server"
+      "description": "Local lab (python examples/demo_api/app.py, or the Docker image)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "safe",
+      "description": "Safe control endpoints (no vulnerabilities)."
+    },
+    {
+      "name": "vulnerable",
+      "description": "Intentionally vulnerable endpoints."
+    },
+    {
+      "name": "auth",
+      "description": "Authentication and account management."
+    },
+    {
+      "name": "catalog",
+      "description": "Product catalogue."
+    },
+    {
+      "name": "users",
+      "description": "User records."
+    },
+    {
+      "name": "diagnostics",
+      "description": "Debug and diagnostics endpoints."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
     }
   ],
   "paths": {
-    "/api/login": {
-      "post": {
-        "summary": "User login",
-        "description": "Authenticate a user with username and password",
-        "operationId": "login",
-        "tags": ["Authentication"],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["username", "password"],
-                "properties": {
-                  "username": {
-                    "type": "string",
-                    "example": "admin"
-                  },
-                  "password": {
-                    "type": "string",
-                    "example": "password123"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful login",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": { "type": "boolean" },
-                    "message": { "type": "string" },
-                    "user_id": { "type": "integer" },
-                    "role": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Invalid credentials"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      }
-    },
-    "/api/users": {
+    "/": {
       "get": {
-        "summary": "List all users",
-        "description": "Retrieve a list of all users",
-        "operationId": "listUsers",
-        "tags": ["Users"],
-        "responses": {
-          "200": {
-            "description": "List of users",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/User"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/users/{id}": {
-      "get": {
-        "summary": "Get user by ID",
-        "description": "Retrieve a specific user's profile",
-        "operationId": "getUser",
-        "tags": ["Users"],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "User ID"
-          }
+        "operationId": "getLabInfo",
+        "summary": "Lab information",
+        "tags": [
+          "safe"
         ],
+        "security": [],
         "responses": {
           "200": {
-            "description": "User details",
+            "description": "Lab name, version and a pointer to this document.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/User"
+                  "$ref": "#/components/schemas/LabInfo"
                 }
               }
             }
-          },
-          "404": {
-            "description": "User not found"
-          }
-        }
-      }
-    },
-    "/api/search": {
-      "get": {
-        "summary": "Search products",
-        "description": "Search for products by name or description",
-        "operationId": "searchProducts",
-        "tags": ["Products"],
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Search query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Search results",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Product"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/comments": {
-      "get": {
-        "summary": "List comments",
-        "description": "Retrieve all comments",
-        "operationId": "listComments",
-        "tags": ["Comments"],
-        "responses": {
-          "200": {
-            "description": "List of comments",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Comment"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Add a comment",
-        "description": "Create a new comment",
-        "operationId": "addComment",
-        "tags": ["Comments"],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["content"],
-                "properties": {
-                  "user_id": {
-                    "type": "integer",
-                    "example": 1
-                  },
-                  "content": {
-                    "type": "string",
-                    "example": "Great product!"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Comment created"
-          }
-        }
-      }
-    },
-    "/api/products": {
-      "get": {
-        "summary": "List products",
-        "description": "Retrieve all products",
-        "operationId": "listProducts",
-        "tags": ["Products"],
-        "responses": {
-          "200": {
-            "description": "List of products",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Product"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/delete-user/{id}": {
-      "delete": {
-        "summary": "Delete a user",
-        "description": "Admin endpoint to delete a user",
-        "operationId": "deleteUser",
-        "tags": ["Admin"],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "User ID to delete"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "User deleted"
           }
         }
       }
     },
     "/api/health": {
       "get": {
-        "summary": "Health check",
-        "description": "Check if the API is running",
-        "operationId": "healthCheck",
-        "tags": ["System"],
+        "operationId": "getHealth",
+        "summary": "Liveness probe",
+        "tags": [
+          "safe",
+          "diagnostics"
+        ],
+        "security": [],
         "responses": {
           "200": {
-            "description": "API is healthy"
+            "description": "The lab is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products": {
+      "get": {
+        "operationId": "listProducts",
+        "summary": "List all products",
+        "tags": [
+          "safe",
+          "catalog"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The product catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "searchProducts",
+        "summary": "Search products by name or description",
+        "description": "VULN-01: error-based SQL injection in `q` (the query is built by string concatenation).",
+        "tags": [
+          "vulnerable",
+          "catalog"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SearchTerm"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/safe-search": {
+      "get": {
+        "operationId": "safeSearchProducts",
+        "summary": "Search products by name or description (parameterised)",
+        "description": "The safe twin of /api/search; uses bound parameters and escapes LIKE wildcards.",
+        "tags": [
+          "safe",
+          "catalog"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SearchTerm"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/api/greet": {
+      "get": {
+        "operationId": "greet",
+        "summary": "Render a greeting page",
+        "description": "VULN-03: reflected XSS -- `name` is written into the HTML unescaped.",
+        "tags": [
+          "vulnerable"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "Who to greet.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "Whiskers"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An HTML greeting page.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/echo": {
+      "post": {
+        "operationId": "echoMessage",
+        "summary": "Echo a message back as JSON",
+        "description": "Safe control for reflection -- the message is returned JSON-encoded (with `<>&'` escaped) as application/json.",
+        "tags": [
+          "safe"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EchoRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The message, JSON-encoded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EchoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/api/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "Exchange a username and password for a bearer token",
+        "description": "VULN-01: error-based SQL injection in `username` (database errors are returned).\nVULN-02: boolean SQL injection / authentication bypass (`' OR '1'='1' --` logs in as admin).\n",
+        "tags": [
+          "vulnerable",
+          "auth"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Invalid username or password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/register": {
+      "post": {
+        "operationId": "register",
+        "summary": "Create an account",
+        "description": "Creates an ordinary user. The documented request schema has no `role`\nproperty (and forbids additional properties).\nVULN-08: mass assignment -- the server nevertheless accepts, stores and\nreturns a client-supplied `role` (e.g. \"admin\").\n",
+        "tags": [
+          "vulnerable",
+          "auth"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "summary": "The authenticated user's own profile",
+        "description": "Safe control for authentication -- returns 401 without a valid bearer token.",
+        "tags": [
+          "safe",
+          "users"
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/users/{user_id}": {
+      "get": {
+        "operationId": "getUser",
+        "summary": "Fetch a user record",
+        "description": "Requires a bearer token.\nVULN-04: broken object level authorisation -- any authenticated user can read any record.\nVULN-06: sensitive data exposure -- the response includes the password hash.\n",
+        "tags": [
+          "vulnerable",
+          "users"
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "description": "Numeric user id (2 = alice, 3 = bob).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "adminListUsers",
+        "summary": "List all users (administrators only)",
+        "description": "VULN-05: declared bearer-secured, but the server performs no authentication.",
+        "tags": [
+          "vulnerable",
+          "users"
+        ],
+        "responses": {
+          "200": {
+            "description": "All users.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/debug/config": {
+      "get": {
+        "operationId": "getDebugConfig",
+        "summary": "Runtime configuration (debug)",
+        "description": "VULN-07: leaks (fake) AWS and Stripe credentials.",
+        "tags": [
+          "vulnerable",
+          "diagnostics"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The runtime configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugConfig"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files": {
+      "get": {
+        "operationId": "readFile",
+        "summary": "Read a file from the lab's files/ directory",
+        "description": "VULN-09: path traversal -- `name` is joined onto the base directory without normalisation (`../../../../etc/passwd`).",
+        "tags": [
+          "vulnerable"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "File name inside files/ (welcome.txt, cat-facts.txt).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "welcome.txt"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file content.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/redirect": {
+      "get": {
+        "operationId": "redirectTo",
+        "summary": "Redirect to another page",
+        "description": "VULN-12: open redirect -- any absolute URL is accepted as `next`.",
+        "tags": [
+          "vulnerable"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "next",
+            "in": "query",
+            "required": true,
+            "description": "Where to send the browser after the redirect.",
+            "schema": {
+              "type": "string",
+              "format": "uri-reference"
+            },
+            "example": "/api/health"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to `next`.",
+            "headers": {
+              "Location": {
+                "description": "The redirect target.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/api/crash": {
+      "get": {
+        "operationId": "getNapReport",
+        "summary": "Nap statistics report (buggy)",
+        "description": "VULN-11: verbose errors -- with `debug=1` the failure returns a full Python stack trace.",
+        "tags": [
+          "vulnerable",
+          "diagnostics"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "debug",
+            "in": "query",
+            "required": true,
+            "description": "1 = include debugging details in error responses.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ]
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The nap report (never actually returned; the report always fails).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "purrs_per_nap": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The report failed (stack trace as text/plain when debug=1).",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Static demo tokens: alice-token (user 2), bob-token (user 3); or use POST /api/login."
+      }
+    },
+    "parameters": {
+      "SearchTerm": {
+        "name": "q",
+        "in": "query",
+        "required": true,
+        "description": "Text to look for in product names and descriptions.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": "catnip"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is malformed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid bearer token.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Authentication challenge.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The resource does not exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "DatabaseError": {
+        "description": "A database error (its raw message is leaked -- VULN-01).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseError"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
-      "User": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "authentication required"
+          }
+        }
+      },
+      "DatabaseError": {
+        "type": "object",
+        "required": [
+          "error",
+          "detail",
+          "code"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "database error"
+          },
+          "detail": {
+            "type": "string",
+            "example": "sqlite3.OperationalError: unrecognized token: \"'\""
+          },
+          "code": {
+            "type": "string",
+            "example": "SQLITE_ERROR"
+          }
+        }
+      },
+      "LabInfo": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "username": { "type": "string" },
-          "email": { "type": "string", "format": "email" },
-          "role": { "type": "string", "enum": ["user", "admin"] }
+          "name": {
+            "type": "string",
+            "example": "Vulnerable Kitten Lab"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "spec": {
+            "type": "string",
+            "example": "/openapi.yaml"
+          },
+          "warning": {
+            "type": "string"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "ok"
+          },
+          "lab": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
         }
       },
       "Product": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "name": { "type": "string" },
-          "price": { "type": "number", "format": "float" },
-          "description": { "type": "string" }
+          "id": {
+            "type": "integer",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Catnip Premium"
+          },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "example": 29.99
+          },
+          "description": {
+            "type": "string"
+          }
         }
       },
-      "Comment": {
+      "ProductList": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "content": { "type": "string" },
-          "author": { "type": "string" },
-          "created_at": { "type": "string", "format": "date-time" }
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        }
+      },
+      "SearchResults": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        }
+      },
+      "EchoRequest": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "hello kitten"
+          }
+        }
+      },
+      "EchoResponse": {
+        "type": "object",
+        "properties": {
+          "echo": {
+            "type": "string",
+            "example": "hello kitten"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "alice"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "example": "alice-password"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "alice-token"
+          },
+          "token_type": {
+            "type": "string",
+            "example": "Bearer"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "kitten"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 1,
+            "maxLength": 256,
+            "example": "purr-purr-purr"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "kitten@example.com"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 2
+          },
+          "username": {
+            "type": "string",
+            "example": "alice"
+          },
+          "role": {
+            "type": "string",
+            "example": "user"
+          }
+        }
+      },
+      "PublicUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 4
+          },
+          "username": {
+            "type": "string",
+            "example": "kitten"
+          },
+          "email": {
+            "type": "string",
+            "example": "kitten@example.com"
+          },
+          "role": {
+            "type": "string",
+            "example": "user"
+          }
+        }
+      },
+      "UserRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 2
+          },
+          "username": {
+            "type": "string",
+            "example": "alice"
+          },
+          "email": {
+            "type": "string",
+            "example": "alice@example.com"
+          },
+          "role": {
+            "type": "string",
+            "example": "user"
+          },
+          "password_hash": {
+            "type": "string",
+            "description": "Unsalted SHA-256 of the password (exposed -- VULN-06)."
+          }
+        }
+      },
+      "UserList": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicUser"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        }
+      },
+      "DebugConfig": {
+        "type": "object",
+        "description": "Runtime configuration, including (fake) leaked credentials.",
+        "additionalProperties": true,
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "debug": {
+            "type": "boolean"
+          },
+          "database": {
+            "type": "string"
+          }
         }
       }
     }

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.db
+*.sqlite3
+*.sqlite3-journal
+chaos-kitten.demo.yaml
+Dockerfile
+.dockerignore

@@ -1,0 +1,79 @@
+schema_version: 2
+id: deserialization
+name: Insecure Deserialization (probe)
+category: injection
+check: generic
+severity: medium
+confidence: tentative
+description: >-
+  Probes for insecure deserialization using the generic matcher engine. The
+  payloads are non-executing canary probes: they reference a canary class or
+  module that does not exist, or a truncated serialized stream. A vulnerable
+  deserializer reveals itself by emitting a language-specific error (a missing
+  class/module, an unpickling error, a corrupt-stream error) that is absent
+  from the benign baseline. This proves the input is being deserialized without
+  running any gadget chain, exfiltrating data, or executing code.
+
+  Marked experimental and disabled by default: error-signature detection is
+  inherently tentative and noisy, and confirming exploitability needs an
+  out-of-band channel this offline tool does not provide.
+experimental: true
+default_enabled: false
+cwe:
+  - CWE-502
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A08:2021 Software and Data Integrity Failures"
+targets:
+  locations: [body, query]
+  json_types: [string]
+  fields:
+    - "*serial*"
+    - "*pickle*"
+    - "*object*"
+    - "*state*"
+    - "*data*"
+    - "*payload*"
+    - "*session*"
+    - "*viewstate*"
+# Canary probes only: no gadget chains, no code execution, no file or network
+# access. Each merely triggers a deserializer error when the input is processed.
+payloads:
+  - value: "!!python/name:ck_canary_539.Probe"
+    description: PyYAML unsafe-load canary (missing module → import error).
+  - value: "!!python/object/apply:ck_canary_539.probe []"
+    description: PyYAML apply canary (missing module → constructor error).
+  - value: 'O:17:"CkCanaryProbe539":0:{}'
+    description: PHP object-injection canary (undefined class → error).
+  - value: "rO0ABQ=="
+    description: Truncated Java serialization stream header (corrupt-stream error).
+  - value: "--- !ruby/object:CkCanaryProbe539 {}"
+    description: Ruby YAML object canary (undefined class/module → error).
+matchers:
+  - type: regex
+    part: body
+    baseline_absent: true
+    values:
+      - "ModuleNotFoundError"
+      - "yaml\\.constructor\\.ConstructorError"
+      - "could not determine a constructor"
+      - "_pickle\\.UnpicklingError"
+      - "unserialize\\(\\)"
+      - "__PHP_Incomplete_Class"
+      - "Object of class .* could not be"
+      - "java\\.io\\.InvalidClassException"
+      - "java\\.io\\.StreamCorruptedException"
+      - "invalid stream header"
+      - "undefined class/module"
+matchers_condition: or
+remediation: >-
+  Do not deserialize untrusted input into arbitrary objects. Use data-only
+  formats (JSON, with a schema) instead of native serialization; if native
+  serialization is unavoidable, use a safe loader (for example yaml.safe_load,
+  signed and type-restricted deserializers) and enforce an allowlist of
+  permitted classes. Never expose raw deserialization errors to clients.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/deserialization"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [injection, deserialization, experimental, owasp-api8]

@@ -1,0 +1,78 @@
+{
+  "swagger": "2.0",
+  "info": {"title": "Legacy API", "version": "1.0.0"},
+  "host": "api.legacy.example",
+  "basePath": "/v1/",
+  "schemes": ["http", "https"],
+  "consumes": ["application/json"],
+  "securityDefinitions": {
+    "BasicAuth": {"type": "basic"},
+    "Key": {"type": "apiKey", "in": "query", "name": "api_key"},
+    "OAuth": {"type": "oauth2", "flow": "accessCode", "authorizationUrl": "https://x/a", "tokenUrl": "https://x/t", "scopes": {"read": "r"}}
+  },
+  "security": [{"BasicAuth": []}],
+  "parameters": {
+    "PageParam": {"name": "page", "in": "query", "type": "integer", "minimum": 1, "default": 1}
+  },
+  "paths": {
+    "/products": {
+      "get": {
+        "operationId": "listProducts",
+        "parameters": [
+          {"$ref": "#/parameters/PageParam"},
+          {"name": "tags", "in": "query", "type": "array", "items": {"type": "string"}, "collectionFormat": "multi"},
+          {"name": "ids", "in": "query", "type": "array", "items": {"type": "integer"}}
+        ],
+        "security": [{"Key": []}],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/products/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "type": "integer", "format": "int64"}],
+      "put": {
+        "operationId": "updateProduct",
+        "consumes": ["application/xml", "application/json"],
+        "parameters": [
+          {"in": "body", "name": "body", "required": true, "schema": {"$ref": "#/definitions/Product"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      },
+      "head": {"responses": {"200": {"description": "OK"}}}
+    },
+    "/upload": {
+      "post": {
+        "operationId": "uploadFile",
+        "consumes": ["multipart/form-data"],
+        "parameters": [
+          {"name": "file", "in": "formData", "required": true, "type": "file"},
+          {"name": "description", "in": "formData", "type": "string", "maxLength": 10}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/contact": {
+      "post": {
+        "parameters": [
+          {"name": "email", "in": "formData", "required": true, "type": "string", "format": "email"},
+          {"name": "message", "in": "formData", "type": "string"}
+        ],
+        "consumes": ["application/x-www-form-urlencoded"],
+        "security": [],
+        "responses": {"200": {"description": "OK"}}
+      }
+    }
+  },
+  "definitions": {
+    "Product": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "id": {"type": "integer", "readOnly": true},
+        "name": {"type": "string"},
+        "price": {"type": "number", "format": "float", "x-nullable": true},
+        "category": {"$ref": "#/definitions/Category"}
+      }
+    },
+    "Category": {"type": "object", "properties": {"name": {"type": "string"}}}
+  }
+}
