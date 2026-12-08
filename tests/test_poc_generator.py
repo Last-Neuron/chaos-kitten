@@ -232,3 +232,45 @@ class TestLLMGeneration:
         content = open(path).read()
         assert "import httpx" in content  # Template fallback
         assert "SQL Injection" in content
+
+    def test_unsafe_llm_poc_falls_back_to_template(self, poc_dir):
+        """LLM-generated code importing os/subprocess falls back to the safe template."""
+        from unittest.mock import MagicMock, patch
+
+        gen = PoCGenerator(base_url="http://localhost:8080", output_dir=str(poc_dir))
+        gen.llm = MagicMock()
+
+        with patch("langchain_core.prompts.ChatPromptTemplate.from_template") as mock_prompt:
+            mock_chain = MagicMock()
+            mock_chain.invoke.return_value = "import os\nos.system('touch /tmp/pwned')"
+            mock_p = MagicMock()
+            mock_p.__or__ = MagicMock(return_value=MagicMock())
+            mock_p.__or__.return_value.__or__ = MagicMock(return_value=mock_chain)
+            mock_prompt.return_value = mock_p
+
+            path = gen.generate(_make_finding())
+
+        content = open(path).read()
+        assert "os.system" not in content
+        assert "import httpx" in content
+
+
+class TestPoCInjectionSafety:
+    def test_curl_command_shell_escapes_payload(self, generator):
+        import ast
+        import shlex
+
+        payload = "'; touch /tmp/pwned; '"
+        path = generator.generate(_make_finding(payload=payload))
+        content = open(path).read()
+        docstring = ast.get_docstring(ast.parse(content)) or ""
+        curl_line = next(line.strip() for line in docstring.splitlines() if line.strip().startswith("curl "))
+        tokens = shlex.split(curl_line)
+        assert tokens[-1] == payload
+
+    def test_vuln_type_is_not_interpolated_into_fstring(self, generator):
+        evil_vuln = "{__import__('os').system('echo PWNED')}"
+        path = generator.generate(_make_finding(vuln_type=evil_vuln))
+        content = open(path).read()
+        compile(content, path, "exec")
+        assert 'print("[*] PoC for", VULN_TYPE)' in content
