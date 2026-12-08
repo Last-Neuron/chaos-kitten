@@ -16,4 +16,7 @@ __all__ = ["render_json"]
 
 def render_json(result: ScanResult, *, indent: int | None = 2) -> str:
     """Serialize an already prepared ``result`` as pretty JSON (UTF-8 text)."""
-    return json.dumps(result.model_dump(mode="json"), indent=indent, ensure_ascii=False) + "\n"
+    return (
+        json.dumps(result.model_dump(mode="json"), indent=indent, ensure_ascii=False)
+        + "\n"
+    )

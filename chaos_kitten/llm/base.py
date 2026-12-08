@@ -113,12 +113,17 @@ class ProviderError(LLMError):
 
     ``fatal`` marks failures that will not go away by retrying within this
     scan (bad credentials, unknown model, missing permission); the assistant
-    disables itself on the first fatal error.
+    disables itself on the first fatal error. ``refusal`` marks a model that
+    declined one request; that says nothing about the next request, so it does
+    not count towards the consecutive-failure circuit breaker.
     """
 
-    def __init__(self, message: str, *, fatal: bool = False) -> None:
+    def __init__(
+        self, message: str, *, fatal: bool = False, refusal: bool = False
+    ) -> None:
         super().__init__(message)
         self.fatal = fatal
+        self.refusal = refusal
 
 
 class LLMProvider(Protocol):

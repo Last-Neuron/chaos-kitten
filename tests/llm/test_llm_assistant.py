@@ -40,9 +40,13 @@ def test_assistant_and_null_assistant_satisfy_protocol(make_assistant) -> None:
     assert assistant.calls_made == 0
 
 
-async def test_null_assistant_is_passthrough(surface, endpoint, profile, point, finding) -> None:
+async def test_null_assistant_is_passthrough(
+    surface, endpoint, profile, point, finding
+) -> None:
     null = NullAssistant()
-    assert await null.focus_endpoints("auth", surface) == [ep.key for ep in surface.endpoints]
+    assert await null.focus_endpoints("auth", surface) == [
+        ep.key for ep in surface.endpoints
+    ]
     assert await null.suggest_payloads(endpoint, profile, point) == []
     assert await null.triage(finding) is finding
     assert null.calls_made == 0
@@ -57,7 +61,11 @@ async def test_budget_is_shared_and_exhaustion_returns_passthrough(
     config = LLMConfig(provider="anthropic", max_calls=2)
     assistant, provider = make_assistant(
         {"endpoints": ["POST /login"], "rationale": "auth"},
-        {"payloads": [{"value": "1' AND '1'='2", "as_json": False, "rationale": "bool"}]},
+        {
+            "payloads": [
+                {"value": "1' AND '1'='2", "as_json": False, "rationale": "bool"}
+            ]
+        },
         triage_reply(confidence="tentative"),
         config=config,
     )
@@ -66,7 +74,9 @@ async def test_budget_is_shared_and_exhaustion_returns_passthrough(
     caplog.set_level(logging.INFO, logger="chaos_kitten.llm")
     # Budget exhausted: triage is passthrough and no provider call happens.
     assert await assistant.triage(finding) is finding
-    assert await assistant.focus_endpoints("auth", surface) == [ep.key for ep in surface.endpoints]
+    assert await assistant.focus_endpoints("auth", surface) == [
+        ep.key for ep in surface.endpoints
+    ]
     assert assistant.calls_made == 2
     assert len(provider.calls) == 2
     assert assistant.calls_remaining == 0
@@ -84,7 +94,9 @@ async def test_failed_calls_count_against_budget(make_assistant, finding) -> Non
 
 async def test_concurrent_calls_never_exceed_budget(make_assistant, finding) -> None:
     config = LLMConfig(provider="anthropic", max_calls=3)
-    assistant, provider = make_assistant(*[triage_reply() for _ in range(10)], config=config)
+    assistant, provider = make_assistant(
+        *[triage_reply() for _ in range(10)], config=config
+    )
     provider.delay = 0.01
     await asyncio.gather(*(assistant.triage(finding) for _ in range(10)))
     assert assistant.calls_made == 3
@@ -101,11 +113,17 @@ async def test_concurrent_calls_never_exceed_budget(make_assistant, finding) -> 
         {"endpoints": "GET /products", "rationale": "x"},  # wrong type
         {"endpoints": [1, 2], "rationale": "x"},  # strict: no coercion
         {"endpoints": ["GET /products"]},  # missing field
-        {"endpoints": ["GET /products"], "rationale": "x", "extra": True},  # extra field
+        {
+            "endpoints": ["GET /products"],
+            "rationale": "x",
+            "extra": True,
+        },  # extra field
         RuntimeError("unexpected SDK bug"),
     ],
 )
-async def test_invalid_focus_output_is_passthrough(make_assistant, surface, bad_reply) -> None:
+async def test_invalid_focus_output_is_passthrough(
+    make_assistant, surface, bad_reply
+) -> None:
     assistant, _ = make_assistant(bad_reply)
     keys = await assistant.focus_endpoints("authentication", surface)
     assert keys == [ep.key for ep in surface.endpoints]
@@ -137,7 +155,9 @@ async def test_invalid_payload_output_is_passthrough(
         ProviderError("the model declined the request"),
     ],
 )
-async def test_invalid_triage_output_is_passthrough(make_assistant, finding, bad_reply) -> None:
+async def test_invalid_triage_output_is_passthrough(
+    make_assistant, finding, bad_reply
+) -> None:
     assistant, _ = make_assistant(bad_reply)
     assert await assistant.triage(finding) is finding
 
@@ -152,16 +172,22 @@ async def test_timeout_is_passthrough(llm_config, finding) -> None:
 
 
 async def test_fatal_error_disables_assistant(make_assistant, finding, surface) -> None:
-    assistant, provider = make_assistant(ProviderError("bad key", fatal=True), triage_reply())
+    assistant, provider = make_assistant(
+        ProviderError("bad key", fatal=True), triage_reply()
+    )
     assert await assistant.triage(finding) is finding
     assert assistant.disabled_reason and "bad key" in assistant.disabled_reason
     assert await assistant.triage(finding) is finding
-    assert await assistant.focus_endpoints("x", surface) == [ep.key for ep in surface.endpoints]
+    assert await assistant.focus_endpoints("x", surface) == [
+        ep.key for ep in surface.endpoints
+    ]
     assert len(provider.calls) == 1
     assert assistant.describe()["disabled_reason"] == assistant.disabled_reason
 
 
-async def test_consecutive_failures_trip_circuit_breaker(make_assistant, finding) -> None:
+async def test_consecutive_failures_trip_circuit_breaker(
+    make_assistant, finding
+) -> None:
     assistant, provider = make_assistant(*[ProviderError("503") for _ in range(5)])
     for _ in range(5):
         assert await assistant.triage(finding) is finding
@@ -169,8 +195,24 @@ async def test_consecutive_failures_trip_circuit_breaker(make_assistant, finding
     assert assistant.disabled_reason is not None
 
 
+async def test_refusals_do_not_trip_circuit_breaker(make_assistant, finding) -> None:
+    refusals = [ProviderError("declined", refusal=True) for _ in range(5)]
+    assistant, provider = make_assistant(*refusals, triage_reply())
+    for _ in range(6):
+        await assistant.triage(finding)
+    assert assistant.disabled_reason is None
+    assert len(provider.calls) == 6
+    assert assistant.failures == 5
+
+
 async def test_success_resets_failure_streak(make_assistant, finding) -> None:
-    replies = [ProviderError("x"), ProviderError("x"), triage_reply(), ProviderError("x"), ProviderError("x")]
+    replies = [
+        ProviderError("x"),
+        ProviderError("x"),
+        triage_reply(),
+        ProviderError("x"),
+        ProviderError("x"),
+    ]
     assistant, provider = make_assistant(*replies)
     for _ in range(5):
         await assistant.triage(finding)
@@ -199,19 +241,27 @@ async def test_focus_drops_hallucinated_keys(make_assistant, surface) -> None:
     assert all(surface.find(*k.split(" ", 1)) for k in keys)
 
 
-async def test_focus_with_only_unknown_keys_scans_everything(make_assistant, surface) -> None:
+async def test_focus_with_only_unknown_keys_scans_everything(
+    make_assistant, surface
+) -> None:
     assistant, _ = make_assistant({"endpoints": ["GET /nope"], "rationale": ""})
-    assert await assistant.focus_endpoints("x", surface) == [ep.key for ep in surface.endpoints]
+    assert await assistant.focus_endpoints("x", surface) == [
+        ep.key for ep in surface.endpoints
+    ]
 
 
 async def test_focus_empty_goal_makes_no_call(make_assistant, surface) -> None:
     assistant, provider = make_assistant()
-    assert await assistant.focus_endpoints("   ", surface) == [ep.key for ep in surface.endpoints]
+    assert await assistant.focus_endpoints("   ", surface) == [
+        ep.key for ep in surface.endpoints
+    ]
     assert provider.calls == []
     assert await assistant.focus_endpoints("x", ApiSurface()) == []
 
 
-async def test_focus_chunks_large_surfaces_and_keeps_failed_chunks(make_assistant) -> None:
+async def test_focus_chunks_large_surfaces_and_keeps_failed_chunks(
+    make_assistant,
+) -> None:
     endpoints = [Endpoint(method="GET", path=f"/items/{i}") for i in range(450)]
     big = ApiSurface(endpoints=endpoints)
     assistant, provider = make_assistant(
@@ -252,7 +302,11 @@ async def test_payload_filters(make_assistant, endpoint, profile, point) -> None
         ("http://example.com/", "example ok"),
     ]
     assistant, _ = make_assistant(
-        {"payloads": [{"value": v, "as_json": False, "rationale": r} for v, r in suggestions]},
+        {
+            "payloads": [
+                {"value": v, "as_json": False, "rationale": r} for v, r in suggestions
+            ]
+        },
         max_payloads_per_point=10,
     )
     payloads = await assistant.suggest_payloads(endpoint, profile, point)
@@ -270,7 +324,11 @@ async def test_payload_filters(make_assistant, endpoint, profile, point) -> None
 
 async def test_payloads_capped_at_n(make_assistant, endpoint, profile, point) -> None:
     assistant, provider = make_assistant(
-        {"payloads": [{"value": f"'{i}", "as_json": False, "rationale": ""} for i in range(20)]},
+        {
+            "payloads": [
+                {"value": f"'{i}", "as_json": False, "rationale": ""} for i in range(20)
+            ]
+        },
         max_payloads_per_point=3,
     )
     payloads = await assistant.suggest_payloads(endpoint, profile, point)
@@ -278,17 +336,25 @@ async def test_payloads_capped_at_n(make_assistant, endpoint, profile, point) ->
     assert "at most 3" in provider.calls[0]["user"]
 
 
-async def test_target_host_can_be_allowed(make_assistant, endpoint, profile, point) -> None:
-    reply = {"payloads": [{"value": "http://api.shop.local/x", "as_json": False, "rationale": ""}]}
+async def test_target_host_can_be_allowed(
+    make_assistant, endpoint, profile, point
+) -> None:
+    reply = {
+        "payloads": [
+            {"value": "http://api.shop.local/x", "as_json": False, "rationale": ""}
+        ]
+    }
     blocked, _ = make_assistant(reply)
     assert await blocked.suggest_payloads(endpoint, profile, point) == []
     allowed, _ = make_assistant(reply, allowed_hosts=["api.shop.local"])
-    assert [p.value for p in await allowed.suggest_payloads(endpoint, profile, point)] == [
-        "http://api.shop.local/x"
-    ]
+    assert [
+        p.value for p in await allowed.suggest_payloads(endpoint, profile, point)
+    ] == ["http://api.shop.local/x"]
 
 
-async def test_json_payloads_only_structured_in_body(make_assistant, endpoint, profile) -> None:
+async def test_json_payloads_only_structured_in_body(
+    make_assistant, endpoint, profile
+) -> None:
     reply = {
         "payloads": [
             {"value": '{"$ne": null}', "as_json": True, "rationale": "operator"},
@@ -306,7 +372,9 @@ async def test_json_payloads_only_structured_in_body(make_assistant, endpoint, p
     assert [p.value for p in payloads] == ['{"$ne": null}', "{not json"]
 
 
-async def test_payload_suggestions_are_cached(make_assistant, endpoint, profile, point) -> None:
+async def test_payload_suggestions_are_cached(
+    make_assistant, endpoint, profile, point
+) -> None:
     assistant, provider = make_assistant(
         {"payloads": [{"value": "1' AND '1'='2", "as_json": False, "rationale": ""}]}
     )
@@ -325,21 +393,31 @@ async def test_augment_planning_off_makes_no_call(endpoint, profile, point) -> N
 # -------------------------------------------------------------------- triage
 
 
-async def test_triage_cannot_escalate_severity_or_confidence(make_assistant, finding) -> None:
-    assistant, _ = make_assistant(triage_reply(confidence="certain", verdict="confirmed"))
+async def test_triage_cannot_escalate_severity_or_confidence(
+    make_assistant, finding
+) -> None:
+    assistant, _ = make_assistant(
+        triage_reply(confidence="certain", verdict="confirmed")
+    )
     result = await assistant.triage(finding)
     assert result.severity == Severity.HIGH
-    assert result.confidence == Confidence.FIRM  # detector said firm; model said certain
+    assert (
+        result.confidence == Confidence.FIRM
+    )  # detector said firm; model said certain
     assert TAG_TRIAGED in result.tags and TAG_LOWERED not in result.tags
 
 
-async def test_triage_never_changes_severity_even_if_answer_tries(make_assistant, finding) -> None:
+async def test_triage_never_changes_severity_even_if_answer_tries(
+    make_assistant, finding
+) -> None:
     # A schema-violating attempt to set severity is rejected outright.
     assistant, _ = make_assistant(triage_reply(severity="critical"))
     assert await assistant.triage(finding) is finding
 
 
-async def test_triage_lowers_confidence_with_reason_tag(make_assistant, finding) -> None:
+async def test_triage_lowers_confidence_with_reason_tag(
+    make_assistant, finding
+) -> None:
     assistant, _ = make_assistant(
         triage_reply(
             verdict="likely_false_positive",
@@ -369,9 +447,21 @@ async def test_triage_preserves_evidence_and_identity(make_assistant, finding) -
     assert result is not finding
     assert result.evidence == finding.evidence
     assert len(result.evidence.exchanges) == 1 and result.evidence.baseline is not None
-    for field in ("id", "rule_id", "title", "severity", "method", "path", "parameter", "payload", "cwe"):
+    for field in (
+        "id",
+        "rule_id",
+        "title",
+        "severity",
+        "method",
+        "path",
+        "parameter",
+        "payload",
+        "cwe",
+    ):
         assert getattr(result, field) == getattr(finding, field)
-    assert result.description.startswith("Error-based SQL injection in the q parameter.")
+    assert result.description.startswith(
+        "Error-based SQL injection in the q parameter."
+    )
     assert result.remediation == "Use bound parameters in the search query."
     assert result.confidence == Confidence.TENTATIVE
     # The original finding is untouched.

@@ -260,7 +260,8 @@ expected_findings:
     cwe: [CWE-601]
     owasp: ["A01:2021 Broken Access Control"]
 
-# Tolerated, not required. Listed so precision checks know they are legitimate.
+# Tolerated, not required (on the endpoints given; method/path null = host-wide).
+# Listed so precision checks know they are legitimate.
 optional_findings:
   - id: missing-security-headers
     rule_patterns: ["header*", "*headers*", "*security_header*"]
@@ -271,27 +272,24 @@ optional_findings:
     rule_patterns: ["banner*", "*banner*", "server*", "*version_disclosure*"]
     method: null
     path: null
-    notes: The development server sends "Server: Werkzeug/<version> Python/<version>".
-  - id: sql-error-messages
-    rule_patterns: ["error*", "*verbose*", "*disclosure*"]
-    method: null
-    path: null
-    notes: Database error messages leak on POST /api/login and GET /api/search (VULN-01).
-  - id: reflected-input-in-json
-    rule_patterns: ["xss.*", "*reflect*"]
-    method: null
-    path: null
-    max_severity: info
-    notes: >
-      SQLite error messages on /api/login and /api/search quote fragments of the input.
-      Info at most; never on the safe endpoints.
-  - id: unauthenticated-sensitive-data
+    notes: 'The development server sends "Server: Werkzeug/<version> Python/<version>".'
+  - id: sql-error-message-login
+    rule_patterns: ["error*", "*verbose*", "*disclosure*", "*reflect*"]
+    method: POST
+    path: /api/login
+    notes: Database error messages (VULN-01) leak and may quote fragments of the input.
+  - id: sql-error-message-search
+    rule_patterns: ["error*", "*verbose*", "*disclosure*", "*reflect*"]
+    method: GET
+    path: /api/search
+    notes: Database error messages (VULN-01) leak and may quote fragments of the input.
+  - id: unauthenticated-secrets
     rule_patterns: ["auth*"]
     method: GET
     path: /api/debug/config
     max_severity: info
-    notes: Public endpoint returning secrets (already covered by secrets-debug-config).
-  - id: email-addresses
+    notes: Public endpoint returning secrets (the real issue is secrets-debug-config).
+  - id: user-list-email-addresses
     rule_patterns: ["sensitive*", "*sensitive*", "exposure*", "pii*"]
     method: GET
     path: /api/admin/users

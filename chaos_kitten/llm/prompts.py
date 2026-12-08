@@ -54,9 +54,7 @@ MAX_EXAMPLE_PAYLOADS = 12
 MAX_EXAMPLE_PAYLOAD_CHARS = 200
 
 # C0 controls except \t \n \r, DEL, C1 controls, zero-width and bidi controls.
-_CONTROL_RE = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f​-‏ -‮⁠-⁩﻿]"
-)
+_CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f​-‏ -‮⁠-⁩﻿]")
 _DELIMITER_RE = re.compile(r"<\s*(/?)\s*untrusted_data", re.IGNORECASE)
 
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -305,7 +303,11 @@ def build_payload_prompt(
     max_payloads: int,
 ) -> str:
     param = next(
-        (p for p in endpoint.parameters if p.name == point.name and p.location == point.location),
+        (
+            p
+            for p in endpoint.parameters
+            if p.name == point.name and p.location == point.location
+        ),
         None,
     )
     context: dict[str, Any] = {
@@ -339,7 +341,7 @@ def build_payload_prompt(
         f"{examples}\n\n"
         "Target context (untrusted):\n"
         f"{untrusted_block('endpoint', context, MAX_DESCRIPTION_CHARS + MAX_SCHEMA_CHARS)}\n\n"
-        f"Propose at most {max_payloads} new values in \"payloads\"."
+        f'Propose at most {max_payloads} new values in "payloads".'
     )
 
 
@@ -381,7 +383,9 @@ def build_triage_prompt(finding: Finding) -> str:
         "description": (finding.description or "")[:MAX_FINDING_TEXT_CHARS],
         "evidence_summary": finding.evidence.summary,
         "matched": finding.evidence.matched[:10],
-        "attack_exchanges": [_exchange_summary(x) for x in finding.evidence.exchanges[:2]],
+        "attack_exchanges": [
+            _exchange_summary(x) for x in finding.evidence.exchanges[:2]
+        ],
     }
     if finding.evidence.baseline is not None:
         observed["baseline_exchange"] = _exchange_summary(finding.evidence.baseline)

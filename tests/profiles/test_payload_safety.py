@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
+from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.profiles import load_profiles, load_wordlist
 
 # Heuristic for payloads that write, delete or destroy data / shut things down.
@@ -40,9 +42,7 @@ _ALLOWED_DOMAIN = {"example.com", "example.org", "example.net"}
 URL_RE = re.compile(r"https?://([^/\s\"'<>]+)", re.I)
 
 
-def _all_profiles():
-    import os
-
+def _all_profiles() -> list[AttackProfile]:
     from chaos_kitten.profiles import builtin_profile_dir
 
     ids = [

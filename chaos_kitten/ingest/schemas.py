@@ -8,7 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from chaos_kitten.ingest.refs import CIRCULAR_KEY, TRUNCATED_KEY, UNRESOLVED_KEY, is_marker
+from chaos_kitten.ingest.refs import (
+    CIRCULAR_KEY,
+    TRUNCATED_KEY,
+    UNRESOLVED_KEY,
+    is_marker,
+)
 
 _MAX_DEPTH: Final = 64
 _SCALAR_TYPES: Final = ("string", "integer", "number", "boolean")

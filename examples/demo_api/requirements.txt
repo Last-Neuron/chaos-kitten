@@ -1,1 +1,2 @@
-flask>=2.3.0
+# The Vulnerable Kitten Lab needs nothing but Flask (Werkzeug comes with it).
+flask>=2.3,<4

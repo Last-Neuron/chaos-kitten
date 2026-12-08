@@ -81,7 +81,7 @@
     </p>
   </section>
 
-  <section id="summary" class="summary-grid" aria-labelledby="summary-title">
+  <section id="summary" class="summary-grid{% if not v.category_bars %} no-categories{% endif %}" aria-labelledby="summary-title">
     <h2 id="summary-title" class="visually-hidden">Executive summary</h2>
     <div class="card risk-card risk-{{ v.risk.level }}">
       <svg class="gauge" viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Risk score {{ v.risk.score }} out of 100">
@@ -100,7 +100,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card sev-card">
       <h3 class="card-title">Severity distribution</h3>
       <ul class="bars" aria-label="Findings by severity">
         {% for b in v.severity_bars %}
@@ -121,7 +121,7 @@
     </div>
 
     {% if v.category_bars %}
-    <div class="card">
+    <div class="card cat-card">
       <h3 class="card-title">Top categories</h3>
       <ul class="bars" aria-label="Findings by category">
         {% for b in v.category_bars %}

@@ -24,7 +24,7 @@ from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.http import Exchange
 from chaos_kitten.models.scan import ScanResult, ScanStatus
-from chaos_kitten.reporting._redact import mask_header_value
+from chaos_kitten.reporting._redact import mask_body, mask_header_value
 from chaos_kitten.reporting._text import excerpt, neutralize, safe_url, shorten
 from chaos_kitten.reporting.markdown import PROJECT_URL, md_inline
 from chaos_kitten.reporting.summary import risk_score
@@ -133,7 +133,9 @@ def _rule(rule_id: str, findings: Sequence[Finding]) -> dict[str, Any]:
             "text": shorten(worst.description or worst.title, 1_000) or rule_id
         },
         "help": {
-            "text": shorten(worst.remediation or worst.description or worst.title, 2_000)
+            "text": shorten(
+                worst.remediation or worst.description or worst.title, 2_000
+            )
             or rule_id,
             "markdown": _help_markdown(worst),
         },
@@ -191,7 +193,11 @@ def _locate(lines: Sequence[str], method: str | None, path: str | None) -> int:
             nxt = lines[j]
             stripped = nxt.lstrip()
             if stripped and not nxt.lstrip().startswith(("#", "}", "]")):
-                if len(nxt) - len(stripped) <= indent and stripped[:1] in ("/", '"', "'"):
+                if len(nxt) - len(stripped) <= indent and stripped[:1] in (
+                    "/",
+                    '"',
+                    "'",
+                ):
                     break  # next path key at the same level
             if op.match(nxt):
                 return j + 1
@@ -199,13 +205,19 @@ def _locate(lines: Sequence[str], method: str | None, path: str | None) -> int:
     return 1
 
 
-def _headers_dict(headers: Sequence[tuple[str, str]], keep: Sequence[str]) -> dict[str, str]:
+def _headers_dict(
+    headers: Sequence[tuple[str, str]], keep: Sequence[str]
+) -> dict[str, str]:
     out: dict[str, str] = {}
     for name, value in headers:
         clean = neutralize(mask_header_value(name, value, keep))
         key = neutralize(name)
         out[key] = f"{out[key]}, {clean}" if key in out else clean
     return out
+
+
+def _ctype(headers: Sequence[tuple[str, str]]) -> str:
+    return next((v for n, v in headers if n.lower() == "content-type"), "")
 
 
 def _web_objects(exchange: Exchange, keep: Sequence[str]) -> dict[str, Any]:
@@ -220,7 +232,14 @@ def _web_objects(exchange: Exchange, keep: Sequence[str]) -> dict[str, Any]:
             "headers": _headers_dict(record.headers, keep),
         }
         if record.body:
-            request["body"] = {"text": neutralize(excerpt(record.body, _BODY_LIMIT).text)}
+            request["body"] = {
+                "text": neutralize(
+                    excerpt(
+                        mask_body(record.body, _ctype(record.headers), keep),
+                        _BODY_LIMIT,
+                    ).text
+                )
+            }
         out["webRequest"] = request
     response = exchange.response
     if response is not None:
@@ -233,7 +252,14 @@ def _web_objects(exchange: Exchange, keep: Sequence[str]) -> dict[str, Any]:
             "headers": _headers_dict(response.headers, keep),
         }
         if response.body:
-            resp["body"] = {"text": neutralize(excerpt(response.body, _BODY_LIMIT).text)}
+            resp["body"] = {
+                "text": neutralize(
+                    excerpt(
+                        mask_body(response.body, _ctype(response.headers), keep),
+                        _BODY_LIMIT,
+                    ).text
+                )
+            }
         out["webResponse"] = resp
     elif record is not None:
         out["webResponse"] = {"noResponseReceived": True}
@@ -260,8 +286,11 @@ def _result(
     endpoint = finding.endpoint or finding.path or "scan-wide"
     location: dict[str, Any] = {
         "logicalLocations": [
-            {"name": shorten(endpoint, 300), "fullyQualifiedName": shorten(endpoint, 300),
-             "kind": "resource"}
+            {
+                "name": shorten(endpoint, 300),
+                "fullyQualifiedName": shorten(endpoint, 300),
+                "kind": "resource",
+            }
         ]
     }
     if artifact is not None:
@@ -386,4 +415,9 @@ def build_sarif(result: ScanResult, *, spec_text: str | None = None) -> dict[str
 
 def render_sarif(result: ScanResult, *, spec_text: str | None = None) -> str:
     """Serialize :func:`build_sarif` as pretty JSON."""
-    return json.dumps(build_sarif(result, spec_text=spec_text), indent=2, ensure_ascii=False) + "\n"
+    return (
+        json.dumps(
+            build_sarif(result, spec_text=spec_text), indent=2, ensure_ascii=False
+        )
+        + "\n"
+    )

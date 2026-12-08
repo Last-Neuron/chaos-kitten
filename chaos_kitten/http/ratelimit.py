@@ -185,8 +185,12 @@ class RateLimiter:
         """The limiter for ``key`` (an origin such as ``https://api:443``)."""
         limiter = self._hosts.get(key)
         if limiter is None:
-            bucket = TokenBucket(self.rate, self.burst, clock=self._clock, sleep=self._sleep)
-            limiter = HostLimiter(bucket, self.per_host_concurrency, clock=self._clock, sleep=self._sleep)
+            bucket = TokenBucket(
+                self.rate, self.burst, clock=self._clock, sleep=self._sleep
+            )
+            limiter = HostLimiter(
+                bucket, self.per_host_concurrency, clock=self._clock, sleep=self._sleep
+            )
             self._hosts[key] = limiter
         return limiter
 

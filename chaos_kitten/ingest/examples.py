@@ -457,36 +457,39 @@ def _fit_length(text: str, schema: dict[str, Any]) -> str:
     return text
 
 
+def _num(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return None
+
+
 def _pick_number(schema: dict[str, Any], preferred: float, *, integer: bool) -> float | int:
+    """A value near ``preferred`` honouring min/max (incl. exclusive) and multipleOf."""
     lo, hi = -math.inf, math.inf
-    minimum, maximum = schema.get("minimum"), schema.get("maximum")
-    ex_min, ex_max = schema.get("exclusiveMinimum"), schema.get("exclusiveMaximum")
-    step = 1 if integer else 0.01
-    if _is_num(minimum):
-        lo = float(minimum) + (step if ex_min is True else 0)
-    if _is_num(ex_min):
-        lo = max(lo, float(ex_min) + step)
-    if _is_num(maximum):
-        hi = float(maximum) - (step if ex_max is True else 0)
-    if _is_num(ex_max):
-        hi = min(hi, float(ex_max) - step)
+    step = 1.0 if integer else 0.01
+    minimum, maximum = _num(schema.get("minimum")), _num(schema.get("maximum"))
+    raw_ex_min, raw_ex_max = schema.get("exclusiveMinimum"), schema.get("exclusiveMaximum")
+    ex_min, ex_max = _num(raw_ex_min), _num(raw_ex_max)
+    if minimum is not None:
+        lo = minimum + (step if raw_ex_min is True else 0.0)
+    if ex_min is not None:  # OAS 3.1 numeric form
+        lo = max(lo, ex_min + step)
+    if maximum is not None:
+        hi = maximum - (step if raw_ex_max is True else 0.0)
+    if ex_max is not None:
+        hi = min(hi, ex_max - step)
     value = min(max(float(preferred), lo), hi) if lo <= hi else lo
-    multiple = schema.get("multipleOf")
-    if _is_num(multiple) and float(multiple) > 0:
-        m = float(multiple)
-        candidate = math.ceil(value / m) * m
+    multiple = _num(schema.get("multipleOf"))
+    if multiple is not None and multiple > 0:
+        candidate = math.ceil(value / multiple) * multiple
         if candidate > hi:
-            candidate = math.floor(value / m) * m
+            candidate = math.floor(value / multiple) * multiple
         value = candidate
     if not math.isfinite(value):
         value = float(preferred)
     if integer:
         return int(math.ceil(value)) if value < hi else int(math.floor(value))
     return round(value, 6)
-
-
-def _is_num(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 # --------------------------------------------------------------------------- patterns

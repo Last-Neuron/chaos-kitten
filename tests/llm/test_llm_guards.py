@@ -36,6 +36,11 @@ from chaos_kitten.llm.guards import (
         "1 AND BENCHMARK(50000000,MD5(1))",
         "; dd if=/dev/zero of=/dev/sda",
         "; echo x > /etc/passwd",
+        "\uff24\uff32\uff2f\uff30 TABLE users",  # fullwidth homoglyphs (NFKC)
+        "SET @s=0x44524f50; PREPARE st FROM @s; EXECUTE st;",
+        "'; EXEC('sel'+'ect 1')--",
+        "\r\nCONFIG SET dir /var/www\r\n",
+        "| net user hacker P@ss /add",
     ],
 )
 def test_destructive_payloads_are_flagged(payload: str) -> None:

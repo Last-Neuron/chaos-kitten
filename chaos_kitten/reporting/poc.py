@@ -29,7 +29,7 @@ import secrets
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from shlex import quote
-from typing import Any, Union
+from typing import Any
 from urllib.parse import quote as urlquote
 from urllib.parse import unquote_plus, urlencode, urlsplit
 
@@ -48,7 +48,10 @@ from chaos_kitten.reporting._redact import (
     auth_scheme,
     credential_kind,
     header_kind,
+    is_form_type,
+    is_json_type,
     keeps,
+    redact_json,
     sensitive_cookie,
 )
 
@@ -94,8 +97,6 @@ _SKIP_HEADERS = frozenset(
         "accept-encoding",
     }
 )
-_MAX_JSON_NODES = 10_000
-_MAX_JSON_DEPTH = 32
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ class _Var:
             raise ValueError(f"invalid placeholder name {self.name!r}")
 
 
-_Part = Union[str, _Var]
+_Part = str | _Var
 _Word = tuple[_Part, ...]
 
 
@@ -191,29 +192,14 @@ def _redact_json(text: str, keep: Collection[str]) -> _Word:
         return _lit(text)
     marker = "ckph" + secrets.token_hex(8)
     found: dict[str, str] = {}
-    budget = [_MAX_JSON_NODES]
 
-    def walk(node: Any, depth: int) -> Any:
-        budget[0] -= 1
-        if budget[0] < 0 or depth > _MAX_JSON_DEPTH:
-            return node
-        if isinstance(node, dict):
-            out: dict[Any, Any] = {}
-            for key, value in node.items():
-                kind = credential_kind(str(key))
-                if kind and isinstance(value, str) and value and not keeps(value, keep):
-                    token = f"{marker}{len(found)}x"
-                    found[token] = PLACEHOLDERS[kind]
-                    out[key] = token
-                else:
-                    out[key] = walk(value, depth + 1)
-            return out
-        if isinstance(node, list):
-            return [walk(item, depth + 1) for item in node]
-        return node
+    def sentinel(kind: str) -> str:
+        token = f"{marker}{len(found)}x"
+        found[token] = PLACEHOLDERS[kind]
+        return token
 
-    redacted = walk(doc, 0)
-    if not found:
+    redacted, count = redact_json(doc, keep, sentinel)
+    if not count:
         return _lit(text)
     serialized = json.dumps(redacted, ensure_ascii=False)
     pieces = re.split(f"({marker}\\d+x)", serialized)
@@ -221,10 +207,9 @@ def _redact_json(text: str, keep: Collection[str]) -> _Word:
 
 
 def _body_word(body: str, content_type: str, keep: Collection[str]) -> _Word:
-    ct = content_type.split(";", 1)[0].strip().lower()
-    if ct == "application/json" or ct.endswith("+json"):
+    if is_json_type(content_type):
         return _redact_json(body, keep)
-    if ct == "application/x-www-form-urlencoded":
+    if is_form_type(content_type):
         return _merge(_redact_pairs(body, keep))
     return _lit(body)
 
@@ -250,7 +235,9 @@ def _header_word(name: str, value: str, keep: Collection[str]) -> _Word:
         return _merge(parts)
     if low in ("authorization", "proxy-authorization"):
         scheme = auth_scheme(value)
-        var = _Var(PLACEHOLDERS["basic" if (scheme or "").lower() == "basic" else "token"])
+        var = _Var(
+            PLACEHOLDERS["basic" if (scheme or "").lower() == "basic" else "token"]
+        )
         prefix = f"{name}: {scheme} " if scheme else f"{name}: "
         return (prefix, var)
     return (f"{name}: ", _Var(PLACEHOLDERS[kind]))
@@ -297,7 +284,9 @@ def serialize_spec_body(spec: RequestSpec) -> tuple[str | None, str | None]:
     return None, None  # multipart is rendered with -F / --form-string
 
 
-def _spec_url(spec: RequestSpec, base_url: str | None, keep: Collection[str]) -> tuple[_Word, str]:
+def _spec_url(
+    spec: RequestSpec, base_url: str | None, keep: Collection[str]
+) -> tuple[_Word, str]:
     path = spec.path
     for name, value in spec.path_params.items():
         path = path.replace("{" + name + "}", urlquote(str(value), safe=""))
@@ -320,11 +309,15 @@ def _spec_url(spec: RequestSpec, base_url: str | None, keep: Collection[str]) ->
     return _merge(parts), rel + ("?" + query if query else "")
 
 
-def _from_spec(spec: RequestSpec, base_url: str | None, keep: Collection[str]) -> _Request:
+def _from_spec(
+    spec: RequestSpec, base_url: str | None, keep: Collection[str]
+) -> _Request:
     url, raw = _spec_url(spec, base_url, keep)
     headers = list(spec.headers.items())
     if spec.cookies:
-        headers.append(("Cookie", "; ".join(f"{k}={v}" for k, v in spec.cookies.items())))
+        headers.append(
+            ("Cookie", "; ".join(f"{k}={v}" for k, v in spec.cookies.items()))
+        )
     body, default_ct = serialize_spec_body(spec)
     if default_ct and not _content_type(headers):
         headers.append(("Content-Type", default_ct))
@@ -351,7 +344,12 @@ def _from_record(
         if serialized is not None:
             body = serialized
     return _Request(
-        record.method.upper(), _url_word(record.url, keep), record.url, headers, body, multipart
+        record.method.upper(),
+        _url_word(record.url, keep),
+        record.url,
+        headers,
+        body,
+        multipart,
     )
 
 
@@ -364,7 +362,7 @@ def _multipart_lines(body: MultipartBody) -> list[list[_Word]]:
         field = re.sub(r"[=;\"\r\n]", "_", part.field)
         filename = re.sub(r"[\r\n]", " ", part.filename).replace("\\", "\\\\")
         filename = filename.replace('"', '\\"')
-        spec = f"{field}=@chaos-kitten-upload-{i}.bin;filename=\"{filename}\""
+        spec = f'{field}=@chaos-kitten-upload-{i}.bin;filename="{filename}"'
         if _MIME_RE.match(part.content_type or ""):
             spec += f";type={part.content_type}"
         lines.append([_lit("-F"), _lit(spec)])

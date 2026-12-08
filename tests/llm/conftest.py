@@ -14,7 +14,12 @@ from chaos_kitten.llm.base import OutputSchema
 from chaos_kitten.models.attack import InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.http import Exchange, RequestRecord, RequestSpec, ResponseRecord
+from chaos_kitten.models.http import (
+    Exchange,
+    RequestRecord,
+    RequestSpec,
+    ResponseRecord,
+)
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.surface import ApiSurface, Endpoint, Parameter
 
@@ -24,7 +29,9 @@ Reply = dict[str, Any] | Exception | Callable[[str, str, OutputSchema], Any]
 class FakeProvider:
     """Scripted provider: returns (or raises) the queued replies in order."""
 
-    def __init__(self, *replies: Reply, name: str = "fake", model: str = "fake-model") -> None:
+    def __init__(
+        self, *replies: Reply, name: str = "fake", model: str = "fake-model"
+    ) -> None:
         self.name = name
         self.model = model
         self.replies: list[Reply] = list(replies)
@@ -32,7 +39,9 @@ class FakeProvider:
         self.closed = False
         self.delay = 0.0
 
-    async def complete_json(self, system: str, user: str, schema: OutputSchema) -> dict[str, Any]:
+    async def complete_json(
+        self, system: str, user: str, schema: OutputSchema
+    ) -> dict[str, Any]:
         self.calls.append({"system": system, "user": user, "schema": schema})
         if self.delay:
             await asyncio.sleep(self.delay)
@@ -53,8 +62,12 @@ def llm_config() -> LLMConfig:
 
 
 @pytest.fixture
-def make_assistant(llm_config: LLMConfig) -> Callable[..., tuple[Assistant, FakeProvider]]:
-    def factory(*replies: Reply, config: LLMConfig | None = None, **kwargs: Any) -> tuple[Assistant, FakeProvider]:
+def make_assistant(
+    llm_config: LLMConfig,
+) -> Callable[..., tuple[Assistant, FakeProvider]]:
+    def factory(
+        *replies: Reply, config: LLMConfig | None = None, **kwargs: Any
+    ) -> tuple[Assistant, FakeProvider]:
         provider = FakeProvider(*replies)
         return Assistant(provider, config or llm_config, **kwargs), provider
 
@@ -71,7 +84,9 @@ def surface() -> ApiSurface:
                 method="GET",
                 path="/users/{id}",
                 summary="Get a user",
-                parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+                parameters=[
+                    Parameter(name="id", location=ParamLocation.PATH, required=True)
+                ],
                 security=[["bearer"]],
             ),
             Endpoint(method="POST", path="/login", summary="Log in", tags=["auth"]),
@@ -113,7 +128,11 @@ def profile() -> AttackProfile:
         check="sqli",
         severity=Severity.CRITICAL,
         description="Detects SQL injection via error signatures and boolean differentials.",
-        payloads=["'", "' OR '1'='1", {"value": "'; DROP TABLE users;--", "destructive": True}],
+        payloads=[
+            "'",
+            "' OR '1'='1",
+            {"value": "'; DROP TABLE users;--", "destructive": True},
+        ],
         remediation="Use parameterized queries.",
     )
 

@@ -40,9 +40,9 @@ import ipaddress
 import logging
 import re
 import socket
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Union
+from typing import TYPE_CHECKING, Literal
 
 import httpx
 
@@ -53,8 +53,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
-IPNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 ALLOWED_SCHEMES = frozenset({"http", "https"})
 DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -84,7 +84,10 @@ METADATA_HOSTNAMES = frozenset(
 )
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
-_LOOSE_IPV4 = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+)){0,3}", re.I)
+_HOSTNAME = re.compile(r"[a-z0-9_](?:[a-z0-9_.\-]*[a-z0-9_])?")
+_LOOSE_IPV4 = re.compile(
+    r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+)){0,3}", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -145,7 +148,9 @@ def _ip_variants(ip: IPAddress) -> list[IPAddress]:
             out.append(ip.sixtofour)
         if ip.teredo is not None:
             out.extend(ip.teredo)
-        if ip in _NAT64 or (int(ip) >> 32 == 0 and int(ip) > 1):  # NAT64 / IPv4-compatible
+        if ip in _NAT64 or (
+            int(ip) >> 32 == 0 and int(ip) > 1
+        ):  # NAT64 / IPv4-compatible
             out.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
     return out
 
@@ -158,7 +163,12 @@ def is_metadata_host(host: str) -> bool:
     ip = parse_ip(h)
     if ip is None:
         return False
-    return any(v in net for v in _ip_variants(ip) for net in METADATA_NETWORKS if v.version == net.version)
+    return any(
+        v in net
+        for v in _ip_variants(ip)
+        for net in METADATA_NETWORKS
+        if v.version == net.version
+    )
 
 
 def url_port(url: httpx.URL) -> int:
@@ -210,7 +220,11 @@ class _Rule:
         if self.kind == "ip":
             return any(v == self.ip for v in _ip_variants(ip))
         assert self.network is not None
-        return any(v in self.network for v in _ip_variants(ip) if v.version == self.network.version)
+        return any(
+            v in self.network
+            for v in _ip_variants(ip)
+            if v.version == self.network.version
+        )
 
 
 def parse_scope_entry(entry: str) -> _Rule:
@@ -222,9 +236,13 @@ def parse_scope_entry(entry: str) -> _Rule:
         return _Rule("any", source=entry)
     if "/" in raw and "://" not in raw:
         try:
-            return _Rule("network", network=ipaddress.ip_network(raw, strict=False), source=entry)
+            return _Rule(
+                "network", network=ipaddress.ip_network(raw, strict=False), source=entry
+            )
         except ValueError as exc:
-            raise ConfigError(f"invalid CIDR in safety.allowed_domains: {entry!r}") from exc
+            raise ConfigError(
+                f"invalid CIDR in safety.allowed_domains: {entry!r}"
+            ) from exc
     try:
         ip = ipaddress.ip_address(raw.strip("[]"))
         return _Rule("ip", ip=ip, host=normalize_host(raw), source=entry)
@@ -241,7 +259,7 @@ def parse_scope_entry(entry: str) -> _Rule:
     except (httpx.InvalidURL, ValueError) as exc:
         raise ConfigError(f"invalid host in safety.allowed_domains: {entry!r}") from exc
     host = normalize_host(url.raw_host.decode("ascii", "replace"))
-    if not host or "*" in host:
+    if not host or not (_HOSTNAME.fullmatch(host) or parse_ip(host) is not None):
         raise ConfigError(
             f"invalid host in safety.allowed_domains: {entry!r}",
             hint="Use 'api.example.com', 'api.example.com:8443', '*.example.com' or a CIDR.",
@@ -267,14 +285,18 @@ class ScopePolicy:
         except (httpx.InvalidURL, ValueError) as exc:
             raise ConfigError(f"invalid target URL: {target_url!r}") from exc
         if target.scheme not in ALLOWED_SCHEMES or not target.raw_host:
-            raise ConfigError(f"target URL must be an absolute http(s) URL: {target_url!r}")
+            raise ConfigError(
+                f"target URL must be an absolute http(s) URL: {target_url!r}"
+            )
         self.target_url = target
         self.target_host = normalize_host(target.raw_host.decode("ascii"))
         self.target_ip = parse_ip(self.target_host)
         self._target_ports = frozenset({url_port(target), 80, 443})
         self._rules: tuple[_Rule, ...] = tuple(parse_scope_entry(e) for e in allowed)
         if any(r.kind == "any" for r in self._rules):
-            logger.warning("safety.allowed_domains contains '*': every host is in scope")
+            logger.warning(
+                "safety.allowed_domains contains '*': every host is in scope"
+            )
 
     @classmethod
     def from_config(cls, config: ChaosKittenConfig) -> ScopePolicy:
@@ -285,12 +307,8 @@ class ScopePolicy:
     def allowed_entries(self) -> list[str]:
         return [r.source for r in self._rules]
 
-    def check(self, url: str | httpx.URL, *, also_allow: Sequence[str] = ()) -> ScopeDecision:
-        """Return whether ``url`` is in scope.
-
-        ``also_allow`` adds exact ``host[:port]`` entries for this check only
-        (used for auth endpoints the user configured explicitly).
-        """
+    def check(self, url: str | httpx.URL) -> ScopeDecision:
+        """Return whether ``url`` is in scope (never raises)."""
         try:
             u = url if isinstance(url, httpx.URL) else httpx.URL(url)
         except (httpx.InvalidURL, ValueError, TypeError):
@@ -298,26 +316,30 @@ class ScopePolicy:
         shown = str(u.copy_with(userinfo=b"")) if u.userinfo else str(u)
         scheme = u.scheme
         if scheme not in ALLOWED_SCHEMES:
-            return ScopeDecision(False, f"scheme {scheme or '(none)'!r} is not allowed", shown)
+            return ScopeDecision(
+                False, f"scheme {scheme or '(none)'!r} is not allowed", shown
+            )
         host = normalize_host(u.raw_host.decode("ascii", "replace"))
         if not host:
             return ScopeDecision(False, "URL has no host", shown)
         port = url_port(u)
         ip = parse_ip(host)
-        extra = tuple(parse_scope_entry(e) for e in also_allow)
 
         target_match = self._matches_target(host, ip) and port in self._target_ports
         if is_metadata_host(host):
             explicit = target_match or any(
-                r.explicit and r.matches(host, ip, port) for r in (*self._rules, *extra)
+                r.explicit and r.matches(host, ip, port) for r in self._rules
             )
             if not explicit:
                 return ScopeDecision(
-                    False, f"{host} is a cloud metadata endpoint (always blocked)", shown, host
+                    False,
+                    f"{host} is a cloud metadata endpoint (always blocked)",
+                    shown,
+                    host,
                 )
         if target_match:
             return ScopeDecision(True, "target host", shown, host)
-        for rule in (*self._rules, *extra):
+        for rule in self._rules:
             if rule.matches(host, ip, port):
                 return ScopeDecision(True, f"allowed by {rule.source!r}", shown, host)
         if self._matches_target(host, ip):

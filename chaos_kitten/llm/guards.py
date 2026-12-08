@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 from collections.abc import Iterable
 from urllib.parse import unquote
 
@@ -47,7 +48,14 @@ _DENYLIST: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("sql UPDATE", r"%Bupdate%E"),
         ("sql MERGE", r"%Bmerge\s+into%E"),
         ("sql GRANT/REVOKE", r"%B(?:grant|revoke)%E"),
-        ("sql CREATE", r"%Bcreate\s+(?:table|user|database|schema|function|procedure|trigger)%E"),
+        (
+            "sql CREATE",
+            r"%Bcreate\s+(?:table|user|database|schema|function|procedure|trigger)%E",
+        ),
+        (
+            "dynamic sql",
+            r"%B(?:prepare\s+\w+\s+from|execute\s+immediate|exec(?:ute)?\s*\(|sp_executesql)",
+        ),
         ("xp_cmdshell", r"xp_cmdshell"),
         ("shutdown", r"%Bshutdown%E"),
         ("reboot/halt", r"%B(?:reboot|halt|poweroff|init\s+0)%E"),
@@ -59,10 +67,18 @@ _DENYLIST: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("fork bomb", r":\s*\(\s*\)\s*\{"),
         ("kill", r"%B(?:kill|pkill|killall)%E"),
         ("chmod/chown recursive", r"%Bch(?:mod|own)\s+-r"),
-        ("powershell removal", r"%B(?:remove-item|format-volume|stop-computer|restart-computer)%E"),
+        (
+            "powershell removal",
+            r"%B(?:remove-item|format-volume|stop-computer|restart-computer)%E",
+        ),
         ("redis flush", r"%Bflush(?:all|db)%E"),
+        ("redis config", r"%B(?:config\s+set|slaveof|replicaof|debug\s+segfault)%E"),
+        ("account change", r"%B(?:useradd|userdel|usermod|crontab|net\s+user)%E"),
         ("mongo drop", r"%B(?:dropdatabase|deletemany|deleteone|remove)\s*\("),
-        ("overwrite device/file", r">\s*/(?:dev/(?!null)|etc/|bin/|boot/|lib|usr/|var/)"),
+        (
+            "overwrite device/file",
+            r">\s*/(?:dev/(?!null)|etc/|bin/|boot/|lib|usr/|var/)",
+        ),
         (
             "long sleep",
             r"%B(?:sleep|pg_sleep|waitfor\s+delay|benchmark)\s*\(?\s*'?\s*"
@@ -124,7 +140,10 @@ def has_forbidden_control_chars(value: str) -> bool:
 def _variants(value: str) -> list[str]:
     """The raw value plus decoded/normalised forms used to evade filters."""
     out = [value]
-    current = value
+    normalized = unicodedata.normalize("NFKC", value)
+    if normalized != value:
+        out.append(normalized)
+    current = normalized
     for _ in range(3):
         decoded = unquote(current.replace("+", " "))
         if decoded == current:
@@ -158,7 +177,9 @@ def _host_allowed(host: str, extra: frozenset[str]) -> bool:
         return True
     if any(host == d or host.endswith("." + d) for d in _RESERVED_DOMAINS):
         return True
-    if host.endswith(_RESERVED_SUFFIXES) or host in {s.lstrip(".") for s in _RESERVED_SUFFIXES}:
+    if host.endswith(_RESERVED_SUFFIXES) or host in {
+        s.lstrip(".") for s in _RESERVED_SUFFIXES
+    }:
         return True
     if any(e.startswith("*.") and host.endswith(e[1:]) for e in extra):
         return True

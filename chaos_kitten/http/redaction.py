@@ -61,7 +61,16 @@ SENSITIVE_HEADERS = frozenset(
         "xgoogapikey",
     }
 )
-_SENSITIVE_HEADER_PARTS = ("token", "secret", "apikey", "password", "passwd", "session", "auth", "credential")
+_SENSITIVE_HEADER_PARTS = (
+    "token",
+    "secret",
+    "apikey",
+    "password",
+    "passwd",
+    "session",
+    "auth",
+    "credential",
+)
 
 #: Parameter / JSON key names whose values are credentials.
 SENSITIVE_KEYS = frozenset(
@@ -91,7 +100,15 @@ SENSITIVE_KEYS = frozenset(
         "credentials",
     }
 )
-_SENSITIVE_KEY_SUFFIXES = ("token", "secret", "password", "passwd", "apikey", "sessionid", "privatekey")
+_SENSITIVE_KEY_SUFFIXES = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "sessionid",
+    "privatekey",
+)
 
 _JWT = re.compile(r"\b(eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.)([A-Za-z0-9_-]{8,})")
 _AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
@@ -114,7 +131,10 @@ def is_sensitive_header(name: str) -> bool:
     key = normalize_key(name)
     if key in SENSITIVE_HEADERS:
         return True
-    return any(part in key for part in _SENSITIVE_HEADER_PARTS) and key not in {"author", "authority"}
+    return any(part in key for part in _SENSITIVE_HEADER_PARTS) and key not in {
+        "author",
+        "authority",
+    }
 
 
 def is_sensitive_key(name: str) -> bool:
@@ -244,11 +264,15 @@ class Redactor:
         elif isinstance(body, FormBody):
             body = FormBody(fields=[(k, self.redact_value(v)) for k, v in body.fields])
         elif isinstance(body, MultipartBody):
-            body = body.model_copy(update={"fields": [(k, self.redact_value(v)) for k, v in body.fields]})
+            body = body.model_copy(
+                update={"fields": [(k, self.redact_value(v)) for k, v in body.fields]}
+            )
         elif isinstance(body, RawBody):
             body = body.model_copy(update={"content": self.redact_text(body.content)})
         elif isinstance(body, GraphQLBody) and body.variables is not None:
-            body = body.model_copy(update={"variables": self.redact_json(body.variables)})
+            body = body.model_copy(
+                update={"variables": self.redact_json(body.variables)}
+            )
         changed = (
             headers != spec.headers
             or cookies != spec.cookies
@@ -259,7 +283,13 @@ class Redactor:
         if not changed:
             return spec
         return spec.model_copy(
-            update={"headers": headers, "cookies": cookies, "query": query, "path_params": params, "body": body}
+            update={
+                "headers": headers,
+                "cookies": cookies,
+                "query": query,
+                "path_params": params,
+                "body": body,
+            }
         )
 
 
@@ -273,7 +303,13 @@ def config_secrets(config: ChaosKittenConfig) -> list[str]:
             if sep and rest.strip():
                 out.append(rest.strip())
     for ident in config.auth.identities.values():
-        for secret in (ident.token, ident.password, ident.value, ident.client_secret, ident.totp_secret):
+        for secret in (
+            ident.token,
+            ident.password,
+            ident.value,
+            ident.client_secret,
+            ident.totp_secret,
+        ):
             if secret is not None:
                 out.append(secret.get_secret_value())
         out.extend(v.get_secret_value() for v in ident.cookies.values())
@@ -291,7 +327,12 @@ def _sensitive_values(data: Any, key: str | None = None) -> list[str]:
     elif isinstance(data, (list, tuple)):
         for v in data:
             found.extend(_sensitive_values(v, key))
-    elif isinstance(data, (str, int)) and key is not None and is_sensitive_key(key):
+    elif (
+        isinstance(data, (str, int))
+        and not isinstance(data, bool)
+        and key is not None
+        and is_sensitive_key(key)
+    ):
         found.append(str(data))
     return found
 

@@ -30,19 +30,18 @@ import fnmatch
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
+from chaos_kitten.config.schema import ChaosKittenConfig, SafetyConfig
 from chaos_kitten.models.http import ErrorKind, FormBody, RequestSpec
-
-if TYPE_CHECKING:
-    from chaos_kitten.config.schema import ChaosKittenConfig, SafetyConfig
 
 #: Methods that destroy data and are blocked unless destructive mode is on.
 DESTRUCTIVE_METHODS = frozenset({"DELETE", "PURGE"})
 
 #: Headers/parameters commonly honoured as HTTP method overrides.
-METHOD_OVERRIDE_HEADERS = frozenset({"x-http-method-override", "x-http-method", "x-method-override"})
+METHOD_OVERRIDE_HEADERS = frozenset(
+    {"x-http-method-override", "x-http-method", "x-method-override"}
+)
 METHOD_OVERRIDE_PARAMS = frozenset({"_method"})
 
 
@@ -129,7 +128,9 @@ class SafetyPolicy:
         if max_requests is not None and max_requests < 0:
             raise ValueError("max_requests must be >= 0")
         self.destructive_mode = destructive_mode
-        self.exclude_paths = tuple(p for p in (_normalize_pattern(x) for x in exclude_paths) if p)
+        self.exclude_paths = tuple(
+            p for p in (_normalize_pattern(x) for x in exclude_paths) if p
+        )
         self.max_requests = max_requests
         self.max_duration = max_duration
         self.dry_run = dry_run
@@ -144,7 +145,7 @@ class SafetyPolicy:
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> SafetyPolicy:
-        safety = getattr(config, "safety", config)
+        safety = config.safety if isinstance(config, ChaosKittenConfig) else config
         return cls(
             destructive_mode=safety.destructive_mode,
             exclude_paths=safety.exclude_paths,
@@ -204,7 +205,9 @@ class SafetyPolicy:
             for cand in candidates:
                 if fnmatch.fnmatchcase(cand, pattern):
                     return SafetyDecision(
-                        False, f"path matches exclude pattern {pattern!r}", ErrorKind.SAFETY_BLOCKED
+                        False,
+                        f"path matches exclude pattern {pattern!r}",
+                        ErrorKind.SAFETY_BLOCKED,
                     )
         return ALLOW
 
@@ -220,7 +223,11 @@ class SafetyPolicy:
         return 0.0 if self._started is None else self._clock() - self._started
 
     def check_time(self) -> SafetyDecision:
-        if self.max_duration is not None and self._started is not None and self.elapsed >= self.max_duration:
+        if (
+            self.max_duration is not None
+            and self._started is not None
+            and self.elapsed >= self.max_duration
+        ):
             return SafetyDecision(
                 False,
                 f"scan time limit of {self.max_duration:g}s reached",
@@ -235,7 +242,11 @@ class SafetyPolicy:
 
     @property
     def remaining(self) -> int | None:
-        return None if self.max_requests is None else max(0, self.max_requests - self._used)
+        return (
+            None
+            if self.max_requests is None
+            else max(0, self.max_requests - self._used)
+        )
 
     @property
     def exhausted(self) -> bool:

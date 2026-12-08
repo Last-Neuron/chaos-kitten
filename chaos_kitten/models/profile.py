@@ -133,7 +133,13 @@ class Matcher(BaseModel):
             raise ValueError("matcher type 'time' needs 'threshold_ms'")
         if self.type == "regex":
             for v in self.values:
-                re.compile(str(v))
+                # Raise ValueError (not the bare re.error) so pydantic wraps it
+                # in a ValidationError with the field location, instead of
+                # letting re.error escape validation unwrapped.
+                try:
+                    re.compile(str(v))
+                except re.error as exc:
+                    raise ValueError(f"invalid regex {v!r}: {exc}") from exc
         return self
 
 

@@ -68,7 +68,10 @@ _TOP10_2021: dict[int, tuple[str, str]] = {
         "Security Logging and Monitoring Failures",
         "A09_2021-Security_Logging_and_Monitoring_Failures",
     ),
-    10: ("Server-Side Request Forgery", "A10_2021-Server-Side_Request_Forgery_%28SSRF%29"),
+    10: (
+        "Server-Side Request Forgery",
+        "A10_2021-Server-Side_Request_Forgery_%28SSRF%29",
+    ),
 }
 
 

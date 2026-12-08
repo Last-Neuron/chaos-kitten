@@ -74,7 +74,9 @@ class AnthropicProvider:
         self.effort = effort
         self.max_tokens = max_tokens
         # Fallbacks are a first-party API feature; gateways may reject them.
-        self.use_fallbacks = (base_url is None) if use_fallbacks is None else use_fallbacks
+        self.use_fallbacks = (
+            (base_url is None) if use_fallbacks is None else use_fallbacks
+        )
         if client is None:
             import anthropic  # lazy: optional extra
 
@@ -90,7 +92,9 @@ class AnthropicProvider:
         await self._client.close()
 
     def _output_config(self, schema: OutputSchema) -> dict[str, Any]:
-        config: dict[str, Any] = {"format": {"type": "json_schema", "schema": schema.schema}}
+        config: dict[str, Any] = {
+            "format": {"type": "json_schema", "schema": schema.schema}
+        }
         if _supports_effort(self.model):
             config["effort"] = self.effort
         return config
@@ -107,7 +111,11 @@ class AnthropicProvider:
                     model=self.model,
                     max_tokens=self.max_tokens,
                     system=[
-                        {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
+                        {
+                            "type": "text",
+                            "text": system,
+                            "cache_control": {"type": "ephemeral"},
+                        }
                     ],
                     messages=[{"role": "user", "content": user}],
                     output_config=output_config,
@@ -119,21 +127,30 @@ class AnthropicProvider:
                     model=self.model,
                     max_tokens=self.max_tokens,
                     system=[
-                        {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
+                        {
+                            "type": "text",
+                            "text": system,
+                            "cache_control": {"type": "ephemeral"},
+                        }
                     ],
                     messages=[{"role": "user", "content": user}],
                     output_config=output_config,
                 )
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
             raise ProviderError(
-                f"Anthropic rejected the credentials (HTTP {exc.status_code})", fatal=True
+                f"Anthropic rejected the credentials (HTTP {exc.status_code})",
+                fatal=True,
             ) from exc
         except anthropic.NotFoundError as exc:
-            raise ProviderError(f"Anthropic model {self.model!r} not found", fatal=True) from exc
+            raise ProviderError(
+                f"Anthropic model {self.model!r} not found", fatal=True
+            ) from exc
         except anthropic.RateLimitError as exc:
             raise ProviderError("Anthropic rate limit reached") from exc
         except anthropic.APIStatusError as exc:
-            raise ProviderError(f"Anthropic API error (HTTP {exc.status_code})") from exc
+            raise ProviderError(
+                f"Anthropic API error (HTTP {exc.status_code})"
+            ) from exc
         except anthropic.APITimeoutError as exc:
             raise ProviderError("Anthropic request timed out") from exc
         except anthropic.APIConnectionError as exc:
@@ -148,11 +165,15 @@ def _extract_json(response: Any) -> dict[str, Any]:
     if stop_reason == "refusal":
         details = getattr(response, "stop_details", None)
         category = getattr(details, "category", None) if details is not None else None
-        raise ProviderError(f"the model declined the request (category: {category})")
+        raise ProviderError(
+            f"the model declined the request (category: {category})", refusal=True
+        )
     if stop_reason in ("max_tokens", "model_context_window_exceeded"):
         raise ProviderError(f"the answer was cut off ({stop_reason})")
     text = "".join(
-        block.text for block in getattr(response, "content", []) if getattr(block, "type", "") == "text"
+        block.text
+        for block in getattr(response, "content", [])
+        if getattr(block, "type", "") == "text"
     )
     if not text.strip():
         raise ProviderError("the model returned no text")

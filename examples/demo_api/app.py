@@ -51,6 +51,7 @@ import os
 import posixpath
 import secrets
 import shutil
+import signal
 import sqlite3
 import sys
 import tempfile
@@ -59,7 +60,7 @@ import time
 import traceback
 from collections.abc import Mapping
 from pathlib import Path
-from types import MappingProxyType, TracebackType
+from types import FrameType, MappingProxyType, TracebackType
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
@@ -124,16 +125,28 @@ class DemoUser(NamedTuple):
 #: demo scanner config (identities ``default`` and ``user_b``); ``admin`` is the
 #: prize for the SQL injection authentication bypass.
 DEMO_USERS: tuple[DemoUser, ...] = (
-    DemoUser(1, "admin", "Sup3r-Secret-Purr!", "admin@example.com", "admin", "admin-token"),
+    DemoUser(
+        1, "admin", "Sup3r-Secret-Purr!", "admin@example.com", "admin", "admin-token"
+    ),
     DemoUser(2, "alice", "alice-password", "alice@example.com", "user", "alice-token"),
     DemoUser(3, "bob", "bob-password", "bob@example.com", "user", "bob-token"),
 )
 
 _PRODUCTS: tuple[tuple[int, str, float, str], ...] = (
     (1, "Catnip Premium", 29.99, "The finest organic catnip for discerning cats."),
-    (2, "Scratching Post Deluxe", 89.99, "Sisal-wrapped tower with three napping levels."),
+    (
+        2,
+        "Scratching Post Deluxe",
+        89.99,
+        "Sisal-wrapped tower with three napping levels.",
+    ),
     (3, "Laser Pointer 3000", 14.5, "Endless red-dot chasing. Batteries included."),
-    (4, "Cardboard Box (Empty)", 1.0, "Every cat's favourite toy. Sold without contents."),
+    (
+        4,
+        "Cardboard Box (Empty)",
+        1.0,
+        "Every cat's favourite toy. Sold without contents.",
+    ),
 )
 
 #: Content of the lab's real ``files/`` directory (written on every start).
@@ -292,7 +305,9 @@ def _reset_lab_state(root: Path) -> tuple[Path, Path]:
             f"refusing to use non-empty directory {root} as lab data dir "
             "(pass an empty directory or omit data_dir to use a temporary one)"
         )
-    marker.write_text("Vulnerable Kitten Lab data directory (safe to delete)\n", "utf-8")
+    marker.write_text(
+        "Vulnerable Kitten Lab data directory (safe to delete)\n", "utf-8"
+    )
 
     db_path = root / _DB_FILE
     for stale in (db_path, root / (_DB_FILE + "-journal")):
@@ -302,14 +317,18 @@ def _reset_lab_state(root: Path) -> tuple[Path, Path]:
         conn.executescript(_SCHEMA)
         conn.executemany(
             "INSERT INTO users (id, username, password_hash, email, role) VALUES (?, ?, ?, ?, ?)",
-            [(u.id, u.username, hash_password(u.password), u.email, u.role) for u in DEMO_USERS],
+            [
+                (u.id, u.username, hash_password(u.password), u.email, u.role)
+                for u in DEMO_USERS
+            ],
         )
         conn.executemany(
             "INSERT INTO tokens (token, user_id) VALUES (?, ?)",
             [(u.token, u.id) for u in DEMO_USERS],
         )
         conn.executemany(
-            "INSERT INTO products (id, name, price, description) VALUES (?, ?, ?, ?)", _PRODUCTS
+            "INSERT INTO products (id, name, price, description) VALUES (?, ?, ?, ?)",
+            _PRODUCTS,
         )
         conn.commit()
     finally:
@@ -371,7 +390,12 @@ def _html_safe_json(payload: Mapping[str, Any]) -> str:
     if a browser were tricked into sniffing the response as HTML.
     """
     text = json.dumps(payload, ensure_ascii=True)
-    for char, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("'", "\\u0027")):
+    for char, escaped in (
+        ("<", "\\u003c"),
+        (">", "\\u003e"),
+        ("&", "\\u0026"),
+        ("'", "\\u0027"),
+    ):
         text = text.replace(char, escaped)
     return text
 
@@ -421,7 +445,11 @@ def _sql_error_response(exc: Exception) -> Response:
     # VULN-01 (error-based SQL injection oracle): the raw database exception,
     # including the driver class name and SQLite's message, is sent to the client.
     module = type(exc).__module__
-    qualified = type(exc).__qualname__ if module == "builtins" else f"{module}.{type(exc).__qualname__}"
+    qualified = (
+        type(exc).__qualname__
+        if module == "builtins"
+        else f"{module}.{type(exc).__qualname__}"
+    )
     response = jsonify(
         error="database error",
         detail=f"{qualified}: {exc}",
@@ -490,7 +518,9 @@ def _cors(response: Response) -> Response:
         response.headers["Access-Control-Allow-Credentials"] = "true"
         response.vary.add("Origin")
         if request.method == "OPTIONS":
-            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Methods"] = (
+                "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            )
             response.headers["Access-Control-Allow-Headers"] = request.headers.get(
                 "Access-Control-Request-Headers", "Authorization, Content-Type"
             )
@@ -551,7 +581,11 @@ def health() -> Response:
 @lab.get("/api/products")
 def list_products() -> Response:
     """SAFE: static, parameterised listing."""
-    rows = _db().execute("SELECT id, name, price, description FROM products ORDER BY id").fetchall()
+    rows = (
+        _db()
+        .execute("SELECT id, name, price, description FROM products ORDER BY id")
+        .fetchall()
+    )
     return jsonify(products=[_product(r) for r in rows], count=len(rows))
 
 
@@ -575,7 +609,9 @@ def search_products() -> Response:
 def safe_search_products() -> Response:
     """SAFE: the same search done right (bound parameters, escaped LIKE wildcards)."""
     term = _required_arg("q")
-    pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    pattern = (
+        "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    )
     rows = (
         _db()
         .execute(
@@ -594,7 +630,7 @@ def greet() -> Response:
     name = request.args.get("name", "stranger")
     # VULN-03: the parameter is interpolated into HTML without escaping.
     page = (
-        "<!doctype html>\n<html><head><meta charset=\"utf-8\">"
+        '<!doctype html>\n<html><head><meta charset="utf-8">'
         "<title>Kitten Lab greeter</title></head>\n"
         f"<body><h1>Hello, {name}!</h1><p>The kittens say meow.</p></body></html>\n"
     )
@@ -715,11 +751,19 @@ def admin_list_users() -> Response:
     # VULN-05: missing authentication -- no token (let alone an admin role) required.
     rows = (
         _db()
-        .execute("SELECT id, username, email, role FROM users ORDER BY id LIMIT ?", (_QUERY_MAX_ROWS,))
+        .execute(
+            "SELECT id, username, email, role FROM users ORDER BY id LIMIT ?",
+            (_QUERY_MAX_ROWS,),
+        )
         .fetchall()
     )
     users = [
-        {"id": r["id"], "username": r["username"], "email": r["email"], "role": r["role"]}
+        {
+            "id": r["id"],
+            "username": r["username"],
+            "email": r["email"],
+            "role": r["role"],
+        }
         for r in rows
     ]
     return jsonify(users=users, count=len(users))
@@ -903,7 +947,9 @@ def start_lab_server(
     Only loopback hosts are accepted: this helper is meant for tests and demos.
     """
     if not _is_loopback(host):
-        raise ValueError(f"start_lab_server only binds loopback addresses, got {host!r}")
+        raise ValueError(
+            f"start_lab_server only binds loopback addresses, got {host!r}"
+        )
     app = create_app(data_dir)
     handler = _QuietRequestHandler if quiet else WSGIRequestHandler
     server = make_server(host, port, app, threaded=True, request_handler=handler)
@@ -926,6 +972,14 @@ def _banner(host: str, port: int) -> str:
     return "\n".join(lines)
 
 
+def _exit_on_sigterm(signum: int, frame: FrameType | None) -> None:
+    """Turn SIGTERM into a normal exit so atexit removes the temporary data dir.
+
+    (Also needed in containers, where PID 1 ignores SIGTERM without a handler.)
+    """
+    raise SystemExit(0)
+
+
 def main() -> int:
     """Command-line entry point: ``python app.py`` (configured via env vars)."""
     try:
@@ -934,6 +988,7 @@ def main() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     app = create_app()
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
     print(_banner(host, port), file=sys.stderr, flush=True)
     # debug=False always: the Werkzeug debugger is a remote code execution console.
     app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)

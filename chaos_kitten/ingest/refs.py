@@ -33,7 +33,11 @@ from urllib.request import url2pathname
 
 from chaos_kitten.ingest.errors import SpecError
 from chaos_kitten.ingest.jsonpointer import resolve_pointer, split_pointer
-from chaos_kitten.ingest.loader import DEFAULT_MAX_BYTES, load_document_any, read_file_bytes
+from chaos_kitten.ingest.loader import (
+    DEFAULT_MAX_BYTES,
+    load_document_any,
+    read_file_bytes,
+)
 
 log = logging.getLogger(__name__)
 

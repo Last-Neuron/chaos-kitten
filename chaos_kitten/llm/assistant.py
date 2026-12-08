@@ -191,8 +191,9 @@ class Assistant:
 
     def _record_failure(self, feature: str, exc: BaseException) -> None:
         self.failures += 1
-        self._consecutive_failures += 1
         fatal = isinstance(exc, ProviderError) and exc.fatal
+        if not (isinstance(exc, ProviderError) and exc.refusal):
+            self._consecutive_failures += 1
         message = str(exc) or type(exc).__name__
         logger.warning("LLM %s failed (%s); continuing without it", feature, message)
         if fatal:
@@ -203,7 +204,8 @@ class Assistant:
             )
         if self.disabled_reason is not None:
             logger.warning(
-                "LLM assistant disabled for the rest of the scan: %s", self.disabled_reason
+                "LLM assistant disabled for the rest of the scan: %s",
+                self.disabled_reason,
             )
 
     async def _ask(
@@ -225,11 +227,16 @@ class Assistant:
                 )
             answer = answer_type.model_validate(raw)
         except asyncio.TimeoutError:
-            self._record_failure(feature, ProviderError(f"timed out after {self.config.timeout:g}s"))
+            self._record_failure(
+                feature, ProviderError(f"timed out after {self.config.timeout:g}s")
+            )
             return None
         except ValidationError as exc:
             self._record_failure(
-                feature, ProviderError(f"answer did not match the schema ({exc.error_count()} errors)")
+                feature,
+                ProviderError(
+                    f"answer did not match the schema ({exc.error_count()} errors)"
+                ),
             )
             return None
         except Exception as exc:
@@ -296,12 +303,17 @@ class Assistant:
         cache_key = (endpoint.key, profile.id, point.label)
         if cache_key in self._payload_cache:
             return list(self._payload_cache[cache_key])
+        try:
+            prompt = prompts.build_payload_prompt(
+                endpoint, profile, point, max_payloads=self.max_payloads_per_point
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("Could not build the payload prompt: %s", exc)
+            return []
         answer = await self._ask(
             "payload suggestion",
             prompts.PAYLOAD_SYSTEM,
-            prompts.build_payload_prompt(
-                endpoint, profile, point, max_payloads=self.max_payloads_per_point
-            ),
+            prompt,
             prompts.PAYLOAD_SCHEMA,
             PayloadAnswer,
         )
@@ -334,14 +346,18 @@ class Assistant:
                 else:
                     seen.add(key)
             if reason is not None:
-                logger.debug("LLM payload dropped (%s) for profile %s", reason, profile.id)
+                logger.debug(
+                    "LLM payload dropped (%s) for profile %s", reason, profile.id
+                )
                 continue
             rationale = _clean_model_text(suggestion.rationale, 200)
             accepted.append(
                 Payload(
                     value=value,
                     destructive=False,
-                    description=f"AI-suggested: {rationale}" if rationale else "AI-suggested",
+                    description=f"AI-suggested: {rationale}"
+                    if rationale
+                    else "AI-suggested",
                 )
             )
         return accepted
@@ -382,7 +398,11 @@ class Assistant:
             logger.warning("Could not build the triage prompt: %s", exc)
             return finding
         answer = await self._ask(
-            "finding triage", prompts.TRIAGE_SYSTEM, prompt, prompts.TRIAGE_SCHEMA, TriageAnswer
+            "finding triage",
+            prompts.TRIAGE_SYSTEM,
+            prompt,
+            prompts.TRIAGE_SCHEMA,
+            TriageAnswer,
         )
         if answer is None:
             return finding
@@ -419,7 +439,11 @@ class Assistant:
                 f"AI triage lowered confidence from {finding.confidence.value} to "
                 f"{confidence.value}"
             )
-            description = f"{description}\n\n{note}: {reason}" if reason else f"{description}\n\n{note}."
+            description = (
+                f"{description}\n\n{note}: {reason}"
+                if reason
+                else f"{description}\n\n{note}."
+            )
             description = description.strip()
 
         updated = finding.model_copy(
@@ -455,7 +479,10 @@ _IMMUTABLE_FIELDS = (
 
 def _triage_is_safe(original: Finding, updated: Finding) -> bool:
     """Final invariant check: triage may never escalate or lose evidence."""
-    if updated.evidence is not original.evidence and updated.evidence != original.evidence:
+    if (
+        updated.evidence is not original.evidence
+        and updated.evidence != original.evidence
+    ):
         return False
     if updated.confidence.rank > original.confidence.rank:
         return False

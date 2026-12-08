@@ -49,7 +49,11 @@ DEFAULT_MODELS: dict[ProviderName, str] = {
     "openai": DEFAULT_OPENAI_MODEL,
     "ollama": DEFAULT_OLLAMA_MODEL,
 }
-_SDK: dict[ProviderName, str] = {"anthropic": "anthropic", "openai": "openai", "ollama": "openai"}
+_SDK: dict[ProviderName, str] = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "ollama": "openai",
+}
 _KEY_VARS: dict[ProviderName, tuple[str, ...]] = {
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
     "openai": ("OPENAI_API_KEY",),
@@ -113,7 +117,9 @@ def resolve_llm(
         return LLMResolution(None, None, "LLM disabled (llm.max_calls is 0)")
 
     def chosen(provider: ProviderName, key: str | None) -> LLMResolution:
-        return LLMResolution(provider, config.model or DEFAULT_MODELS[provider], None, key)
+        return LLMResolution(
+            provider, config.model or DEFAULT_MODELS[provider], None, key
+        )
 
     if config.provider == "auto":
         notes: list[str] = []
@@ -230,8 +236,11 @@ def create_assistant(
             )
             return None
         except Exception as exc:  # never fail a scan because of the LLM
-            logger.warning("AI assistant off: could not create the %s client (%s)",
-                           resolution.provider, type(exc).__name__)
+            logger.warning(
+                "AI assistant off: could not create the %s client (%s)",
+                resolution.provider,
+                type(exc).__name__,
+            )
             return None
     elif config.provider == "none" or config.max_calls <= 0:
         logger.info("AI assistant off (llm.provider none or llm.max_calls 0)")

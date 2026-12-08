@@ -18,6 +18,7 @@ from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._exchange import exchange_text
 from chaos_kitten.reporting._text import neutralize, paragraphs, safe_url, shorten
+from chaos_kitten.reporting.poc import finding_poc
 from chaos_kitten.reporting.summary import (
     SEVERITY_ORDER,
     duration_seconds,
@@ -58,12 +59,15 @@ _MD_SPECIAL_RE = re.compile(r"([\\`*_{}\[\]()#+!|~>-])")
 _BACKTICK_RUN_RE = re.compile(r"`+")
 
 
-def md_inline(text: str | None, limit: int = 300) -> str:
-    """Escape untrusted text for a single Markdown line or table cell."""
-    flat = shorten(text, limit)
-    escaped = html.escape(flat, quote=False)
+def _md_escape(text: str) -> str:
+    escaped = html.escape(text, quote=False)
     escaped = _MD_SPECIAL_RE.sub(r"\\\1", escaped)
     return escaped.replace("@", "&#64;")
+
+
+def md_inline(text: str | None, limit: int = 300) -> str:
+    """Escape untrusted text for a single Markdown line or table cell."""
+    return _md_escape(shorten(text, limit))
 
 
 def md_code(text: str | None, limit: int = 200) -> str:
@@ -85,7 +89,10 @@ def _md_prose(text: str | None) -> str:
     out = []
     for para in paragraphs(text):
         pieces = [
-            md_code(seg.text, 500) if seg.hit else md_inline(seg.text, 5_000) for seg in para
+            md_code(seg.text, 500)
+            if seg.hit
+            else _md_escape(re.sub(r"\s+", " ", seg.text))
+            for seg in para
         ]
         out.append("".join(pieces))
     return "\n\n".join(out)
@@ -111,14 +118,18 @@ def _links(finding: Finding) -> str:
     items = []
     for cwe in finding.cwe:
         ref = cwe_ref(cwe)
-        items.append(f"[{md_inline(ref.label)}]({ref.url})" if ref.url else md_inline(ref.label))
+        items.append(
+            f"[{md_inline(ref.label)}]({ref.url})" if ref.url else md_inline(ref.label)
+        )
     for owasp in finding.owasp:
         ref = owasp_ref(owasp)
-        items.append(f"[{md_inline(ref.label)}]({ref.url})" if ref.url else md_inline(ref.label))
+        items.append(
+            f"[{md_inline(ref.label)}]({ref.url})" if ref.url else md_inline(ref.label)
+        )
     return " · ".join(items)
 
 
-def _detail(finding: Finding, index: int, include_poc: bool) -> str:
+def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> str:
     endpoint = finding.endpoint or "(scan-wide)"
     lines = [
         "<details>",
@@ -165,12 +176,20 @@ def _detail(finding: Finding, index: int, include_poc: bool) -> str:
             lines += [f"_No response:_ {md_inline(text.error)}", ""]
         lines += ["</details>", ""]
     if include_poc and finding.poc:
-        lines += ["**Proof of concept**", "", md_fence(finding.poc, "bash"), ""]
+        poc = finding.poc
+        if finding.evidence.exchanges:
+            try:
+                poc = finding_poc(finding, base_url=base_url, multiline=True) or poc
+            except Exception:  # noqa: BLE001 - keep the stored single-line PoC
+                poc = finding.poc
+        lines += ["**Proof of concept**", "", md_fence(poc, "bash"), ""]
     if finding.remediation:
         lines += ["**Remediation**", "", _md_prose(finding.remediation), ""]
     refs = [u for u in (safe_url(r) for r in finding.references) if u]
     if refs:
-        lines.append("**References:** " + " · ".join(f"<{html.escape(u)}>" for u in refs[:8]))
+        lines.append(
+            "**References:** " + " · ".join(f"<{html.escape(u)}>" for u in refs[:8])
+        )
         lines.append("")
     lines.append("</details>")
     return "\n".join(lines)
@@ -197,7 +216,9 @@ def _header(result: ScanResult) -> list[str]:
     lines += [
         f"| **Status** | {STATUS_ICON.get(status, '')} {status.value} |",
         f"| **Duration** | {format_duration(duration_seconds(result))} |",
-        f"| **Endpoints** | {endpoints:,}" + (f" ({skipped} skipped)" if skipped else "") + " |",
+        f"| **Endpoints** | {endpoints:,}"
+        + (f" ({skipped} skipped)" if skipped else "")
+        + " |",
         f"| **Requests** | {stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked"
         f" · {stats.requests_failed:,} failed |",
         f"| **Scan ID** | {md_code(result.id)} |",
@@ -210,7 +231,9 @@ def _counts(result: ScanResult) -> list[str]:
     counts = result.counts()
     lines = ["### Findings by severity", "", "| Severity | Count |", "|:--|--:|"]
     for sev in SEVERITY_ORDER:
-        lines.append(f"| {SEVERITY_ICON[sev.value]} {sev.value.capitalize()} | {counts[sev.value]} |")
+        lines.append(
+            f"| {SEVERITY_ICON[sev.value]} {sev.value.capitalize()} | {counts[sev.value]} |"
+        )
     lines += [f"| **Total** | **{len(result.findings)}** |", ""]
     return lines
 
@@ -283,7 +306,7 @@ def render_markdown(
         details = ["### Details", ""]
         shown = 0
         for i, finding in enumerate(findings[:max_details], start=1):
-            block = _detail(finding, i, include_poc)
+            block = _detail(finding, i, include_poc, result.target)
             if len(out) + sum(len(d) + 2 for d in details) + len(block) > budget:
                 break
             details += [block, ""]

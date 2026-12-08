@@ -20,6 +20,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from datetime import timezone
+from urllib.parse import urlsplit
 
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.finding import Finding
@@ -53,7 +54,9 @@ def _finding_details(finding: Finding) -> str:
         lines.append(f"Classes:    {', '.join([*finding.cwe, *finding.owasp])}")
     lines += ["", f"Evidence: {finding.evidence.summary}"]
     if finding.evidence.matched:
-        lines.append("Matched: " + ", ".join(shorten(m, 120) for m in finding.evidence.matched))
+        lines.append(
+            "Matched: " + ", ".join(shorten(m, 120) for m in finding.evidence.matched)
+        )
     if finding.description:
         lines += ["", finding.description]
     if finding.poc:
@@ -74,9 +77,7 @@ def _case_name(finding: Finding) -> str:
     return _x(name, 500)
 
 
-def _suite(
-    parent: ET.Element, name: str, timestamp: str, hostname: str
-) -> ET.Element:
+def _suite(parent: ET.Element, name: str, timestamp: str, hostname: str) -> ET.Element:
     return ET.SubElement(
         parent,
         "testsuite",
@@ -109,8 +110,11 @@ def _finding_suites(
             case = ET.SubElement(
                 suite,
                 "testcase",
-                {"classname": _x(f"chaos_kitten.{f.rule_id}", 300), "name": _case_name(f),
-                 "time": "0"},
+                {
+                    "classname": _x(f"chaos_kitten.{f.rule_id}", 300),
+                    "name": _case_name(f),
+                    "time": "0",
+                },
             )
             _bump(suite, "tests")
             details = _finding_details(f)
@@ -120,7 +124,8 @@ def _finding_suites(
                     "failure",
                     {
                         "message": _x(
-                            f"[{f.severity.value.upper()}/{f.confidence.value}] {f.title}", 500
+                            f"[{f.severity.value.upper()}/{f.confidence.value}] {f.title}",
+                            500,
                         ),
                         "type": f.severity.value,
                     },
@@ -163,11 +168,16 @@ def _scan_suite(root: ET.Element, result: ScanResult, ts: str, host: str) -> Non
     case = ET.SubElement(
         suite,
         "testcase",
-        {"classname": "chaos_kitten.scan", "name": "scan completed",
-         "time": f"{duration_seconds(result):.3f}"},
+        {
+            "classname": "chaos_kitten.scan",
+            "name": "scan completed",
+            "time": f"{duration_seconds(result):.3f}",
+        },
     )
     _bump(suite, "tests")
-    text = "\n".join([f"status: {result.status.value}", *result.errors, *result.warnings])
+    text = "\n".join(
+        [f"status: {result.status.value}", *result.errors, *result.warnings]
+    )
     if result.status == ScanStatus.INCOMPLETE:
         ET.SubElement(
             case, "failure", {"message": "scan incomplete", "type": "incomplete"}
@@ -175,7 +185,9 @@ def _scan_suite(root: ET.Element, result: ScanResult, ts: str, host: str) -> Non
         _bump(suite, "failures")
     elif result.status in (ScanStatus.FAILED, ScanStatus.CANCELLED):
         ET.SubElement(
-            case, "error", {"message": f"scan {result.status.value}", "type": result.status.value}
+            case,
+            "error",
+            {"message": f"scan {result.status.value}", "type": result.status.value},
         ).text = _x(text, 20_000)
         _bump(suite, "errors")
     elif text:
@@ -187,12 +199,12 @@ def render_junit(result: ScanResult, *, fail_on: Severity = Severity.LOW) -> str
     started = result.started_at
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
-    timestamp = started.astimezone(timezone.utc).replace(tzinfo=None).isoformat(
-        timespec="seconds"
+    timestamp = (
+        started.astimezone(timezone.utc)
+        .replace(tzinfo=None)
+        .isoformat(timespec="seconds")
     )
     try:
-        from urllib.parse import urlsplit
-
         host = _x(urlsplit(result.target).hostname or "target", 200)
     except ValueError:
         host = "target"
@@ -205,7 +217,7 @@ def render_junit(result: ScanResult, *, fail_on: Severity = Severity.LOW) -> str
     _coverage_suite(root, result, timestamp, host)
     _scan_suite(root, result, timestamp, host)
 
-    totals = {k: 0 for k in ("tests", "failures", "errors", "skipped")}
+    totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
     for suite in root.iter("testsuite"):
         for key in totals:
             totals[key] += int(suite.get(key, "0"))
@@ -213,4 +225,8 @@ def render_junit(result: ScanResult, *, fail_on: Severity = Severity.LOW) -> str
         root.set(key, str(value))
     root.set("time", f"{duration_seconds(result):.3f}")
     ET.indent(root, space="  ")
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        + ET.tostring(root, encoding="unicode")
+        + "\n"
+    )

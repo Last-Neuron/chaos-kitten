@@ -87,7 +87,7 @@ class _Constructor(yaml.constructor.SafeConstructor):
     def construct_mapping(self, node: Node, deep: bool = False) -> dict[Any, Any]:
         if not isinstance(node, MappingNode):
             raise yaml.constructor.ConstructorError(
-                None, None, f"expected a mapping node, but found {node.id}", node.start_mark
+                None, None, f"expected a mapping node, but found {type(node).__name__}", node.start_mark
             )
         self.flatten_mapping(node)
         mapping: dict[Any, Any] = {}
@@ -99,21 +99,22 @@ class _Constructor(yaml.constructor.SafeConstructor):
             mapping[key] = self.construct_object(value_node, deep=deep)
         return mapping
 
-    def construct_yaml_timestamp(self, node: Node) -> Any:  # type: ignore[override]
+    def construct_yaml_timestamp(self, node: Node) -> Any:
         return str(node.value)
 
-    def construct_yaml_binary(self, node: Node) -> Any:  # type: ignore[override]
+    def construct_yaml_binary(self, node: Node) -> Any:
         return "".join(str(node.value).split())
 
-    def construct_yaml_set(self, node: Node) -> Any:  # type: ignore[override]
+    def construct_yaml_set(self, node: Node) -> Any:
         data: list[Any] = []
         yield data
         data.extend(self.construct_mapping(node).keys())
 
 
-_Constructor.add_constructor(_TIMESTAMP_TAG, _Constructor.construct_yaml_timestamp)
-_Constructor.add_constructor("tag:yaml.org,2002:binary", _Constructor.construct_yaml_binary)
-_Constructor.add_constructor("tag:yaml.org,2002:set", _Constructor.construct_yaml_set)
+_register: Any = _Constructor.add_constructor
+_register(_TIMESTAMP_TAG, _Constructor.construct_yaml_timestamp)
+_register("tag:yaml.org,2002:binary", _Constructor.construct_yaml_binary)
+_register("tag:yaml.org,2002:set", _Constructor.construct_yaml_set)
 
 _CParser: Any = getattr(yaml, "CParser", None)
 
@@ -121,7 +122,7 @@ _CParser: Any = getattr(yaml, "CParser", None)
 def _make_loader_class(*, use_c: bool) -> type[Any]:
     if use_c and _CParser is not None:
 
-        class _CLoader(_CParser, _Constructor, _Resolver):  # type: ignore[misc,valid-type]
+        class _CLoader(_CParser, _Constructor, _Resolver):  # type: ignore[misc]
             def __init__(self, stream: str) -> None:
                 _CParser.__init__(self, stream)
                 _Constructor.__init__(self)

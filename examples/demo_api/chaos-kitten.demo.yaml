@@ -1,0 +1,64 @@
+# Chaos Kitten configuration (schema version 1) for the Vulnerable Kitten Lab.
+#
+#   1. Start the lab:   python examples/demo_api/app.py     (or the Docker image)
+#   2. Scan it:         chaos-kitten scan -c examples/demo_api/chaos-kitten.demo.yaml
+#
+# Run from the repository root (the spec path below is relative to it), or set
+# CHAOS_KITTEN_DEMO_SPEC / CHAOS_KITTEN_DEMO_URL to point elsewhere.
+# Expected results: examples/demo_api/expected_findings.yaml
+
+version: 1
+
+target:
+  base_url: ${CHAOS_KITTEN_DEMO_URL:-http://localhost:5000}
+  spec: ${CHAOS_KITTEN_DEMO_SPEC:-examples/demo_api/openapi.yaml}
+  spec_format: openapi
+
+auth:
+  identities:
+    # alice (user 2): the identity used for normal requests.
+    default:
+      type: bearer
+      token: alice-token
+    # bob (user 3): a second ordinary user; enables cross-user BOLA checks.
+    user_b:
+      type: bearer
+      token: bob-token
+
+executor:
+  max_concurrency: 8
+  per_host_concurrency: 8
+  rate_limit: 50          # requests/second; the lab is local
+  burst: 20
+  timeout:
+    connect: 5
+    read: 15
+    total: 30
+  follow_redirects: false # open-redirect detection needs to see the 302 itself
+
+safety:
+  allowed_domains:
+    - localhost
+    - 127.0.0.1
+  destructive_mode: false
+  max_requests: 5000
+  max_duration: 900       # seconds
+  dry_run: false
+
+scan:
+  intensity: medium
+  passive_checks: true
+  auth_checks: true
+  bola_checks: true
+  mass_assignment_checks: true
+  cors_checks: true
+
+llm:
+  provider: none          # fully offline and deterministic; use "auto" to enable the AI assistant
+
+reporting:
+  formats: [html, json, sarif]
+  output_dir: ./reports/demo
+  min_confidence: tentative
+  include_poc: true
+  include_exchanges: true

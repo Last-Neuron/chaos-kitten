@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -171,6 +172,10 @@ def _build_profile(doc: dict[str, Any], *, file: str) -> AttackProfile:
             f"{file}: invalid profile",
             hint=f"field '{field}': {msg}",
         ) from exc
+    except re.error as exc:
+        # Defensive: a schema regex that slips through unwrapped should still
+        # surface as a ProfileError rather than a bare re.error.
+        raise ProfileError(f"{file}: invalid regular expression: {exc}") from exc
 
     if profile.check not in VALID_CHECKS:
         raise ProfileError(

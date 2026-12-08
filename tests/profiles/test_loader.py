@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from chaos_kitten.exceptions import ProfileError
+from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.profiles import (
     VALID_CHECKS,
     ProfileIssue,
@@ -17,7 +18,6 @@ from chaos_kitten.profiles import (
     validate_profile_dir,
 )
 
-
 # ----------------------------------------------------------------- builtin load
 
 
@@ -27,7 +27,7 @@ def test_builtin_dir_exists() -> None:
     assert any(e.name.endswith(".yaml") for e in d.iterdir())
 
 
-def test_default_load_returns_only_default_enabled(all_builtin) -> None:
+def test_default_load_returns_only_default_enabled(all_builtin: list[AttackProfile]) -> None:
     defaults = load_profiles()
     assert defaults, "default load should not be empty"
     assert all(p.default_enabled for p in defaults)
@@ -38,7 +38,7 @@ def test_default_load_returns_only_default_enabled(all_builtin) -> None:
     assert default_ids.isdisjoint(disabled)
 
 
-def test_every_builtin_loads_and_validates(all_builtin, builtin_ids) -> None:
+def test_every_builtin_loads_and_validates(all_builtin: list[AttackProfile], builtin_ids: list[str]) -> None:
     assert len(all_builtin) == len(builtin_ids)
     for p in all_builtin:
         assert p.schema_version == 2
@@ -46,12 +46,12 @@ def test_every_builtin_loads_and_validates(all_builtin, builtin_ids) -> None:
         assert p.references, f"{p.id} has no references"
 
 
-def test_builtin_ids_unique(all_builtin) -> None:
+def test_builtin_ids_unique(all_builtin: list[AttackProfile]) -> None:
     ids = [p.id for p in all_builtin]
     assert len(ids) == len(set(ids))
 
 
-def test_builtin_checks_are_valid(all_builtin) -> None:
+def test_builtin_checks_are_valid(all_builtin: list[AttackProfile]) -> None:
     for p in all_builtin:
         assert p.check in VALID_CHECKS, f"{p.id} uses unknown check {p.check!r}"
 
@@ -65,7 +65,7 @@ def test_builtin_result_is_sorted_by_id() -> None:
 # -------------------------------------------------------------- selection logic
 
 
-def test_include_by_id(all_builtin) -> None:
+def test_include_by_id(all_builtin: list[AttackProfile]) -> None:
     got = load_profiles(include=["sqli"])
     assert [p.id for p in got] == ["sqli"]
 
@@ -132,7 +132,7 @@ def test_strict_raises_on_invalid_extra_dir(tmp_path: Path) -> None:
         load_profiles(extra_dirs=[d], strict=True)
 
 
-def test_non_strict_skips_invalid_extra_dir(tmp_path: Path, caplog) -> None:
+def test_non_strict_skips_invalid_extra_dir(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     d = tmp_path / "bad"
     d.mkdir()
     (d / "x.yaml").write_text("id: 1\nnot: valid\n", encoding="utf-8")
@@ -162,6 +162,13 @@ def test_invalid_profile_error_has_file_and_field(invalid_file: Path) -> None:
     err = exc.value
     assert invalid_file.name in err.message  # file is named
     assert err.hint and "severity" in err.hint  # offending field reported
+
+
+def test_uncompilable_regex_rejected(bad_regex_file: Path) -> None:
+    # A generic profile whose matcher regex does not compile must fail loading
+    # (regex compilation happens inside the schema validators).
+    with pytest.raises(ProfileError):
+        load_profile_file(bad_regex_file)
 
 
 def test_unknown_check_rejected(tmp_path: Path) -> None:
@@ -198,7 +205,7 @@ def test_validate_dir_reports_file_and_message(
     assert bad and bad[0].message
 
 
-def test_validate_dir_detects_duplicate_ids(tmp_path: Path, valid_extra_dir) -> None:
+def test_validate_dir_detects_duplicate_ids(tmp_path: Path, valid_extra_dir: Path) -> None:
     text = (valid_extra_dir / "custom.yaml").read_text(encoding="utf-8")
     (tmp_path / "a.yaml").write_text(text, encoding="utf-8")
     (tmp_path / "b.yaml").write_text(text, encoding="utf-8")

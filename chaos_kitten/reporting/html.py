@@ -45,7 +45,7 @@ from chaos_kitten.reporting._text import (
     shorten,
 )
 from chaos_kitten.reporting.markdown import PROJECT_URL, format_duration
-from chaos_kitten.reporting.poc import placeholders_in
+from chaos_kitten.reporting.poc import finding_poc, placeholders_in
 from chaos_kitten.reporting.summary import (
     SEVERITY_ORDER,
     RiskScore,
@@ -192,7 +192,11 @@ def _status_class(status: int | None) -> str:
 
 
 def _exchange_view(
-    exchange: Exchange, dom_id: str, label: str, keep: Sequence[str], focus: Sequence[str]
+    exchange: Exchange,
+    dom_id: str,
+    label: str,
+    keep: Sequence[str],
+    focus: Sequence[str],
 ) -> ExchangeView:
     text = exchange_text(exchange, keep=keep, focus=focus)
     req_note = None
@@ -204,11 +208,19 @@ def _exchange_view(
     if text.response is not None:
         notes = []
         if text.response_omitted:
-            notes.append(f"{text.response_omitted:,} characters omitted from this excerpt")
+            notes.append(
+                f"{text.response_omitted:,} characters omitted from this excerpt"
+            )
         if text.response_truncated_by_scanner:
-            notes.append(f"body truncated by the scanner ({text.response_size:,} bytes total)")
+            notes.append(
+                f"body truncated by the scanner ({text.response_size:,} bytes total)"
+            )
         resp_note = ("; ".join(notes).capitalize() + ".") if notes else None
-    status_text = f"{text.status} {text.reason}".strip() if text.status is not None else "No response"
+    status_text = (
+        f"{text.status} {text.reason}".strip()
+        if text.status is not None
+        else "No response"
+    )
     return ExchangeView(
         dom_id=dom_id,
         label=label,
@@ -224,7 +236,19 @@ def _exchange_view(
     )
 
 
-def _finding_view(index: int, finding: Finding, include_poc: bool) -> FindingView:
+def _display_poc(finding: Finding, base_url: str) -> str | None:
+    """Multi-line PoC for humans; falls back to the stored single-line one."""
+    if finding.evidence.exchanges:
+        try:
+            return finding_poc(finding, base_url=base_url, multiline=True)
+        except Exception:  # noqa: BLE001 - never let one record break the report
+            return finding.poc
+    return finding.poc
+
+
+def _finding_view(
+    index: int, finding: Finding, include_poc: bool, base_url: str
+) -> FindingView:
     dom_id = f"finding-{index}"
     keep = [finding.payload] if finding.payload else []
     matched = [neutralize(m) for m in finding.evidence.matched if isinstance(m, str)]
@@ -233,7 +257,9 @@ def _finding_view(index: int, finding: Finding, include_poc: bool) -> FindingVie
         _exchange_view(
             ex,
             f"{dom_id}-ex{i}",
-            "Attack exchange" if len(finding.evidence.exchanges) == 1 else f"Exchange {i}",
+            "Attack exchange"
+            if len(finding.evidence.exchanges) == 1
+            else f"Exchange {i}",
             keep,
             focus,
         )
@@ -242,14 +268,18 @@ def _finding_view(index: int, finding: Finding, include_poc: bool) -> FindingVie
     baseline = None
     if finding.evidence.baseline is not None:
         baseline = _exchange_view(
-            finding.evidence.baseline, f"{dom_id}-base", "Baseline (benign request)", [], focus
+            finding.evidence.baseline,
+            f"{dom_id}-base",
+            "Baseline (benign request)",
+            [],
+            focus,
         )
     endpoint = finding.endpoint or ""
     parameter = None
     if finding.parameter:
         loc = f"{finding.location.value} · " if finding.location else ""
         parameter = neutralize(loc + finding.parameter)
-    poc = finding.poc if include_poc else None
+    poc = _display_poc(finding, base_url) if include_poc and finding.poc else None
     search_bits = [
         finding.title,
         endpoint,
@@ -286,7 +316,8 @@ def _finding_view(index: int, finding: Finding, include_poc: bool) -> FindingVie
         poc=neutralize(poc) if poc else None,
         poc_vars=placeholders_in(poc) if poc else [],
         references=[
-            TaxonomyRef(label=shorten(r, 200), url=safe_url(r)) for r in finding.references
+            TaxonomyRef(label=shorten(r, 200), url=safe_url(r))
+            for r in finding.references
         ],
         cwe=[cwe_ref(c) for c in finding.cwe],
         owasp=[owasp_ref(o) for o in finding.owasp],
@@ -317,7 +348,9 @@ def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
                 findings=len(found),
                 worst=worst.value if worst else None,
                 worst_rank=worst.rank + 1 if worst else 0,
-                skipped_reason=neutralize(cov.skipped_reason) if cov.skipped_reason else None,
+                skipped_reason=neutralize(cov.skipped_reason)
+                if cov.skipped_reason
+                else None,
             )
         )
     return rows
@@ -381,8 +414,12 @@ def build_view(
     cats = category_counts(findings)
     top = cats[0][1] if cats else 0
     category_bars = [
-        Bar(key=neutralize(name), label=neutralize(name), count=n,
-            percent=round(100.0 * n / top, 1) if top else 0.0)
+        Bar(
+            key=neutralize(name),
+            label=neutralize(name),
+            count=n,
+            percent=round(100.0 * n / top, 1) if top else 0.0,
+        )
         for name, n in cats[:6]
     ]
     try:
@@ -399,7 +436,10 @@ def build_view(
         gauge_dash=gauge_dash,
         severity_bars=severity_bars,
         category_bars=category_bars,
-        findings=[_finding_view(i, f, include_poc) for i, f in enumerate(findings, start=1)],
+        findings=[
+            _finding_view(i, f, include_poc, result.target)
+            for i, f in enumerate(findings, start=1)
+        ],
         coverage=_coverage_rows(result),
         meta=_meta(result, duration),
         status=result.status.value,
@@ -430,8 +470,11 @@ def _environment() -> Environment:
 
 @lru_cache(maxsize=4)
 def _asset(name: str) -> str:
-    return resources.files("chaos_kitten.reporting").joinpath("templates", name).read_text(
-        encoding="utf-8"
+    return (
+        resources.files("chaos_kitten.reporting")
+        .joinpath("templates")
+        .joinpath(name)
+        .read_text(encoding="utf-8")
     )
 
 

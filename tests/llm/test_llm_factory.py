@@ -11,7 +11,12 @@ from pathlib import Path
 import pytest
 
 from chaos_kitten.config.schema import LLMConfig
-from chaos_kitten.llm import Assistant, create_assistant, describe_llm_status, resolve_llm
+from chaos_kitten.llm import (
+    Assistant,
+    create_assistant,
+    describe_llm_status,
+    resolve_llm,
+)
 from chaos_kitten.llm.factory import DEFAULT_MODELS
 
 from .conftest import FakeProvider
@@ -38,8 +43,12 @@ OPENAI_KEY = {"OPENAI_API_KEY": "sk-test"}
         ({"ANTHROPIC_API_KEY": "  "}, BOTH, None, "no LLM API key"),  # blank = unset
     ],
 )
-def test_auto_selection_matrix(env, modules, expected_provider, reason_fragment) -> None:
-    res = resolve_llm(LLMConfig(provider="auto"), env=env, module_available=lambda m: m in modules)
+def test_auto_selection_matrix(
+    env, modules, expected_provider, reason_fragment
+) -> None:
+    res = resolve_llm(
+        LLMConfig(provider="auto"), env=env, module_available=lambda m: m in modules
+    )
     assert res.provider == expected_provider
     if expected_provider is None:
         assert res.model is None and reason_fragment in (res.reason or "")
@@ -49,7 +58,9 @@ def test_auto_selection_matrix(env, modules, expected_provider, reason_fragment)
 
 
 def test_auto_never_picks_ollama() -> None:
-    res = resolve_llm(LLMConfig(provider="auto"), env={}, module_available=lambda m: True)
+    res = resolve_llm(
+        LLMConfig(provider="auto"), env={}, module_available=lambda m: True
+    )
     assert res.provider is None
 
 
@@ -67,7 +78,9 @@ def test_auto_never_picks_ollama() -> None:
     ],
 )
 def test_explicit_providers(provider, env, modules, expected, reason_fragment) -> None:
-    res = resolve_llm(LLMConfig(provider=provider), env=env, module_available=lambda m: m in modules)
+    res = resolve_llm(
+        LLMConfig(provider=provider), env=env, module_available=lambda m: m in modules
+    )
     assert res.provider == expected
     if reason_fragment:
         assert reason_fragment in (res.reason or "")
@@ -106,7 +119,12 @@ def test_describe_llm_status_shape(monkeypatch) -> None:
     assert status["reason"]
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     status = describe_llm_status(LLMConfig(), module_available=lambda m: True)
-    assert status == {"available": True, "provider": "openai", "model": "gpt-5.4-mini", "reason": None}
+    assert status == {
+        "available": True,
+        "provider": "openai",
+        "model": "gpt-5.4-mini",
+        "reason": None,
+    }
 
 
 def test_create_assistant_returns_none_with_logged_reason(monkeypatch, caplog) -> None:
@@ -131,7 +149,9 @@ def test_create_assistant_handles_unimportable_sdk(monkeypatch, caplog) -> None:
 
 def test_create_assistant_with_injected_provider() -> None:
     provider = FakeProvider()
-    assistant = create_assistant(LLMConfig(max_calls=7), provider=provider, allowed_hosts=["api.local"])
+    assistant = create_assistant(
+        LLMConfig(max_calls=7), provider=provider, allowed_hosts=["api.local"]
+    )
     assert isinstance(assistant, Assistant)
     assert assistant.max_calls == 7 and assistant.allowed_hosts == ("api.local",)
     assert create_assistant(LLMConfig(max_calls=0), provider=provider) is None

@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 __all__ = [
     "Excerpt",
@@ -195,4 +195,6 @@ def safe_url(value: str | None) -> str | None:
         return None
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
         return None
-    return url
+    # Percent-encode characters that could end an autolink or attribute
+    # (<, >, quotes, backtick, braces) and any non-ASCII; keep URI syntax.
+    return quote(url, safe=";/?:@&=+$,-_.!~*()#[]%")

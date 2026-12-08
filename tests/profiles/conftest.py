@@ -7,13 +7,12 @@ network, the demo server, or the real package data.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
-from chaos_kitten.profiles import builtin_profile_dir, load_profiles
 from chaos_kitten.models.profile import AttackProfile
+from chaos_kitten.profiles import builtin_profile_dir, load_profiles
 
 VALID_PROFILE_YAML = """\
 schema_version: 2
@@ -121,4 +120,11 @@ def override_dir(tmp_path: Path) -> Path:
 def invalid_file(tmp_path: Path) -> Path:
     p = tmp_path / "broken.yaml"
     p.write_text(INVALID_PROFILE_YAML, encoding="utf-8")
+    return p
+
+
+@pytest.fixture()
+def bad_regex_file(tmp_path: Path) -> Path:
+    p = tmp_path / "bad-regex.yaml"
+    p.write_text(BAD_REGEX_PROFILE_YAML, encoding="utf-8")
     return p

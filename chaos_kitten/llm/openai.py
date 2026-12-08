@@ -148,7 +148,9 @@ class OpenAIProvider:
                 f"{label} rejected the credentials (HTTP {exc.status_code})", fatal=True
             ) from exc
         except openai.NotFoundError as exc:
-            raise ProviderError(f"{label} model {self.model!r} not found", fatal=True) from exc
+            raise ProviderError(
+                f"{label} model {self.model!r} not found", fatal=True
+            ) from exc
         except openai.RateLimitError as exc:
             raise ProviderError(f"{label} rate limit reached") from exc
         except openai.APIStatusError as exc:
@@ -173,7 +175,7 @@ def _extract_json(response: Any) -> dict[str, Any]:
     message = getattr(choice, "message", None)
     refusal = getattr(message, "refusal", None)
     if refusal:
-        raise ProviderError("the model declined the request")
+        raise ProviderError("the model declined the request", refusal=True)
     finish_reason = getattr(choice, "finish_reason", None)
     if finish_reason in ("length", "content_filter"):
         raise ProviderError(f"the answer was cut off ({finish_reason})")

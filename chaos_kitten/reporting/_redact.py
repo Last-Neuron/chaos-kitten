@@ -12,8 +12,11 @@ the evidence.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from typing import Any
+from urllib.parse import unquote_plus
 
 __all__ = [
     "MASK",
@@ -23,12 +26,16 @@ __all__ = [
     "is_redacted",
     "keeps",
     "looks_like_secret",
+    "mask_body",
     "mask_header_value",
+    "redact_json",
     "sensitive_cookie",
 ]
 
 MASK = "[redacted]"
 
+_MAX_JSON_NODES = 10_000
+_MAX_JSON_DEPTH = 32
 _REDACTED_MARKERS = ("redacted", "***", "•••", "<hidden>", "[masked]", "[filtered]")
 _JWT_RE = re.compile(r"^eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$")
 _OPAQUE_RE = re.compile(r"^[A-Za-z0-9+/=_.\-:%~]{32,}$")
@@ -181,3 +188,89 @@ def mask_header_value(name: str, value: str, keep: Collection[str] = ()) -> str:
         scheme = auth_scheme(value)
         return f"{scheme} {MASK}" if scheme else MASK
     return MASK
+
+
+def redact_json(
+    doc: Any, keep: Collection[str], replace: Callable[[str], Any]
+) -> tuple[Any, int]:
+    """Copy of a parsed JSON ``doc`` with credential-like string values replaced.
+
+    ``replace(kind)`` supplies the replacement for a value whose key
+    :func:`credential_kind` classifies as ``kind``. Values containing a
+    ``keep`` string are left alone. Walking is bounded (nodes and depth) so a
+    hostile document cannot exhaust resources. Returns ``(copy, replaced)``.
+    """
+    budget = [_MAX_JSON_NODES]
+    replaced = [0]
+
+    def walk(node: Any, depth: int) -> Any:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > _MAX_JSON_DEPTH:
+            return node
+        if isinstance(node, dict):
+            out: dict[Any, Any] = {}
+            for key, value in node.items():
+                kind = credential_kind(str(key))
+                if kind and isinstance(value, str) and value and not keeps(value, keep):
+                    out[key] = replace(kind)
+                    replaced[0] += 1
+                else:
+                    out[key] = walk(value, depth + 1)
+            return out
+        if isinstance(node, list):
+            return [walk(item, depth + 1) for item in node]
+        return node
+
+    return walk(doc, 0), replaced[0]
+
+
+def _media_type(content_type: str) -> str:
+    return content_type.split(";", 1)[0].strip().lower()
+
+
+def is_json_type(content_type: str) -> bool:
+    ct = _media_type(content_type)
+    return ct == "application/json" or ct.endswith("+json")
+
+
+def is_form_type(content_type: str) -> bool:
+    return _media_type(content_type) == "application/x-www-form-urlencoded"
+
+
+def mask_pairs(raw: str, keep: Collection[str]) -> str:
+    """Mask credential values in an ``a=b&c=d`` string for display."""
+    out = []
+    for piece in raw.split("&"):
+        key, eq, value = piece.partition("=")
+        if (
+            eq
+            and value
+            and credential_kind(unquote_plus(key))
+            and not keeps(unquote_plus(value), keep)
+        ):
+            out.append(f"{key}={MASK}")
+        else:
+            out.append(piece)
+    return "&".join(out)
+
+
+def mask_body(body: str, content_type: str, keep: Collection[str] = ()) -> str:
+    """Mask credential fields of a JSON or form body for display.
+
+    Bodies of other types, unparsable JSON and bodies without credential
+    fields are returned unchanged (byte for byte).
+    """
+    if not body:
+        return body
+    if is_form_type(content_type):
+        return mask_pairs(body, keep)
+    if not is_json_type(content_type) and not body.lstrip().startswith(("{", "[")):
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, RecursionError):
+        return body
+    if not isinstance(doc, (dict, list)):
+        return body
+    masked, count = redact_json(doc, keep, lambda _kind: MASK)
+    return json.dumps(masked, ensure_ascii=False) if count else body

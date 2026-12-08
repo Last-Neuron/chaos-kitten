@@ -13,8 +13,13 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from chaos_kitten.models.http import Exchange, MultipartBody, RequestSpec, ResponseRecord
-from chaos_kitten.reporting._redact import mask_header_value
+from chaos_kitten.models.http import (
+    Exchange,
+    MultipartBody,
+    RequestSpec,
+    ResponseRecord,
+)
+from chaos_kitten.reporting._redact import mask_body, mask_header_value
 from chaos_kitten.reporting._text import Excerpt, excerpt, neutralize
 from chaos_kitten.reporting.poc import serialize_spec_body
 
@@ -41,8 +46,12 @@ class ExchangeText:
     response_size: int = 0
 
 
-def _header_lines(headers: Sequence[tuple[str, str]], keep: Collection[str]) -> list[str]:
-    return [f"{name}: {mask_header_value(name, value, keep)}" for name, value in headers]
+def _header_lines(
+    headers: Sequence[tuple[str, str]], keep: Collection[str]
+) -> list[str]:
+    return [
+        f"{name}: {mask_header_value(name, value, keep)}" for name, value in headers
+    ]
 
 
 def _spec_request_lines(spec: RequestSpec) -> tuple[list[str], str]:
@@ -54,7 +63,9 @@ def _spec_request_lines(spec: RequestSpec) -> tuple[list[str], str]:
     lines = [f"{spec.method.upper()} {path} HTTP/1.1"]
     lines.extend(f"{k}: {v}" for k, v in spec.headers.items())
     if spec.cookies:
-        lines.append("Cookie: " + "; ".join(f"{k}={v}" for k, v in spec.cookies.items()))
+        lines.append(
+            "Cookie: " + "; ".join(f"{k}={v}" for k, v in spec.cookies.items())
+        )
     body, content_type = serialize_spec_body(spec)
     if content_type and not any(k.lower() == "content-type" for k in spec.headers):
         lines.append(f"Content-Type: {content_type}")
@@ -122,12 +133,25 @@ def exchange_text(
         if host and not any(n.lower() == "host" for n, _ in record.headers):
             head.append(f"Host: {host}")
         head.extend(_header_lines(record.headers, keep))
-        req = _with_body(head, record.body, request_limit, focus)
+        req_ct = next((v for n, v in record.headers if n.lower() == "content-type"), "")
+        req = _with_body(
+            head, mask_body(record.body, req_ct, keep), request_limit, focus
+        )
         url = record.url
         req_truncated = record.body_truncated
     else:
         lines, body = _spec_request_lines(exchange.spec)
-        req = _with_body(lines, body, request_limit, focus)
+        spec_ct = next(
+            (
+                ln.split(":", 1)[1]
+                for ln in lines
+                if ln.lower().startswith("content-type:")
+            ),
+            "",
+        )
+        req = _with_body(
+            lines, mask_body(body, spec_ct.strip(), keep), request_limit, focus
+        )
         url = exchange.spec.path
         req_truncated = False
 
@@ -137,7 +161,8 @@ def exchange_text(
     if response is not None:
         head = [f"{response.http_version} {response.status} {response.reason}".rstrip()]
         head.extend(_header_lines(response.headers, keep))
-        body = _pretty_json(response.body, response, focus)
+        masked = mask_body(response.body, response.header("content-type") or "", keep)
+        body = _pretty_json(masked, response, focus)
         resp = _with_body(head, body, response_limit, focus)
         resp_text = resp.text
         resp_omitted = resp.omitted_before + resp.omitted_after
@@ -145,7 +170,8 @@ def exchange_text(
     error = None
     if exchange.error_kind.value != "none":
         error = neutralize(
-            f"{exchange.error_kind.value}: {exchange.error}" if exchange.error
+            f"{exchange.error_kind.value}: {exchange.error}"
+            if exchange.error
             else exchange.error_kind.value
         )
     return ExchangeText(

@@ -39,7 +39,9 @@ IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELET
 _DELAY_SECONDS = re.compile(r"[0-9]{1,15}(?:\.[0-9]{1,6})?")
 
 
-def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
+def parse_retry_after(
+    value: str | None, *, now: datetime | None = None
+) -> float | None:
     """Parse a ``Retry-After`` header into seconds from ``now``.
 
     Returns ``None`` for missing or invalid values. Never returns a negative,
@@ -134,7 +136,8 @@ class RetryPolicy:
     ) -> RetryDecision:
         """Decide after receiving ``status`` on (0-based) ``attempt``."""
         retryable = status in self.retry_statuses or (
-            status in self.idempotent_retry_statuses and method.upper() in IDEMPOTENT_METHODS
+            status in self.idempotent_retry_statuses
+            and method.upper() in IDEMPOTENT_METHODS
         )
         if not retryable:
             return NO_RETRY
@@ -154,9 +157,17 @@ class RetryPolicy:
         delay = hint if hint is not None else self.backoff(attempt, rng)
         pause = delay if throttling else 0.0
         if not allowed or attempt >= self.max_retries:
-            why = "retries disabled for this request" if not allowed else "retries exhausted"
-            return RetryDecision(False, pause_host=pause, give_up=give_up, reason=f"HTTP {status}: {why}")
-        return RetryDecision(True, delay=delay, pause_host=pause, reason=f"HTTP {status}")
+            why = (
+                "retries disabled for this request"
+                if not allowed
+                else "retries exhausted"
+            )
+            return RetryDecision(
+                False, pause_host=pause, give_up=give_up, reason=f"HTTP {status}: {why}"
+            )
+        return RetryDecision(
+            True, delay=delay, pause_host=pause, reason=f"HTTP {status}"
+        )
 
     def on_error(
         self,
@@ -178,4 +189,10 @@ class RetryPolicy:
         return RetryDecision(True, delay=self.backoff(attempt, rng), reason=kind.value)
 
 
-__all__ = ["IDEMPOTENT_METHODS", "NO_RETRY", "RetryDecision", "RetryPolicy", "parse_retry_after"]
+__all__ = [
+    "IDEMPOTENT_METHODS",
+    "NO_RETRY",
+    "RetryDecision",
+    "RetryPolicy",
+    "parse_retry_after",
+]
