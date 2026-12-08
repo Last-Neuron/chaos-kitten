@@ -1,0 +1,75 @@
+schema_version: 2
+id: ssrf
+name: Server-Side Request Forgery
+category: ssrf
+check: ssrf
+severity: high
+confidence: tentative
+description: >-
+  Detects Server-Side Request Forgery where a user-supplied URL causes the
+  server to make a request to an internal or cloud-metadata resource. The ssrf
+  check targets URL-like fields and raises a tentative finding when a response
+  contains a cloud-metadata or internal-service signature absent from the
+  baseline. Chaos Kitten runs no out-of-band server, so blind SSRF is not
+  asserted; cloud-metadata hosts are included solely as detection signatures.
+cwe:
+  - CWE-918
+owasp:
+  - "API7:2023 Server Side Request Forgery"
+  - "A10:2021 Server-Side Request Forgery (SSRF)"
+targets:
+  locations: [query, body]
+  json_types: [string]
+  fields:
+    - "*url*"
+    - "*uri*"
+    - "*endpoint*"
+    - "*link*"
+    - "*redirect*"
+    - "*callback*"
+    - "*webhook*"
+    - "*host*"
+    - "*dest*"
+    - "*target*"
+    - "*fetch*"
+    - "*proxy*"
+    - "*feed*"
+    - "*image*"
+    - "*avatar*"
+    - "*source*"
+# Loopback and link-local cloud-metadata endpoints (used as signatures, never
+# attacker-controlled). No third-party rebinding hosts (nip.io, localtest.me),
+# no protocol smuggling (gopher/dict), and no real external domains.
+payloads:
+  - value: "http://169.254.169.254/latest/meta-data/"
+    description: AWS instance metadata service (IMDS) root.
+  - value: "http://169.254.169.254/latest/meta-data/iam/security-credentials/"
+    description: AWS IAM role credentials path.
+  - value: "http://metadata.google.internal/computeMetadata/v1/"
+    description: GCP metadata server root.
+  - value: "http://127.0.0.1/"
+    description: Loopback probe (IPv4).
+  - value: "http://localhost/"
+    description: Loopback probe (hostname).
+  - value: "http://[::1]/"
+    description: Loopback probe (IPv6).
+  - value: "http://127.0.0.1:8080/"
+    description: Loopback probe on a common internal port.
+  - value: "http://169.254.169.254/metadata/instance?api-version=2021-02-01"
+    description: Azure IMDS instance metadata.
+  - value: "http://2130706433/"
+    description: Decimal-encoded 127.0.0.1 (parser-confusion bypass).
+  - value: "http://0x7f000001/"
+    description: Hex-encoded 127.0.0.1 (parser-confusion bypass).
+remediation: >-
+  Validate user-supplied URLs against an allowlist of permitted hosts and
+  schemes (http/https only). Resolve the hostname and reject private, loopback
+  and link-local IP ranges, re-validating after every redirect to defeat DNS
+  rebinding. Block the cloud metadata endpoint at the network layer and require
+  IMDSv2, and route outbound requests through an egress proxy with strict
+  filtering.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/ssrf"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"
+tags: [ssrf, owasp-api7]

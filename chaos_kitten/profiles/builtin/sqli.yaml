@@ -1,0 +1,64 @@
+schema_version: 2
+id: sqli
+name: SQL Injection
+category: injection
+check: sqli
+severity: critical
+confidence: firm
+description: >-
+  Detects SQL injection where user input reaches a SQL query unparameterised.
+  The sqli check confirms findings with a baseline-aware oracle: a database
+  error signature that appears in the attack response but not in the benign
+  baseline (error-based), or a stable true/false differential between a
+  tautology and a contradiction (boolean-based). Status code alone is never
+  sufficient.
+cwe:
+  - CWE-89
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A03:2021 Injection"
+targets:
+  locations: [query, body, path]
+  json_types: [string, integer, number]
+# Most-effective first: a bare quote (error-based) and the boolean pair the
+# oracle needs come first so intensity=low (first 3) still works. No stacked,
+# writing or destructive statements (no DROP/INSERT/UPDATE/DELETE) are shipped:
+# they add nothing to detection and could damage a target.
+payloads:
+  - value: "'"
+    description: Unbalanced single quote to provoke a SQL syntax error.
+  - value: "\" OR \"1\"=\"1"
+    description: Double-quote tautology for string contexts.
+  - value: "' OR '1'='1"
+    description: Classic single-quote tautology (true condition).
+  - value: "' AND '1'='1"
+    description: Boolean-true half of the error/boolean differential pair.
+  - value: "' AND '1'='2"
+    description: Boolean-false half of the differential pair.
+  - value: "')"
+    description: Parenthesised context breakout.
+  - value: "';"
+    description: Statement terminator to surface parser errors.
+  - value: "1 OR 1=1"
+    description: Numeric-context tautology (no quotes).
+  - value: "1 AND 1=1"
+    description: Numeric boolean-true probe.
+  - value: "1 AND 1=2"
+    description: Numeric boolean-false probe.
+  - value: "' OR SLEEP(5)-- -"
+    description: MySQL time-based probe (used only at high intensity, repeated).
+  - value: "';WAITFOR DELAY '0:0:5'-- -"
+    description: MSSQL time-based probe (used only at high intensity, repeated).
+  - value: "' OR pg_sleep(5)-- -"
+    description: PostgreSQL time-based probe (used only at high intensity).
+remediation: >-
+  Use parameterised queries / prepared statements for every query that
+  incorporates user input; never build SQL by string concatenation. Prefer a
+  well-maintained ORM or query builder, validate and type-cast inputs, apply
+  least-privilege database accounts, and disable verbose database error
+  messages in production so parser errors are not reflected to clients.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/sql-injection"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [injection, sqli, database, owasp-api8]

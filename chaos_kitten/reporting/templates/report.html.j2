@@ -1,0 +1,349 @@
+{#- Chaos Kitten HTML report.
+    Autoescape is ON. Every value below is escaped unless it is our own
+    trusted asset (css/js) or macro output. Never mark data as safe. -#}
+{%- macro segs(items) -%}
+{%- for s in items -%}{%- if s.hit -%}<mark>{{ s.text }}</mark>{%- else -%}{{ s.text }}{%- endif -%}{%- endfor -%}
+{%- endmacro -%}
+{%- macro prose(blocks) -%}
+{%- for para in blocks -%}<p>{%- for s in para -%}{%- if s.hit -%}<code>{{ s.text }}</code>{%- else -%}{{ s.text }}{%- endif -%}{%- endfor -%}</p>{%- endfor -%}
+{%- endmacro -%}
+{%- macro ref_link(ref, cls) -%}
+{%- if ref.url -%}<a class="{{ cls }}" href="{{ ref.url }}" target="_blank" rel="noopener noreferrer"{% if ref.title %} title="{{ ref.title }}"{% endif %}>{{ ref.label }}</a>{%- else -%}<span class="{{ cls }}"{% if ref.title %} title="{{ ref.title }}"{% endif %}>{{ ref.label }}</span>{%- endif -%}
+{%- endmacro -%}
+{%- macro copy_button(target, label) -%}
+<button type="button" class="copy no-print" data-copy="{{ target }}" aria-label="{{ label }}"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11V3a1 1 0 0 1 1-1h7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Copy</span></button>
+{%- endmacro -%}
+{%- macro exchange(ex) -%}
+<div class="exchange">
+  <div class="ex-head">
+    <span class="ex-label">{{ ex.label }}</span>
+    <span class="http-status {{ ex.status_class }}">{{ ex.status_text }}</span>
+    {% if ex.elapsed %}<span class="muted small">{{ ex.elapsed }}</span>{% endif %}
+  </div>
+  <div class="code-block">
+    <div class="code-head"><span>Request</span>{{ copy_button(ex.dom_id ~ "-req", "Copy request") }}</div>
+    <pre id="{{ ex.dom_id }}-req" tabindex="0"><code>{{ segs(ex.request) }}</code></pre>
+    {% if ex.request_note %}<p class="code-note">{{ ex.request_note }}</p>{% endif %}
+  </div>
+  {% if ex.response is not none %}
+  <div class="code-block">
+    <div class="code-head"><span>Response</span>{{ copy_button(ex.dom_id ~ "-res", "Copy response") }}</div>
+    <pre id="{{ ex.dom_id }}-res" tabindex="0"><code>{{ segs(ex.response) }}</code></pre>
+    {% if ex.response_note %}<p class="code-note">{{ ex.response_note }}</p>{% endif %}
+  </div>
+  {% elif ex.error %}
+  <p class="callout callout-warn small">No response — {{ ex.error }}</p>
+  {% endif %}
+</div>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en"{% if v.print_mode %} data-theme="light" class="print-mode"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{ csp }}">
+<meta name="referrer" content="no-referrer">
+<meta name="generator" content="Chaos Kitten {{ v.result.tool_version }}">
+<meta name="color-scheme" content="light dark">
+<title>{{ v.title }} · Chaos Kitten security report</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 3l7 7h8l7-7v15c0 6-5 11-11 11S5 24 5 18z' fill='%23a855f7'/%3E%3C/svg%3E">
+<style>{{ css }}</style>
+</head>
+<body>
+<a class="skip-link" href="#findings">Skip to findings</a>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top" aria-label="Chaos Kitten report — back to top">
+      <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path d="M5 3l7 7h8l7-7v15c0 6.1-4.9 11-11 11S5 24.1 5 18z" fill="currentColor"/><circle cx="11.5" cy="17" r="2" class="eye"/><circle cx="20.5" cy="17" r="2" class="eye"/><path d="M14.5 21.5h3L16 23z" class="eye"/></svg>
+      <span class="brand-name">Chaos Kitten</span>
+    </a>
+    <nav class="topnav no-print" aria-label="Report sections">
+      <a href="#summary">Summary</a>
+      <a href="#findings">Findings</a>
+      {% if v.coverage %}<a href="#coverage">Coverage</a>{% endif %}
+      <a href="#scan-details">Scan details</a>
+    </nav>
+    <button type="button" id="theme-toggle" class="icon-button no-print" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle dark mode">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+  <section class="hero" aria-labelledby="report-title">
+    <p class="eyebrow">API security report</p>
+    <h1 id="report-title">{{ v.title }}</h1>
+    <p class="hero-meta">
+      <span class="mono target">{{ v.target }}</span>
+      <span class="pill status-{{ v.status_class }}">{{ v.status }}</span>
+      <span class="muted">Generated {{ v.generated_at }}</span>
+    </p>
+  </section>
+
+  <section id="summary" class="summary-grid" aria-labelledby="summary-title">
+    <h2 id="summary-title" class="visually-hidden">Executive summary</h2>
+    <div class="card risk-card risk-{{ v.risk.level }}">
+      <svg class="gauge" viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Risk score {{ v.risk.score }} out of 100">
+        <circle class="gauge-track" cx="60" cy="60" r="52"/>
+        <circle class="gauge-value" cx="60" cy="60" r="52" stroke-dasharray="{{ v.gauge_dash }}" transform="rotate(-90 60 60)"/>
+        <text x="60" y="58" class="gauge-score" text-anchor="middle">{{ v.risk.score }}</text>
+        <text x="60" y="78" class="gauge-max" text-anchor="middle">/ 100</text>
+      </svg>
+      <div class="risk-text">
+        <p class="card-kicker">Risk score</p>
+        <p class="risk-label">{{ v.risk.label }}</p>
+        <p class="muted small">
+          {% if v.findings %}Weighted by the severity and confidence of {{ v.findings|length }} finding{{ "s" if v.findings|length != 1 }}.
+          {% else %}Nothing was knocked off the table.{% endif %}
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Severity distribution</h3>
+      <ul class="bars" aria-label="Findings by severity">
+        {% for b in v.severity_bars %}
+        <li class="bar-row" title="{{ b.label }}: {{ b.count }} finding{{ 's' if b.count != 1 }} ({{ b.percent }}%)">
+          <span class="bar-label"><span class="sev-dot sev-{{ b.key }}" aria-hidden="true"></span>{{ b.label }}</span>
+          <span class="bar-track" aria-hidden="true"><span class="bar-fill sev-{{ b.key }}{% if b.count %} nonzero{% endif %}" style="--w: {{ b.percent }}%"></span></span>
+          <span class="bar-count">{{ b.count }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="stat-grid">
+      <div class="card stat"><span class="stat-value">{{ v.findings|length }}</span><span class="stat-label">Findings</span></div>
+      <div class="card stat"><span class="stat-value">{{ "{:,}".format(v.endpoints) }}</span><span class="stat-label">Endpoints</span></div>
+      <div class="card stat"><span class="stat-value">{{ "{:,}".format(v.result.stats.requests_sent) }}</span><span class="stat-label">Requests</span></div>
+      <div class="card stat"><span class="stat-value">{{ v.duration }}</span><span class="stat-label">Duration</span></div>
+    </div>
+
+    {% if v.category_bars %}
+    <div class="card">
+      <h3 class="card-title">Top categories</h3>
+      <ul class="bars" aria-label="Findings by category">
+        {% for b in v.category_bars %}
+        <li class="bar-row" title="{{ b.label }}: {{ b.count }}">
+          <span class="bar-label">{{ b.label }}</span>
+          <span class="bar-track" aria-hidden="true"><span class="bar-fill accent nonzero" style="--w: {{ b.percent }}%"></span></span>
+          <span class="bar-count">{{ b.count }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if v.result.errors or v.result.warnings %}
+  <section class="notices" aria-label="Scan notices">
+    {% if v.result.errors %}
+    <div class="callout callout-bad" role="alert">
+      <strong>The scan reported {{ v.result.errors|length }} error{{ "s" if v.result.errors|length != 1 }}.</strong>
+      <ul>{% for e in v.result.errors[:50] %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if v.result.warnings %}
+    <div class="callout callout-warn">
+      <strong>{{ v.result.warnings|length }} warning{{ "s" if v.result.warnings|length != 1 }}</strong>
+      <ul>{% for w in v.result.warnings[:50] %}<li>{{ w }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section id="findings" class="section" aria-labelledby="findings-title">
+    <div class="section-head">
+      <h2 id="findings-title">Findings <span class="count-badge">{{ v.findings|length }}</span></h2>
+      {% if v.findings %}
+      <div class="section-actions no-print">
+        <button type="button" class="button ghost" data-expand="all">Expand all</button>
+        <button type="button" class="button ghost" data-expand="none">Collapse all</button>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if v.findings %}
+    <div class="toolbar no-print" role="search" aria-label="Filter findings">
+      <div class="chips" role="group" aria-label="Severity">
+        {% for b in v.severity_bars %}
+        <button type="button" class="chip sev-chip-{{ b.key }}" data-filter-sev="{{ b.key }}" aria-pressed="true"{% if not b.count %} disabled{% endif %}>
+          <span class="sev-dot sev-{{ b.key }}" aria-hidden="true"></span>{{ b.label }} <span class="chip-count">{{ b.count }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      <div class="filters">
+        <label class="field"><span>Confidence</span>
+          <select id="filter-confidence">
+            <option value="0">Any</option>
+            <option value="1">Firm or certain</option>
+            <option value="2">Certain only</option>
+          </select>
+        </label>
+        <label class="field"><span>Category</span>
+          <select id="filter-category">
+            <option value="">All categories</option>
+            {% for name, n in v.categories %}<option value="{{ name }}">{{ name }} ({{ n }})</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field search"><span class="visually-hidden">Search findings</span>
+          <input type="search" id="filter-search" placeholder="Search findings…  ( / )" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+    </div>
+    <p class="result-count no-print" id="filter-count" aria-live="polite">Showing {{ v.findings|length }} of {{ v.findings|length }} findings</p>
+
+    <div class="finding-list">
+      {% for fv in v.findings %}
+      <details class="finding sev-border-{{ fv.severity }}" id="{{ fv.dom_id }}" data-sev="{{ fv.severity }}" data-conf="{{ fv.confidence_rank }}" data-cat="{{ fv.category }}" data-text="{{ fv.search }}"{% if v.print_mode %} open{% endif %}>
+        <summary>
+          <span class="badge sev-badge-{{ fv.severity }}">{{ fv.severity }}</span>
+          <span class="f-head">
+            <span class="f-title">{{ fv.title }}</span>
+            <span class="f-endpoint mono">{% if fv.method %}<span class="method m-{{ fv.method_class }}">{{ fv.method }}</span> {% endif %}{{ fv.path }}{% if fv.parameter %} <span class="f-param">· {{ fv.parameter }}</span>{% endif %}</span>
+          </span>
+          <span class="f-tags">
+            <span class="conf conf-{{ fv.confidence }}" title="Confidence: {{ fv.confidence }}">{{ fv.confidence }}</span>
+            <span class="cat">{{ fv.category }}</span>
+          </span>
+          <svg class="chevron no-print" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </summary>
+        <div class="f-body">
+          <div class="f-main">
+            {% if fv.description %}
+            <section class="f-section"><h3>Description</h3><div class="prose">{{ prose(fv.description) }}</div></section>
+            {% endif %}
+            <section class="f-section">
+              <h3>Evidence</h3>
+              <p>{{ fv.evidence_summary }}</p>
+              {% if fv.matched %}
+              <p class="matched"><span class="muted small">Matched:</span>{% for m in fv.matched[:12] %} <mark class="match-chip mono">{{ m }}</mark>{% endfor %}</p>
+              {% endif %}
+              {% for ex in fv.exchanges %}{{ exchange(ex) }}{% endfor %}
+              {% if fv.hidden_exchanges %}<p class="muted small">{{ fv.hidden_exchanges }} more exchange{{ "s" if fv.hidden_exchanges != 1 }} recorded (see the JSON report).</p>{% endif %}
+              {% if fv.baseline %}
+              <details class="baseline"{% if v.print_mode %} open{% endif %}>
+                <summary>Compare with the baseline response</summary>
+                {{ exchange(fv.baseline) }}
+              </details>
+              {% endif %}
+              {% if not v.include_exchanges %}<p class="muted small">Request/response excerpts were omitted from this report.</p>{% endif %}
+            </section>
+            {% if fv.poc %}
+            <section class="f-section">
+              <h3>Proof of concept</h3>
+              <div class="code-block poc">
+                <div class="code-head"><span>curl</span>{{ copy_button(fv.dom_id ~ "-poc", "Copy curl command") }}</div>
+                <pre id="{{ fv.dom_id }}-poc" tabindex="0"><code>{{ fv.poc }}</code></pre>
+              </div>
+              <p class="muted small">
+                {% if fv.poc_vars %}Credentials are placeholders — set {% for name in fv.poc_vars %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% endfor %} in your shell first. {% endif %}Only run against systems you are authorised to test.
+              </p>
+            </section>
+            {% endif %}
+            {% if fv.remediation %}
+            <section class="f-section"><h3>Remediation</h3><div class="prose">{{ prose(fv.remediation) }}</div></section>
+            {% endif %}
+            {% if fv.references %}
+            <section class="f-section"><h3>References</h3>
+              <ul class="refs">{% for r in fv.references %}<li>{{ ref_link(r, "ref") }}</li>{% endfor %}</ul>
+            </section>
+            {% endif %}
+          </div>
+          <aside class="f-side" aria-label="Finding details">
+            <dl class="kv">
+              <dt>Rule</dt><dd class="mono">{{ fv.finding.rule_id }}</dd>
+              <dt>Severity</dt><dd><span class="badge sev-badge-{{ fv.severity }}">{{ fv.severity }}</span></dd>
+              <dt>Confidence</dt><dd>{{ fv.confidence }}</dd>
+              <dt>Category</dt><dd>{{ fv.category }}</dd>
+              {% if fv.parameter %}<dt>Parameter</dt><dd class="mono">{{ fv.parameter }}</dd>{% endif %}
+              {% if fv.payload %}<dt>Payload</dt><dd><code class="payload">{{ fv.payload }}</code></dd>{% endif %}
+              {% if fv.cwe %}<dt>CWE</dt><dd class="badges">{% for r in fv.cwe %}{{ ref_link(r, "tax tax-cwe") }} {% endfor %}</dd>{% endif %}
+              {% if fv.owasp %}<dt>OWASP</dt><dd class="badges">{% for r in fv.owasp %}{{ ref_link(r, "tax tax-owasp") }} {% endfor %}</dd>{% endif %}
+              {% if fv.finding.profile_id %}<dt>Profile</dt><dd class="mono">{{ fv.finding.profile_id }}</dd>{% endif %}
+              <dt>Finding ID</dt><dd class="mono">{{ fv.finding.id }}</dd>
+              <dt>Detected</dt><dd>{{ fv.detected_at }}</dd>
+            </dl>
+          </aside>
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+    <p class="empty-filter" id="filter-empty" hidden>No findings match these filters — the kitten checked under every sofa cushion.</p>
+    {% else %}
+    <div class="empty-state">
+      <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+        <path class="vase" d="M44 22h32v6c0 4-6 6-6 12 0 8 16 14 16 34 0 18-12 30-26 30S34 92 34 74c0-20 16-26 16-34 0-6-6-8-6-12z"/>
+        <path class="vase-band" d="M37 70h46"/>
+        <path class="spark" d="M96 20l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM20 40l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/>
+      </svg>
+      <h3>No vases were harmed 🐱</h3>
+      {% if v.result.status.value == "completed" %}
+      <p>The kitten prowled {{ v.endpoints }} endpoint{{ "s" if v.endpoints != 1 }} and found nothing to knock over.</p>
+      {% else %}
+      <p>No findings — but the scan is <strong>{{ v.status }}</strong>, so coverage may be partial. Check the notices above.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if v.coverage %}
+  <section id="coverage" class="section" aria-labelledby="coverage-title">
+    <div class="section-head">
+      <h2 id="coverage-title">Endpoint coverage <span class="count-badge">{{ v.coverage|length }}</span></h2>
+    </div>
+    <div class="table-wrap card">
+      <table class="coverage">
+        <thead>
+          <tr>
+            <th scope="col"><button type="button" class="sort" data-sort="0">Endpoint</button></th>
+            <th scope="col"><button type="button" class="sort" data-sort="1">Auth</button></th>
+            <th scope="col" class="num"><button type="button" class="sort" data-sort="2" data-numeric="1">Requests</button></th>
+            <th scope="col" class="num"><button type="button" class="sort" data-sort="3" data-numeric="1">Attack cases</button></th>
+            <th scope="col" class="num"><button type="button" class="sort" data-sort="4" data-numeric="1">Findings</button></th>
+            <th scope="col"><button type="button" class="sort" data-sort="5" data-numeric="1">Status</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in v.coverage %}
+          <tr>
+            <td data-v="{{ row.path }} {{ row.method }}" class="mono"><span class="method m-{{ row.method_class }}">{{ row.method }}</span> {{ row.path }}</td>
+            <td data-v="{{ 1 if row.requires_auth else 0 }}">{% if row.requires_auth %}<span class="pill subtle" title="Requires authentication">🔒 required</span>{% else %}<span class="muted">public</span>{% endif %}</td>
+            <td class="num" data-v="{{ row.requests }}">{{ "{:,}".format(row.requests) }}</td>
+            <td class="num" data-v="{{ row.attack_cases }}">{{ "{:,}".format(row.attack_cases) }}</td>
+            <td class="num" data-v="{{ row.findings }}">{% if row.findings %}<span class="badge sev-badge-{{ row.worst }}">{{ row.findings }}</span>{% else %}0{% endif %}</td>
+            <td data-v="{{ -1 if row.skipped_reason else row.worst_rank }}">{% if row.skipped_reason %}<span class="pill status-warn" title="{{ row.skipped_reason }}">skipped</span> <span class="muted small">{{ row.skipped_reason }}</span>{% elif row.findings %}<span class="muted">worst: {{ row.worst }}</span>{% else %}<span class="pill status-ok">clean</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  <section id="scan-details" class="section" aria-labelledby="scan-title">
+    <div class="section-head"><h2 id="scan-title">Scan details</h2></div>
+    <div class="card details-card">
+      <dl class="kv kv-wide">
+        {% for label, value, mono in v.meta %}
+        <dt>{{ label }}</dt><dd{% if mono %} class="mono"{% endif %}>{{ value }}</dd>
+        {% endfor %}
+        <dt>Profiles</dt>
+        <dd>{% if v.result.profiles %}<span class="chip-list">{% for p in v.result.profiles %}<span class="tag mono">{{ p }}</span>{% endfor %}</span>{% else %}<span class="muted">—</span>{% endif %}</dd>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>Knocked over by <a href="{{ v.project_url }}" target="_blank" rel="noopener noreferrer">Chaos Kitten</a> 🐾{% if v.result.tool_version %} <span class="muted">v{{ v.result.tool_version }}</span>{% endif %}</p>
+    <p class="muted small">Automated findings are leads, not verdicts — verify before you act. Report generated {{ v.generated_at }}.</p>
+  </div>
+</footer>
+{% if not v.print_mode %}
+<script>{{ js }}</script>
+{% endif %}
+</body>
+</html>

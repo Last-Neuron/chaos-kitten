@@ -1,0 +1,52 @@
+schema_version: 2
+id: xss
+name: Reflected Cross-Site Scripting
+category: xss
+check: xss
+severity: high
+confidence: firm
+description: >-
+  Detects reflected cross-site scripting where user input is echoed into an
+  HTML response without encoding. The xss check sends a unique canary inside
+  active-markup payloads, and raises a finding only when the canary is
+  reflected unencoded into an HTML response (content-type text/html). Input
+  reflected into JSON or plain text is reported at most as an informational
+  "reflected input" signal, never as XSS. No payloads exfiltrate data to any
+  external host.
+cwe:
+  - CWE-79
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A03:2021 Injection"
+targets:
+  locations: [query, body, path]
+  json_types: [string]
+# The literal token "ck1337xss" is a stand-in canary; the check replaces it
+# with a fresh random token per injection point so a reflection is unambiguous.
+# Payloads use a harmless no-op sink (an onerror/onload that references the
+# canary) rather than alert()/cookie exfiltration.
+payloads:
+  - value: "<ck1337xss>"
+    description: Bare custom tag; simplest unencoded-reflection probe.
+  - value: "\"><svg onload=ck1337xss>"
+    description: Attribute breakout into an SVG event handler.
+  - value: "<img src=x onerror=ck1337xss>"
+    description: Image error handler breakout.
+  - value: "'><script>ck1337xss</script>"
+    description: Script-context breakout from a single-quoted attribute.
+  - value: "\"><script>ck1337xss</script>"
+    description: Script-context breakout from a double-quoted attribute.
+  - value: "javascript:ck1337xss"
+    description: "javascript: URL probe for href/src sinks."
+remediation: >-
+  Contextually encode all user input when writing it into HTML (HTML body,
+  attribute, JavaScript and URL contexts each need the right encoding); prefer
+  a template engine with automatic output escaping. Add a strict
+  Content-Security-Policy as defence in depth, set the correct Content-Type on
+  API responses (application/json, not text/html), and sanitise any rich-text
+  input with a vetted library.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/cross-site-scripting"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [xss, injection, owasp-api8]

@@ -1,0 +1,36 @@
+schema_version: 2
+id: race
+name: Race Condition
+category: business-logic
+check: race
+severity: high
+confidence: tentative
+description: >-
+  Detects race conditions (time-of-check to time-of-use) on state-changing
+  endpoints by firing a barrier-synchronised burst of identical requests and
+  comparing observed state before and after. This is a concurrency check, not a
+  payload fuzzer, and it is off by default because it is intrusive and can
+  double-process real transactions; it must be opted into (--race) and runs only
+  on state-changing endpoints when destructive actions are permitted.
+cwe:
+  - CWE-362
+owasp:
+  - "API6:2023 Unrestricted Access to Sensitive Business Flows"
+  - "A04:2021 Insecure Design"
+default_enabled: false
+targets:
+  locations: [path]
+  methods: [POST, PUT, PATCH]
+options:
+  burst: 10
+remediation: >-
+  Make state-changing operations atomic and idempotent. Use database
+  transactions with row-level locking (SELECT ... FOR UPDATE) or atomic
+  compare-and-set, enforce idempotency keys on payment and transfer flows, and
+  check-and-decrement limited resources (balances, coupons, stock) in a single
+  guarded operation rather than read-then-write.
+references:
+  - "https://portswigger.net/web-security/race-conditions"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa6-unrestricted-access-to-sensitive-business-flows/"
+  - "https://cwe.mitre.org/data/definitions/362.html"
+tags: [business-logic, race-condition, concurrency, owasp-api6]

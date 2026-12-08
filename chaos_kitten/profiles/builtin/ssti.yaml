@@ -1,0 +1,55 @@
+schema_version: 2
+id: ssti
+name: Server-Side Template Injection
+category: injection
+check: ssti
+severity: high
+confidence: firm
+description: >-
+  Detects server-side template injection where user input is evaluated by a
+  template engine. The ssti check sends a unique arithmetic expression and
+  confirms the finding only when the computed product appears in the response,
+  is absent from the baseline, and is not merely the literal payload reflected
+  back (which would indicate reflection, not evaluation).
+cwe:
+  - CWE-1336
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A03:2021 Injection"
+targets:
+  locations: [query, body, path]
+  json_types: [string]
+# Each payload multiplies two primes so the product (9359 = 7*1337) is unique
+# and will not occur by chance. Syntaxes cover Jinja2/Twig, FreeMarker/JSP EL,
+# ERB and Razor. The check substitutes a fresh pair at runtime; these literals
+# make the profile self-documenting and usable standalone.
+payloads:
+  - value: "{{7*1337}}"
+    expect: "9359"
+    description: Jinja2 / Twig expression.
+  - value: "${7*1337}"
+    expect: "9359"
+    description: FreeMarker / JSP EL expression.
+  - value: "#{7*1337}"
+    expect: "9359"
+    description: Ruby / Thymeleaf expression.
+  - value: "<%= 7*1337 %>"
+    expect: "9359"
+    description: ERB expression.
+  - value: "@(7*1337)"
+    expect: "9359"
+    description: Razor expression.
+  - value: "{{7*1337}}${7*1337}"
+    expect: "9359"
+    description: Polyglot combining brace and dollar syntaxes.
+remediation: >-
+  Do not pass user input into template source. Render templates from fixed,
+  trusted template files and supply user data only as bound context variables,
+  never by concatenating input into the template string. Where user-authored
+  templates are unavoidable, use a sandboxed, logic-less engine and disable
+  access to attributes and built-ins.
+references:
+  - "https://portswigger.net/web-security/server-side-template-injection"
+  - "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [injection, ssti, template, owasp-api8]

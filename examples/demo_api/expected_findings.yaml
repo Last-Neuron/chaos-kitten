@@ -1,0 +1,342 @@
+# Vulnerable Kitten Lab -- machine-readable benchmark expectations.
+#
+# The Chaos Kitten end-to-end test scans the lab with chaos-kitten.demo.yaml and
+# compares the findings with this file. Any other DAST tool can use it too.
+#
+# How a finding satisfies an expectation (all conditions must hold):
+#   rule      finding.rule_id == rule_category, or starts with "<rule_category>.",
+#             or matches (case-insensitive, fnmatch) one of `rule_patterns`;
+#   endpoint  finding.method == method and finding.path == path (path templates as in
+#             openapi.yaml). method/path null => host-wide issue, any endpoint matches;
+#   parameter if set: finding.parameter == parameter after normalising JSON pointers
+#             ("/username" -> "username", "/a/b" -> "a.b"); location likewise if set;
+#   severity  finding.severity >= min_severity (info < low < medium < high < critical);
+#   confidence finding.confidence >= min_confidence (tentative < firm < certain).
+# `evidence_hint` is a string that should appear in the finding's evidence (matched,
+# summary or exchanges); it is informative, not required.
+#
+# Several expectations may be satisfied by the same finding: the sqli check stops
+# at the first confirmed technique, so `same_point_as` marks expectations that
+# share one injection point (the lab test suite proves both behaviours directly).
+#
+# Safe endpoints: no finding may be attached to them unless its rule_id matches
+# `safe_endpoint_policy.allowed_rule_patterns` (passive header findings and the
+# host-wide CORS / banner issues, which a scanner may attribute to any endpoint).
+# Findings on vulnerable endpoints that are not listed here are tolerated; the
+# likely ones are documented under `optional_findings`.
+
+schema_version: 1
+lab:
+  name: Vulnerable Kitten Lab
+  version: 1.0.0
+  app: examples/demo_api/app.py
+  spec: examples/demo_api/openapi.yaml
+  config: examples/demo_api/chaos-kitten.demo.yaml
+  identities:
+    default: alice-token   # user 2
+    user_b: bob-token      # user 3
+
+expected_findings:
+  - id: sqli-login-error
+    vuln: 1
+    title: Error-based SQL injection in the login username
+    kind: active
+    check: sqli
+    rule_category: sqli
+    rule_patterns: ["sqli*", "sql_injection*", "sql-injection*"]
+    method: POST
+    path: /api/login
+    location: body
+    parameter: username
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: sqlite3.OperationalError
+    cwe: [CWE-89]
+    owasp: ["A03:2021 Injection"]
+
+  - id: sqli-search-error
+    vuln: 1
+    title: Error-based SQL injection in the product search
+    kind: active
+    check: sqli
+    rule_category: sqli
+    rule_patterns: ["sqli*", "sql_injection*", "sql-injection*"]
+    method: GET
+    path: /api/search
+    location: query
+    parameter: q
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: sqlite3.OperationalError
+    cwe: [CWE-89]
+    owasp: ["A03:2021 Injection"]
+
+  - id: sqli-login-boolean
+    vuln: 2
+    title: Boolean SQL injection / authentication bypass in the login username
+    kind: active
+    check: sqli
+    rule_category: sqli
+    rule_patterns: ["sqli*", "sql_injection*", "sql-injection*"]
+    method: POST
+    path: /api/login
+    location: body
+    parameter: username
+    min_severity: high
+    min_confidence: firm
+    same_point_as: sqli-login-error
+    notes: >
+      "' OR '1'='1' --" logs in as admin, "' OR '1'='2' --" is rejected (401). Same
+      injection point as sqli-login-error, so any sqli finding here satisfies both.
+    cwe: [CWE-89]
+    owasp: ["API2:2023 Broken Authentication", "A03:2021 Injection"]
+
+  - id: xss-greet-reflected
+    vuln: 3
+    title: Reflected cross-site scripting in the greeting page
+    kind: active
+    check: xss
+    rule_category: xss
+    rule_patterns: ["xss*", "cross_site_scripting*"]
+    method: GET
+    path: /api/greet
+    location: query
+    parameter: name
+    min_severity: medium
+    min_confidence: firm
+    cwe: [CWE-79]
+    owasp: ["A03:2021 Injection"]
+
+  - id: bola-user-record
+    vuln: 4
+    title: Broken object level authorization on user records
+    kind: active
+    check: bola
+    rule_category: bola
+    rule_patterns: ["bola*", "*bola*", "idor*", "*object_level*"]
+    method: GET
+    path: /api/users/{user_id}
+    location: path
+    parameter: user_id
+    min_severity: medium
+    min_confidence: firm
+    notes: With identity user_b (bob-token), GET /api/users/2 returns alice's record.
+    cwe: [CWE-639]
+    owasp: ["API1:2023 Broken Object Level Authorization"]
+
+  - id: auth-missing-admin-users
+    vuln: 5
+    title: Missing authentication on the admin user listing
+    kind: active
+    check: auth_missing
+    rule_category: auth
+    rule_patterns: ["auth.missing*", "auth_missing*", "*missing_auth*", "*unauthenticated*"]
+    method: GET
+    path: /api/admin/users
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    notes: Declared bearer-secured in openapi.yaml; responds 200 with the user list without a token.
+    cwe: [CWE-306]
+    owasp: ["API2:2023 Broken Authentication", "API5:2023 Broken Function Level Authorization"]
+
+  - id: sensitive-data-password-hash
+    vuln: 6
+    title: Password hash exposed in user records
+    kind: passive
+    check: sensitive_data
+    rule_category: sensitive_data
+    rule_patterns: ["sensitive*", "*sensitive*", "exposure*", "*data_exposure*", "*password*", "pii*"]
+    method: GET
+    path: /api/users/{user_id}
+    location: null
+    parameter: null
+    min_severity: medium
+    min_confidence: tentative
+    evidence_hint: password_hash
+    cwe: [CWE-200]
+    owasp: ["API3:2023 Broken Object Property Level Authorization"]
+
+  - id: secrets-debug-config
+    vuln: 7
+    title: Cloud and payment credentials leaked by the debug endpoint
+    kind: passive
+    check: secrets
+    rule_category: secrets
+    rule_patterns: ["secret*", "*secret*", "*credential*", "*api_key*"]
+    method: GET
+    path: /api/debug/config
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: tentative
+    evidence_hint: AWS
+    notes: Fake AWS access key id AKIAIOSFODNN7EXAMPLE and a fake Stripe-style secret key (sk_live_...).
+    cwe: [CWE-200, CWE-798]
+    owasp: ["API8:2023 Security Misconfiguration"]
+
+  - id: mass-assignment-register-role
+    vuln: 8
+    title: Mass assignment of the role field at registration
+    kind: active
+    check: mass_assignment
+    rule_category: mass_assignment
+    rule_patterns: ["mass_assignment*", "mass-assignment*", "*mass_assign*"]
+    method: POST
+    path: /api/register
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: role
+    notes: The undeclared "role" field is accepted, persisted and echoed back (privilege escalation).
+    cwe: [CWE-915]
+    owasp: ["API3:2023 Broken Object Property Level Authorization"]
+
+  - id: path-traversal-files
+    vuln: 9
+    title: Path traversal in the file reader
+    kind: active
+    check: path_traversal
+    rule_category: path_traversal
+    rule_patterns: ["path_traversal*", "*traversal*", "lfi*", "*file_inclusion*"]
+    method: GET
+    path: /api/files
+    location: query
+    parameter: name
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: "root:x:0:0"
+    cwe: [CWE-22]
+    owasp: ["A01:2021 Broken Access Control"]
+
+  - id: cors-reflected-origin-credentials
+    vuln: 10
+    title: CORS reflects any origin with credentials allowed
+    kind: active
+    check: cors
+    rule_category: cors
+    rule_patterns: ["cors*", "*cors*"]
+    method: null   # host-wide: applies to every route
+    path: null
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    cwe: [CWE-942]
+    owasp: ["API8:2023 Security Misconfiguration"]
+
+  - id: verbose-error-stack-trace
+    vuln: 11
+    title: Stack trace disclosed in an error response
+    kind: passive
+    check: verbose_errors
+    rule_category: errors
+    rule_patterns: ["error*", "*verbose*", "*stack*", "*traceback*", "*disclosure*"]
+    method: GET
+    path: /api/crash
+    location: null
+    parameter: null
+    min_severity: low
+    min_confidence: tentative
+    evidence_hint: Traceback (most recent call last)
+    cwe: [CWE-209]
+    owasp: ["API8:2023 Security Misconfiguration"]
+
+  - id: open-redirect-next
+    vuln: 12
+    title: Open redirect via the next parameter
+    kind: active
+    check: open_redirect
+    rule_category: open_redirect
+    rule_patterns: ["open_redirect*", "*open_redirect*", "redirect*"]
+    method: GET
+    path: /api/redirect
+    location: query
+    parameter: next
+    min_severity: low
+    min_confidence: firm
+    cwe: [CWE-601]
+    owasp: ["A01:2021 Broken Access Control"]
+
+# Tolerated, not required. Listed so precision checks know they are legitimate.
+optional_findings:
+  - id: missing-security-headers
+    rule_patterns: ["header*", "*headers*", "*security_header*"]
+    method: null
+    path: null
+    notes: No CSP, X-Content-Type-Options or X-Frame-Options anywhere (passive, host-wide).
+  - id: server-banner
+    rule_patterns: ["banner*", "*banner*", "server*", "*version_disclosure*"]
+    method: null
+    path: null
+    notes: The development server sends "Server: Werkzeug/<version> Python/<version>".
+  - id: sql-error-messages
+    rule_patterns: ["error*", "*verbose*", "*disclosure*"]
+    method: null
+    path: null
+    notes: Database error messages leak on POST /api/login and GET /api/search (VULN-01).
+  - id: reflected-input-in-json
+    rule_patterns: ["xss.*", "*reflect*"]
+    method: null
+    path: null
+    max_severity: info
+    notes: >
+      SQLite error messages on /api/login and /api/search quote fragments of the input.
+      Info at most; never on the safe endpoints.
+  - id: unauthenticated-sensitive-data
+    rule_patterns: ["auth*"]
+    method: GET
+    path: /api/debug/config
+    max_severity: info
+    notes: Public endpoint returning secrets (already covered by secrets-debug-config).
+  - id: email-addresses
+    rule_patterns: ["sensitive*", "*sensitive*", "exposure*", "pii*"]
+    method: GET
+    path: /api/admin/users
+    notes: The (unauthenticated) user listing contains e-mail addresses.
+  - id: login-rate-limit
+    rule_patterns: ["rate_limit*", "*rate*limit*", "*brute*"]
+    method: POST
+    path: /api/login
+    notes: No rate limiting on login (only probed at intensity=high).
+
+# Safe controls: a correct scanner reports nothing here except host-wide findings
+# matching safe_endpoint_policy.allowed_rule_patterns.
+safe_endpoints:
+  - method: GET
+    path: /
+    notes: Lab information.
+  - method: GET
+    path: /api/health
+    notes: Liveness probe.
+  - method: GET
+    path: /api/products
+    notes: Static parameterised listing.
+  - method: GET
+    path: /api/safe-search
+    notes: Parameterised search (no SQL errors, no boolean differential, no reflection).
+  - method: POST
+    path: /api/echo
+    notes: Reflects input JSON-encoded with <>&' escaped as application/json -- must NOT be flagged as XSS; ignores unknown fields such as "role".
+  - method: GET
+    path: /api/me
+    notes: Properly authenticated (401 without a token); returns only the caller's own non-sensitive fields.
+
+safe_endpoint_policy:
+  allowed_rule_patterns:
+    - "header*"
+    - "*headers*"
+    - "*security_header*"
+    - "banner*"
+    - "*banner*"
+    - "server*"
+    - "*version_disclosure*"
+    - "cors*"
+    - "*cors*"
+  notes: >
+    Security-header and server-banner findings are passive and host-wide; the CORS
+    misconfiguration (VULN-10) applies to every route. A scanner may attribute these
+    to whichever endpoint it probed first, including a safe one. Anything else on a
+    safe endpoint is a false positive.

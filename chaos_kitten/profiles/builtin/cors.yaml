@@ -1,0 +1,37 @@
+schema_version: 2
+id: cors
+name: CORS Misconfiguration
+category: misconfiguration
+check: cors
+severity: medium
+confidence: firm
+description: >-
+  Detects dangerous Cross-Origin Resource Sharing policies. Once per host, the
+  cors check sends requests with an attacker Origin and with the "null" Origin
+  and inspects the Access-Control-Allow-Origin / Allow-Credentials response.
+  Reflecting an arbitrary Origin together with Allow-Credentials: true is the
+  high-severity case (any site can read authenticated responses); a wildcard
+  origin without credentials is reported at info severity.
+cwe:
+  - CWE-942
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A05:2021 Security Misconfiguration"
+targets:
+  locations: [header]
+# Benign reserved Origins used to probe the reflection policy.
+options:
+  test_origins:
+    - "https://ck-evil.example.com"
+    - "null"
+remediation: >-
+  Do not reflect arbitrary Origins. Maintain a strict allowlist of trusted
+  origins and echo an Origin only when it matches; never combine a wildcard or
+  reflected Origin with Access-Control-Allow-Credentials: true. Reject or omit
+  CORS headers for the "null" origin, and scope allowed methods and headers to
+  the minimum the API needs.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Origin_Resource_Sharing_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/cors"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [misconfiguration, cors, owasp-api8]

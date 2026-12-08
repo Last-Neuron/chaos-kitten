@@ -111,7 +111,15 @@ class Endpoint(_Model):
     # otherwise a list of alternative requirement sets (each a list of scheme
     # names that must all be satisfied).
     security: list[list[str]] | None = None
+    # The same requirement sets with their OAuth2/OIDC scopes, in raw OpenAPI
+    # shape (``[{"oauth": ["read"]}, {}]``). ``None`` when not declared.
+    security_requirements: list[dict[str, list[str]]] | None = None
+    # Absolute server URL the spec declares for this operation (informational).
     base_url: str | None = None
+    # Path prefix that must precede ``path`` on the wire, relative to the scan
+    # target (e.g. ``/v1`` from ``servers``/``basePath``). Request builders
+    # send ``base_path + path`` relative to the configured target base URL.
+    base_path: str = ""
     deprecated: bool = False
     graphql: GraphQLOperation | None = None
     source: SpecFormat = "openapi-3.0"
@@ -128,7 +136,14 @@ class Endpoint(_Model):
 
     @property
     def key(self) -> str:
-        """Stable identifier, e.g. ``"GET /users/{id}"``."""
+        """Stable identifier, e.g. ``"GET /users/{id}"``.
+
+        GraphQL operations share one HTTP endpoint, so their key carries the
+        root field: ``"POST /graphql#query.user"``.
+        """
+        if self.graphql is not None:
+            gql = self.graphql
+            return f"{self.method} {self.path}#{gql.operation_type}.{gql.field_name}"
         return f"{self.method} {self.path}"
 
     @property
