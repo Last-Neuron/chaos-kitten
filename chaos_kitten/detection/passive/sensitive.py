@@ -36,6 +36,8 @@ from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange
 
 _MAX_WALK: Final = 2000
+#: Deepest JSON nesting walked (hostile bodies must not exhaust the stack).
+_MAX_DEPTH: Final = 32
 
 #: Parent keys under which values are messages about fields, not field data.
 _ERROR_PARENTS: Final = frozenset(
@@ -183,11 +185,13 @@ class SensitiveDataCheck(PassiveCheck):
         ]
 
 
-def _sensitive_fields(data: Any, _budget: list[int] | None = None) -> list[tuple[str, Any]]:
+def _sensitive_fields(
+    data: Any, _budget: list[int] | None = None, _depth: int = 0
+) -> list[tuple[str, Any]]:
     """``(key, value)`` pairs of plausible sensitive data (error subtrees skipped)."""
     budget = _budget if _budget is not None else [_MAX_WALK]
     found: list[tuple[str, Any]] = []
-    if budget[0] <= 0:
+    if budget[0] <= 0 or _depth > _MAX_DEPTH:
         return found
     if isinstance(data, dict):
         for key, value in data.items():
@@ -201,12 +205,13 @@ def _sensitive_fields(data: Any, _budget: list[int] | None = None) -> list[tuple
                 if _plausible(sensitive_label(name), value):
                     found.append((name, value))
                 continue  # never descend into a sensitive key (messages, flags maps)
-            found.extend(_sensitive_fields(value, budget))
+            found.extend(_sensitive_fields(value, budget, _depth + 1))
     elif isinstance(data, list):
         for item in data:
+            budget[0] -= 1
             if budget[0] <= 0:
                 break
-            found.extend(_sensitive_fields(item, budget))
+            found.extend(_sensitive_fields(item, budget, _depth + 1))
     return found
 
 

@@ -13,7 +13,7 @@ import pytest
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.engine.events import EventBus
 from chaos_kitten.engine.store import OWNER_FILE, RunStore
-from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStatus
+from chaos_kitten.models.scan import EventType, ScanEvent, ScanResult, ScanStatus
 from chaos_kitten.server.sse import (
     HEARTBEAT,
     PREAMBLE,
@@ -45,7 +45,7 @@ async def _finished(harness: Harness) -> str:
     return scan_id
 
 
-def _event(scan_id: str, seq: int, kind: str, **data: Any) -> ScanEvent:
+def _event(scan_id: str, seq: int, kind: EventType, **data: Any) -> ScanEvent:
     return ScanEvent(
         seq=seq, scan_id=scan_id, type=kind, ts=datetime.now(timezone.utc), data=data
     )

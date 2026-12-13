@@ -1112,6 +1112,10 @@ def _with_id(request: RequestSpec, point: InjectionPoint, value: str) -> Request
     return spec
 
 
+#: Bounds for walking target-controlled JSON.
+_MAX_JSON_DEPTH: Final = 32
+_MAX_JSON_ITEMS: Final = 1000
+
 _SENSITIVE_WORDS = re.compile(
     r"\b(password|passwd|secret|api[_-]?key|private[_-]?key|ssn|social.security|"
     r"credit.card|card.number|cvv|AKIA[0-9A-Z]{16}|sk_(?:live|test)_)\w*",
@@ -1137,8 +1141,10 @@ def _redact_secrets(exchange: Exchange) -> Exchange:
     return redact_exchange(exchange, {h.matched: h.redacted for h in hits})
 
 
-def _json_has(obj: Any, key: str, value: Any) -> bool:
+def _json_has(obj: Any, key: str, value: Any, _depth: int = 0) -> bool:
     """Whether ``obj`` holds ``key: value`` outside any rejection/error subtree."""
+    if _depth > _MAX_JSON_DEPTH:
+        return False  # hostile nesting: never exhaust the stack
     target = _norm_key(key)
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -1146,10 +1152,10 @@ def _json_has(obj: Any, key: str, value: Any) -> bool:
                 continue  # an error echo of the offending fields is not acceptance
             if _norm_key(k) == target and _value_eq(v, value):
                 return True
-            if _json_has(v, key, value):
+            if _json_has(v, key, value, _depth + 1):
                 return True
     elif isinstance(obj, list):
-        return any(_json_has(item, key, value) for item in obj)
+        return any(_json_has(item, key, value, _depth + 1) for item in obj[:_MAX_JSON_ITEMS])
     return False
 
 

@@ -118,7 +118,6 @@ def run(
     if level not in _LOG_LEVELS:
         raise ValueError(f"unknown log level {log_level!r}")
     app = create_app(settings)
-    install_log_filters()
     config = uvicorn.Config(
         app,
         host=settings.host,
@@ -129,6 +128,7 @@ def run(
         timeout_graceful_shutdown=max(1, int(settings.shutdown_timeout)),
         lifespan="on",
     )
+    install_log_filters()  # after uvicorn.Config, which (re)configures logging
     server = uvicorn.Server(config)
     if open_browser:
         threading.Thread(

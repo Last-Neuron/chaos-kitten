@@ -111,6 +111,38 @@ async def test_spec_url_is_passed_to_the_engine(harness: Harness) -> None:
     assert harness.engines.configs[0].target.spec == f"{TARGET}/openapi.json"
 
 
+@pytest.mark.parametrize(
+    ("spec_url", "allowed", "ok"),
+    [
+        ("https://raw.example.org/openapi.json", [], False),
+        ("http://api.test:9999/openapi.json", [], False),
+        ("http://169.254.169.254/openapi.json", [], False),
+        ("https://raw.example.org/openapi.json", ["raw.example.org"], True),
+        ("https://api.test/openapi.json", [], True),
+    ],
+)
+async def test_spec_url_must_be_in_scan_scope(
+    harness: Harness, spec_url: str, allowed: list[str], ok: bool
+) -> None:
+    response = await harness.client.post(
+        "/api/v1/scans",
+        json={
+            "target": TARGET,
+            "spec_url": spec_url,
+            "safety": {"allowed_domains": allowed},
+        },
+    )
+    if ok:
+        assert response.status_code == 202, response.text
+        await harness.wait_done(response.json()["id"])
+    else:
+        assert response.status_code == 422, response.text
+        err = _error(response)
+        assert err["details"][0]["loc"] == ["body", "spec_url"]
+        assert "allowed_domains" in err["message"]
+        assert harness.store.list_scans() == []
+
+
 async def test_no_spec_lets_the_engine_probe(harness: Harness) -> None:
     summary = await harness.submit(spec_content=None)
     await harness.wait_done(summary["id"])

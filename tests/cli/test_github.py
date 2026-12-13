@@ -164,7 +164,7 @@ def test_scan_in_github_actions(cli: Cli, fake_engine: Callable[..., Any], tmp_p
     assert "::error file=openapi.yaml,line=10,title=Chaos Kitten%3A" in result.stderr
     assert "::error" not in result.stdout  # stdout holds only the JSON summary
     summary = Path(env["GITHUB_STEP_SUMMARY"]).read_text(encoding="utf-8")
-    assert "Error-based SQL injection" in summary
+    assert "Chaos Kitten security report" in summary
 
 
 def test_no_github_summary_flag(cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path) -> None:

@@ -336,8 +336,8 @@ def parse_sse(text: str) -> list[SseMessage]:
         if "data" in fields:
             out.append(
                 SseMessage(
-                    id=(fields.get("id") or [None])[-1],
-                    event=(fields.get("event") or [None])[-1],
+                    id=fields["id"][-1] if "id" in fields else None,
+                    event=fields["event"][-1] if "event" in fields else None,
                     data="\n".join(fields["data"]),
                 )
             )

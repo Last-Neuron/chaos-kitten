@@ -16,6 +16,7 @@ like the scanner itself. Tests replace :data:`PROBE` / call with an
 from __future__ import annotations
 
 import codecs
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
@@ -56,6 +57,7 @@ def probe(
     transport: httpx.BaseTransport | None = None,
 ) -> ProbeResult:
     """Send one ``GET`` to ``url``; any HTTP response (even 4xx/5xx) counts as reachable."""
+    started = time.perf_counter()
     try:
         with httpx.Client(
             timeout=timeout,
@@ -72,7 +74,7 @@ def probe(
         return ProbeResult(False, url, error=f"connection failed ({_reason(exc)})")
     except (httpx.HTTPError, ValueError) as exc:
         return ProbeResult(False, url, error=f"{type(exc).__name__}: {_reason(exc)}")
-    elapsed = response.elapsed.total_seconds() * 1000 if response.elapsed else None
+    elapsed = (time.perf_counter() - started) * 1000
     return ProbeResult(True, url, status=response.status_code, elapsed_ms=elapsed)
 
 

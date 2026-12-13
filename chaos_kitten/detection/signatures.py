@@ -404,14 +404,31 @@ _STACK_TRACES: Final[tuple[tuple[str, Searcher], ...]] = (
 )
 
 
+#: Stack-trace and file-content matchers scan at most this many characters
+#: from the head of a response plus ``_TRACE_SCAN_TAIL`` from its tail: traces
+#: and disclosed files sit at the start (or, on some debug pages, the end) of
+#: a body, and the bound keeps a hostile 2 MiB response cheap for the ~30
+#: matchers that run on every fuzz response.
+_TRACE_SCAN_HEAD: Final = 256 * 1024
+_TRACE_SCAN_TAIL: Final = 64 * 1024
+
+
+def _trace_scan_window(text: str) -> str:
+    """The part of ``text`` the stack-trace / file matchers look at (head + tail)."""
+    if len(text) <= _TRACE_SCAN_HEAD + _TRACE_SCAN_TAIL:
+        return text
+    return text[:_TRACE_SCAN_HEAD] + "\n" + text[-_TRACE_SCAN_TAIL:]
+
+
 def find_stack_traces(text: str) -> list[SignatureHit]:
     """Return the stack-trace / verbose-error signatures present in ``text``.
 
     The generic ``\\w+Error`` style patterns are intentionally secondary; a
     detector must still confirm the signature is absent from the baseline.
-    Linear-time on any input (bounded quantifiers / anchored frame matchers).
+    Linear-time on any input (bounded quantifiers / anchored frame matchers)
+    and bounded to the head and tail of very large bodies.
     """
-    return _collect(text, _STACK_TRACES, multiline=True)
+    return _collect(_trace_scan_window(text), _STACK_TRACES, multiline=True)
 
 
 # -------------------------------------------------------------- file contents
@@ -431,8 +448,12 @@ _FILE_SIGNATURES = _compile(_FILE_PATTERNS)
 
 
 def find_file_signatures(text: str) -> list[SignatureHit]:
-    """Return signatures of well-known file contents present in ``text``."""
-    return _collect(text, _FILE_SIGNATURES, multiline=True)
+    """Return signatures of well-known file contents present in ``text``.
+
+    Bounded to the head and tail of very large bodies (see
+    :func:`find_stack_traces`).
+    """
+    return _collect(_trace_scan_window(text), _FILE_SIGNATURES, multiline=True)
 
 
 # ------------------------------------------------------------------- secrets
@@ -515,6 +536,27 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
 )
 
 
+#: Literal substrings a text must contain for a secret pattern to be run (a
+#: C-speed ``in`` test that skips most of the ~15 regex passes on ordinary
+#: bodies). ``(literals, ignore_case)``; kinds not listed always run.
+_SECRET_LITERALS: Final[dict[str, tuple[tuple[str, ...], bool]]] = {
+    "AWS Access Key ID": (("AKIA", "ASIA", "AGPA", "AIDA", "AROA", "ANPA", "ANVA", "ASCA"), False),
+    "AWS Secret Access Key": (("aws",), True),
+    "GCP API Key": (("AIza",), False),
+    "GCP Service Account Key": (('"private_key_id"',), False),
+    "Stripe Secret Key": (("k_live_", "k_test_"), False),
+    "GitHub Token": (("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), False),
+    "GitHub Fine-grained Token": (("github_pat_",), False),
+    "Slack Token": (("xox",), False),
+    "Slack Webhook": (("hooks.slack.com",), False),
+    "Google OAuth Token": (("ya29.",), False),
+    "Private Key": (("PRIVATE KEY",), False),
+    JWT_KIND: (("eyJ",), False),
+    "Twilio API Key": (("SK",), False),
+    "SendGrid API Key": (("SG.",), False),
+}
+
+
 def redact_secret(value: str) -> str:
     """Mask a secret for evidence: keep a short prefix/suffix, hide the middle.
 
@@ -536,7 +578,19 @@ def find_secrets(text: str) -> list[SecretHit]:
     out: list[SecretHit] = []
     if not text:
         return out
+    lowered: str | None = None
     for kind, pattern, context in _SECRET_PATTERNS:
+        literals = _SECRET_LITERALS.get(kind)
+        if literals is not None:
+            needles, ignore_case = literals
+            if ignore_case:
+                if lowered is None:
+                    lowered = text.lower()
+                haystack = lowered
+            else:
+                haystack = text
+            if not any(needle in haystack for needle in needles):
+                continue
         if context is not None and context.search(text) is None:
             continue
         for match in pattern.finditer(text):

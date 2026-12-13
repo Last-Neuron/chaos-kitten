@@ -80,6 +80,8 @@ def describe_request(spec: RequestSpec) -> Text:
             else clean(value, 200, single_line=True)
         )
         text.append(f"\n  {clean(name, 60, single_line=True)}: {shown}")
+    for name in spec.cookies:
+        text.append(f"\n  cookie {clean(name, 60, single_line=True)}=<redacted>")
     identity = spec.identity if spec.identity is not None else "none (no credentials)"
     text.append(f"\n  identity: {clean(identity, 60)}", style="dim")
     if spec.destructive:

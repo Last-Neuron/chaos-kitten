@@ -41,6 +41,7 @@ from chaos_kitten.engine.paths import new_scan_id
 from chaos_kitten.engine.scanner import ExecutorFactory, ScanEngine
 from chaos_kitten.engine.store import RunStore, ScanNotFoundError, ScanSummary
 from chaos_kitten.exceptions import ChaosKittenError
+from chaos_kitten.http.scope import ScopePolicy
 from chaos_kitten.llm.base import LLMAssistant
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.server.errors import (
@@ -347,6 +348,8 @@ class ScanManager:
             spec_name = spec_file_name(kind, spec_text)
         spec_path = str(self.store.path(scan_id) / spec_name) if spec_name else None
         config = self.build_config(request, spec=spec_path or request.spec_url)
+        if request.spec_url and spec_path is None:
+            _check_spec_url_scope(config, request.spec_url)
         pending = ScanResult(
             id=scan_id,
             name=request.name,
@@ -575,6 +578,22 @@ def _dump(model: Any) -> dict[str, Any]:
         return {}
     data: dict[str, Any] = model.model_dump(exclude_none=True)
     return data
+
+
+def _check_spec_url_scope(config: ChaosKittenConfig, url: str) -> None:
+    """Refuse a spec URL the scan's scoped HTTP client would not be allowed to fetch.
+
+    The engine downloads ``target.spec`` through the same scope rules as every
+    other request, so a spec hosted elsewhere would only fail later, as a
+    failed scan.
+    """
+    decision = ScopePolicy.from_config(config).check(url)
+    if not decision.allowed:
+        raise validation_error(
+            f"The spec URL is outside the scan scope ({decision.reason}). Add its "
+            "host to safety.allowed_domains, or paste/upload the spec instead.",
+            loc=("body", "spec_url"),
+        )
 
 
 def request_overrides(request: ScanRequest, *, spec: str | None) -> dict[str, Any]:
