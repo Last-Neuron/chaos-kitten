@@ -27,7 +27,7 @@ export function Ai() {
       title="An assistant, not a dependency"
       lede="The core install never calls a language model. Add one if you want help focusing and triaging a scan — it works within a hard call budget."
     >
-      <div className="mt-14 grid gap-4 md:grid-cols-2">
+      <div className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="card p-6">
           <h3 className="flex items-center gap-2 font-semibold text-fg">
             <CircleCheck className="size-5 text-ok" aria-hidden="true" /> What it does
@@ -54,7 +54,7 @@ export function Ai() {
         </div>
         <div className="card relative overflow-hidden p-6 md:col-span-2 lg:p-8">
           <div className="hero-glow pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
-          <div className="relative grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
+          <div className="relative grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
             <div>
               <h3 className="flex items-center gap-2 font-semibold text-fg">
                 <Sparkles className="size-5 text-brand-strong" aria-hidden="true" /> Bring your own model

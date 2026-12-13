@@ -67,7 +67,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
         ref={panelRef}
         id={panelId}
         hidden={!open}
-        className="absolute inset-x-0 top-full border-b border-line bg-bg/95 shadow-float backdrop-blur-xl"
+        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-bg shadow-float"
       >
         <nav aria-label="Mobile" className="container-page py-3">
           <ul className="flex flex-col">

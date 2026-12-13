@@ -19,7 +19,7 @@ export function Hero() {
       <div className="hero-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
       <div className="grid-bg pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
 
-      <div className="container-page grid items-center gap-12 pt-14 pb-16 sm:pt-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-14 lg:pt-24">
+      <div className="container-page grid grid-cols-1 items-center gap-12 pt-14 pb-16 sm:pt-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-14 lg:pt-24">
         <div>
           <Link
             href="/changelog/"

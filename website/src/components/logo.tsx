@@ -1,7 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 
-export function LogoMark({ size = 32, className }: { size?: number; className?: string }) {
+type LogoMarkProps = { size?: number; className?: string; lazy?: boolean };
+
+export function LogoMark({ size = 32, className, lazy = false }: LogoMarkProps) {
   return (
     <Image
       src={size > 48 ? "/brand/logo-256.webp" : "/brand/logo-96.webp"}
@@ -9,7 +11,7 @@ export function LogoMark({ size = 32, className }: { size?: number; className?: 
       height={size}
       alt=""
       className={className}
-      loading="eager"
+      loading={lazy ? "lazy" : "eager"}
     />
   );
 }

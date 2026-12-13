@@ -30,7 +30,7 @@ export function CompareTeaser() {
       lede="Chaos Kitten is not a replacement for a full web scanner or a property-based tester. It focuses on the security bugs specific to your API."
       className="border-y border-line bg-surface/40"
     >
-      <ul className="mt-14 grid gap-4 md:grid-cols-3">
+      <ul className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-3">
         {TOOLS.map((tool) => (
           <li key={tool.name} className="card flex flex-col p-6">
             <h3 className="font-semibold text-fg">{tool.name}</h3>
@@ -39,13 +39,15 @@ export function CompareTeaser() {
           </li>
         ))}
       </ul>
-      <Link
-        href="/compare/"
-        className="group mt-8 inline-flex items-center gap-1.5 font-medium text-brand-strong underline-offset-4 hover:underline"
-      >
-        Compare with ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch
-        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-      </Link>
+      <p className="mt-8">
+        <Link href="/compare/" className="group font-medium text-brand-strong underline-offset-4 hover:underline">
+          Compare with ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch
+          <ArrowRight
+            className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </Link>
+      </p>
     </Section>
   );
 }

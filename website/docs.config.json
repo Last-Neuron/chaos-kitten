@@ -32,5 +32,7 @@
     "quickstart",
     "installation",
     "configuration"
-  ]
+  ],
+  "$comment_rewriteNotice": "While true, /docs and every docs page show a notice that the docs are being rewritten for 1.0. Set to false once docs/ is current.",
+  "rewriteNotice": true
 }

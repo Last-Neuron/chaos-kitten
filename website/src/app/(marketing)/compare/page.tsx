@@ -109,13 +109,13 @@ export default function ComparePage() {
             <caption className="sr-only">How Chaos Kitten compares with other API and web security tools</caption>
             <thead>
               <tr className="border-b border-line bg-surface-2/70 text-xs tracking-wide text-subtle uppercase">
-                <th scope="col" className="w-[18%] px-5 py-3.5 font-semibold">
+                <th scope="col" className="w-[22%] px-5 py-3.5 font-semibold">
                   Tool
                 </th>
-                <th scope="col" className="w-[37%] px-5 py-3.5 font-semibold">
+                <th scope="col" className="w-[34%] px-5 py-3.5 font-semibold">
                   Where it is stronger
                 </th>
-                <th scope="col" className="w-[45%] px-5 py-3.5 font-semibold text-brand-strong">
+                <th scope="col" className="w-[44%] px-5 py-3.5 font-semibold text-brand-strong">
                   Where Chaos Kitten fits
                 </th>
               </tr>
@@ -126,7 +126,7 @@ export default function ComparePage() {
                   <th scope="row" className="px-5 py-5 font-normal">
                     <span className="block font-semibold text-fg">{tool.name}</span>
                     <span className="mt-1 block text-[13px] leading-5 text-muted">{tool.kind}</span>
-                    <span className="mt-2 inline-block rounded-full border border-line px-2 py-0.5 text-[11px] text-subtle">{tool.license}</span>
+                    <span className="mt-2 inline-block rounded-full border border-line px-2 py-0.5 text-[11px] whitespace-nowrap text-subtle">{tool.license}</span>
                   </th>
                   <td className="px-5 py-5 leading-6 text-muted">{tool.stronger}</td>
                   <td className="px-5 py-5 leading-6 text-fg">{tool.chaosKitten}</td>
@@ -144,7 +144,7 @@ export default function ComparePage() {
         <h2 id="choose-title" className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
           Which one should you use?
         </h2>
-        <div className="mt-8 grid gap-4 lg:grid-cols-2">
+        <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="card p-6">
             <h3 className="font-semibold text-fg">Pick Chaos Kitten when…</h3>
             <ul className="mt-4 space-y-3">

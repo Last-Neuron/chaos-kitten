@@ -10,10 +10,10 @@ import { SiteLink } from "./site-link";
 export function SiteFooter() {
   return (
     <footer className="border-t border-line bg-surface/40">
-      <div className="container-page grid gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+      <div className="container-page grid grid-cols-1 gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="max-w-xs">
           <Link href="/" className="inline-flex items-center gap-2.5 rounded-lg" aria-label="Chaos Kitten home">
-            <LogoMark size={36} />
+            <LogoMark size={36} lazy />
             <span className="font-semibold tracking-tight">Chaos Kitten</span>
           </Link>
           <p className="mt-4 text-sm leading-6 text-muted">

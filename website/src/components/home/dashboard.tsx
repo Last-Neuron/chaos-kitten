@@ -35,7 +35,7 @@ export function Dashboard() {
         </>
       }
     >
-      <div className="mt-14 grid items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+      <div className="mt-14 grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
         <div>
           <ul className="space-y-3.5">
             {FEATURES.map((item) => (

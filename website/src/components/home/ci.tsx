@@ -37,7 +37,7 @@ export function Ci() {
       lede="The official GitHub Action installs the scanner, runs it against your API and uploads results to code scanning."
       className="border-y border-line bg-surface/40"
     >
-      <div className="mt-14 grid items-start gap-10 lg:grid-cols-2">
+      <div className="mt-14 grid grid-cols-1 items-start gap-10 lg:grid-cols-2">
         <ul className="space-y-7">
           {POINTS.map(({ icon: Icon, title, body }) => (
             <li key={title} className="flex gap-4">

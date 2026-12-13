@@ -96,7 +96,7 @@ export function Features() {
       title="The API bugs that matter, mapped to the OWASP API Top 10"
       lede="Spec-aware checks for authorization, authentication, injection and misconfiguration. Every finding carries its CWE and OWASP IDs, a confidence level and the evidence behind it."
     >
-      <ul className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {CAPABILITIES.map(({ code, title, body, checks, icon: Icon }) => (
           <li key={code} className="card group flex flex-col p-6 transition-colors hover:border-brand/40">
             <div className="flex items-center justify-between gap-3">

@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm run build",
     "screenshots:report": "node scripts/capture-report.mjs",
+    "screenshots:dashboard": "node scripts/capture-dashboard.mjs",
     "og-image": "node scripts/og-image.mjs"
   },
   "dependencies": {

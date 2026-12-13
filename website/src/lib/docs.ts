@@ -21,6 +21,8 @@ import docsConfig from "../../docs.config.json";
 export const REPO_ROOT = path.resolve(process.cwd(), "..");
 export const DOCS_DIR = path.resolve(process.cwd(), docsConfig.docsDir);
 export const DOCS_ASSETS_ROUTE = docsConfig.assetsRoute;
+/** Show the "docs are being rewritten for 1.0" notice (docs.config.json). */
+export const SHOW_REWRITE_NOTICE: boolean = docsConfig.rewriteNotice;
 
 const EXCLUDE_DIRS = new Set(docsConfig.excludeDirs);
 const EXCLUDE_PATTERNS = docsConfig.excludeFilePatterns.map((pattern) => new RegExp(pattern, "i"));

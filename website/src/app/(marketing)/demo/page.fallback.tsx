@@ -25,7 +25,7 @@ export default function DemoFallbackPage() {
         title="The dashboard demo isn't part of this build"
         lede="The interactive demo is a static build of the real dashboard with sample data. It wasn't available when this site was built — but the dashboard itself is one command away."
       />
-      <div className="container-page grid gap-6 py-14 lg:grid-cols-2">
+      <div className="container-page grid grid-cols-1 gap-6 py-14 lg:grid-cols-2">
         <div className="card p-7">
           <span className="flex size-11 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
             <LayoutDashboard className="size-5" aria-hidden="true" />

@@ -12,6 +12,7 @@ import {
   getDocsIndex,
   getPrevNext,
   resolveAlias,
+  SHOW_REWRITE_NOTICE,
 } from "@/lib/docs";
 import { renderMarkdown } from "@/lib/markdown";
 import { pageMetadata } from "@/lib/metadata";
@@ -92,6 +93,7 @@ export default async function DocPage({ params }: { params: Promise<Params> }) {
         editHref={editUrl(doc.repoPath)}
         prev={prev ? { href: prev.href, title: prev.navTitle } : { href: "/docs/", title: "Overview" }}
         next={next ? { href: next.href, title: next.navTitle } : null}
+        notice={SHOW_REWRITE_NOTICE}
       >
         {content}
       </DocArticle>

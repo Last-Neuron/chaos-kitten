@@ -36,8 +36,8 @@ export function QuickStart({ methods, children }: QuickStartProps) {
 
   return (
     <div className="card overflow-hidden text-left">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 pt-4">
-        <p className="pb-3 text-sm font-semibold text-fg">Quick start</p>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-3 pt-4 sm:px-5">
+        <p className="hidden pb-3 text-sm font-semibold text-fg sm:block">Quick start</p>
         <div role="tablist" aria-label="Install method" className="-mb-px flex gap-1 overflow-x-auto" onKeyDown={onKeyDown}>
           {methods.map((item, index) => (
             <button

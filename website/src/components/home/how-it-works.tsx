@@ -45,7 +45,7 @@ export function HowItWorks() {
       lede="Chaos Kitten does not spray payloads and guess. It learns what normal looks like for each endpoint, then reports only what differs in a way that proves a vulnerability."
       className="border-y border-line bg-surface/40"
     >
-      <ol className="mt-14 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <ol className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         {STEPS.map(({ icon: Icon, title, body }, index) => (
           <li key={title} className="relative rounded-2xl border border-line bg-bg p-6">
             <div className="flex items-center gap-3">
@@ -63,7 +63,7 @@ export function HowItWorks() {
         ))}
       </ol>
 
-      <div className="mt-16 grid items-center gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
+      <div className="mt-16 grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
         <div>
           <div className="flex items-center gap-2 text-brand-strong">
             <Microscope className="size-5" aria-hidden="true" />

@@ -2,6 +2,7 @@ import { ChevronRight, SquarePen } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { DocsRewriteNotice } from "./docs-notice";
 import { DocsPager } from "./docs-pager";
 
 type DocArticleProps = {
@@ -11,10 +12,11 @@ type DocArticleProps = {
   editHref?: string;
   prev?: { href: string; title: string } | null;
   next?: { href: string; title: string } | null;
+  notice?: boolean;
   children: ReactNode;
 };
 
-export function DocArticle({ title, description, breadcrumbs = [], editHref, prev = null, next = null, children }: DocArticleProps) {
+export function DocArticle({ title, description, breadcrumbs = [], editHref, prev = null, next = null, notice = false, children }: DocArticleProps) {
   return (
     <article>
       <header className="mb-8 border-b border-line pb-7">
@@ -41,6 +43,7 @@ export function DocArticle({ title, description, breadcrumbs = [], editHref, pre
         </nav>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-fg sm:text-4xl">{title}</h1>
         {description ? <p className="mt-3 text-lg leading-8 text-muted">{description}</p> : null}
+        {notice ? <DocsRewriteNotice className="mt-6" /> : null}
       </header>
       <div className="prose-ck">{children}</div>
       {editHref ? (

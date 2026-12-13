@@ -1,11 +1,12 @@
-import { ArrowRight, BookOpen, Info } from "lucide-react";
+import { ArrowRight, BookOpen } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Command } from "@/components/command";
 import { DocArticle } from "@/components/docs/doc-article";
+import { DocsRewriteNotice } from "@/components/docs/docs-notice";
 import { DocsShell } from "@/components/docs/docs-shell";
-import { getAllDocs, getDocBySlug, getDocsIndex, getPrevNext, prettify, type Doc } from "@/lib/docs";
+import { getAllDocs, getDocBySlug, getDocsIndex, getPrevNext, prettify, SHOW_REWRITE_NOTICE, type Doc } from "@/lib/docs";
 import { renderMarkdown } from "@/lib/markdown";
 import { pageMetadata } from "@/lib/metadata";
 import { COMMANDS, editUrl, LINKS } from "@/lib/site";
@@ -41,7 +42,7 @@ export default async function DocsHomePage() {
     const { next } = getPrevNext(index);
     return (
       <DocsShell nav={nav} current="/docs/" toc={toc}>
-        <DocArticle title={index.title} editHref={editUrl(index.repoPath)} next={next ? { href: next.href, title: next.navTitle } : null}>
+        <DocArticle title={index.title} editHref={editUrl(index.repoPath)} next={next ? { href: next.href, title: next.navTitle } : null} notice={SHOW_REWRITE_NOTICE}>
           {content}
         </DocArticle>
       </DocsShell>
@@ -58,24 +59,13 @@ export default async function DocsHomePage() {
         <p className="mt-4 max-w-2xl text-lg leading-8 text-muted">
           Everything you need to install the scanner, run it against your API, read the report and wire it into CI.
         </p>
-        <div className="mt-6 grid max-w-xl gap-2">
+        <div className="mt-6 grid grid-cols-1 max-w-xl gap-2">
           <Command command={COMMANDS.install} label="Copy install command" />
           <Command command={COMMANDS.scanDemo} label="Copy demo scan command" />
         </div>
       </header>
 
-      {groups.length > 0 ? (
-        <div
-          role="note"
-          className="mt-8 flex gap-3 rounded-xl border border-brand-line bg-brand-soft/40 px-4 py-3 text-sm leading-6 text-muted"
-        >
-          <Info className="mt-0.5 size-4 shrink-0 text-brand-strong" aria-hidden="true" />
-          <p>
-            The documentation is being rewritten for 1.0. Some pages below still describe 0.x behavior; when in doubt,{" "}
-            <code className="rounded bg-surface-2 px-1 font-mono text-[13px]">chaos-kitten --help</code> is authoritative.
-          </p>
-        </div>
-      ) : null}
+      {groups.length > 0 && SHOW_REWRITE_NOTICE ? <DocsRewriteNotice className="mt-8" /> : null}
 
       {groups.length === 0 ? (
         <p className="mt-10 text-muted">
@@ -91,7 +81,7 @@ export default async function DocsHomePage() {
             <h2 id={`group-${section || "root"}`} className="text-sm font-semibold tracking-wide text-subtle uppercase">
               {section ? prettify(section) : "Guides"}
             </h2>
-            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {docs.map((doc) => (
                 <li key={doc.href}>
                   <Link href={doc.href} className="group card flex h-full flex-col gap-2 p-5 transition-colors hover:border-brand/50">

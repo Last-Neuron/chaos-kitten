@@ -46,8 +46,8 @@ export function Safety() {
       title="Point it at staging without holding your breath"
       lede="A security tool should not be the incident. Chaos Kitten's defaults are conservative, and loosening them is always explicit."
     >
-      <div className="mt-14 grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <ul className="grid gap-x-8 gap-y-9 sm:grid-cols-2">
+      <div className="mt-14 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <ul className="grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2">
           {GUARDS.map(({ icon: Icon, title, body }) => (
             <li key={title}>
               <span className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-brand-strong shadow-card">
