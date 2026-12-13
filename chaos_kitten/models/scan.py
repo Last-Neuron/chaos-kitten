@@ -42,6 +42,9 @@ class EndpointCoverage(BaseModel):
     attack_cases: int = 0
     findings: int = 0
     skipped_reason: str | None = None
+    # Short notes added by optional phases (fuzz / stateful / race), e.g. why a
+    # race test was not run on this endpoint. Informational only.
+    notes: list[str] = Field(default_factory=list)
 
 
 class ScanStats(BaseModel):
