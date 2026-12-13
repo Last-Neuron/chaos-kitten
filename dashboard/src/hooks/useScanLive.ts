@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef, useState } from "react";
 
-import { useApi } from "../api/context";
+import { useApi } from "../api/apiContext";
 import { queryKeys } from "../api/queries";
 import type { StreamStatus } from "../api/sse";
 import { isTerminalStatus, type ScanEvent, type ScanResult } from "../api/types";

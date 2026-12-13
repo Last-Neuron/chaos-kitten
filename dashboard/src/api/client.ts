@@ -135,12 +135,7 @@ export class ApiClient {
       throw networkError(cause);
     }
     if (!response.ok) {
-      let text = "";
-      try {
-        text = await response.text();
-      } catch {
-        text = "";
-      }
+      const text = await response.text().catch(() => "");
       const error = errorFromResponse(response.status, response.statusText, text);
       if (error.isUnauthorized) this.onUnauthorized?.(error);
       throw error;

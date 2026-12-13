@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useApi } from "./context";
+import { useApi } from "./apiContext";
 import type { ScanListParams, ScanRequest, SpecPreviewRequest } from "./types";
 import { isTerminalStatus } from "./types";
 

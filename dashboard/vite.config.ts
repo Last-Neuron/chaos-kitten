@@ -1,14 +1,31 @@
 /// <reference types="vitest/config" />
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 // The production build is served by `chaos-kitten serve` (FastAPI).
 const SERVER_STATIC_DIR = fileURLToPath(new URL("../chaos_kitten/server/static", import.meta.url));
 const DEMO_DIR = fileURLToPath(new URL("./dist-demo", import.meta.url));
+
+/**
+ * `emptyOutDir` wipes the server's static directory, including the
+ * `.gitkeep` that keeps it in git; put it back after every build.
+ */
+function keepGitkeep(dir: string): Plugin {
+  return {
+    name: "chaos-kitten:keep-gitkeep",
+    apply: "build",
+    closeBundle() {
+      const file = path.join(dir, ".gitkeep");
+      if (existsSync(dir) && !existsSync(file)) writeFileSync(file, "");
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, here, "");
@@ -19,7 +36,7 @@ export default defineConfig(({ mode }) => {
     // The demo is hosted on arbitrary static paths (e.g. /demo/ on the website),
     // so it uses relative asset URLs + hash routing; the real app lives at "/".
     base: isDemo ? (env.VITE_BASE ?? "./") : "/",
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), ...(isDemo ? [] : [keepGitkeep(SERVER_STATIC_DIR)])],
     build: {
       outDir: isDemo ? DEMO_DIR : SERVER_STATIC_DIR,
       emptyOutDir: true,

@@ -17,6 +17,7 @@ import type {
   ServerInfo,
   SpecPreview,
   SpecPreviewEndpoint,
+  SpecPreviewRequest,
 } from "../types";
 import { isTerminalStatus } from "../types";
 import { maxSeverity } from "./builders";
@@ -341,10 +342,10 @@ export class MockBackend {
     return record;
   }
 
-  private body<T>(init: RequestInit): T {
+  private body(init: RequestInit): unknown {
     if (typeof init.body !== "string") throw new HttpError(400, "bad_request", "Expected a JSON body");
     try {
-      return JSON.parse(init.body) as T;
+      return JSON.parse(init.body) as unknown;
     } catch {
       throw new HttpError(400, "bad_request", "Malformed JSON body");
     }
@@ -369,7 +370,7 @@ export class MockBackend {
       if (!profile) throw new HttpError(404, "not_found", `Profile '${id}' not found`);
       return json(200, profile);
     }
-    if (method === "POST" && path === "/specs/preview") return json(200, this.preview(this.body(init)));
+    if (method === "POST" && path === "/specs/preview") return json(200, this.preview(this.body(init) as SpecPreviewRequest));
     if (method === "GET" && path === "/scans") {
       const status = qp.get("status") ?? "";
       const q = (qp.get("q") ?? "").toLowerCase();
@@ -382,7 +383,7 @@ export class MockBackend {
         .sort((a, b) => b.started_at.localeCompare(a.started_at));
       return json(200, { items: all.slice(offset, offset + limit), total: all.length });
     }
-    if (method === "POST" && path === "/scans") return json(202, this.create(this.body(init)));
+    if (method === "POST" && path === "/scans") return json(202, this.create(this.body(init) as ScanRequest));
     if ((m = /^\/scans\/([^/]+)$/.exec(path))) {
       const record = this.record(decodeURIComponent(m[1] ?? ""));
       if (method === "GET") return json(200, record.result);
@@ -463,7 +464,7 @@ export class MockBackend {
   private preview(body: { spec_content?: string; spec_url?: string; base_url?: string }): SpecPreview {
     if (body.spec_content?.trim()) return previewSpec(body.spec_content);
     if (body.spec_url?.trim()) {
-      const preview = demoSpecPreview(body.base_url || DEMO_TARGET);
+      const preview = demoSpecPreview(body.base_url?.trim() ? body.base_url : DEMO_TARGET);
       if (!/localhost:5000|demo/i.test(body.spec_url)) {
         preview.warnings.push(`Demo mode does not fetch remote specs — showing the demo lab instead of ${body.spec_url}.`);
       }
@@ -499,7 +500,7 @@ export class MockBackend {
     this.createdCount += 1;
     const seed = demoSeed({
       id: scanIdFor(now, `new-${this.createdCount}-${base}`),
-      name: req.name?.trim() || `Scan of ${target.host}`,
+      name: req.name?.trim() ? req.name.trim() : `Scan of ${target.host}`,
       started: now,
       durationMs: this.newScanDurationMs,
       profiles,
@@ -532,7 +533,7 @@ export class MockBackend {
     const record = this.scans.get(decodeURIComponent(m[1] ?? ""));
     if (!record) return { status: 404 };
     const afterParam = url.searchParams.get("after");
-    const after = Number(lastEventId || afterParam || 0) || 0;
+    const after = Number(lastEventId !== "" ? lastEventId : (afterParam ?? 0)) || 0;
     let closed = false;
     const listener = (event: (typeof record.events)[number]) => {
       if (closed) return;

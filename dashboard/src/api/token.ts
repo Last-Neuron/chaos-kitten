@@ -8,7 +8,7 @@ const listeners = new Set<Listener>();
 export const tokenStore = {
   get(): string | null {
     const value = readStorage(KEY);
-    return value && value.trim() ? value.trim() : null;
+    return value?.trim() ? value.trim() : null;
   },
   set(token: string | null): void {
     writeStorage(KEY, token?.trim() ? token.trim() : null);

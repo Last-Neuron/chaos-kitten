@@ -1,0 +1,127 @@
+import { Braces, Clock, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+
+import type { Exchange } from "../../api/types";
+import { cn } from "../../lib/cn";
+import { formatBytes } from "../../lib/format";
+import { exchangeLabel, formatRequest, formatResponse, statusTone } from "../../lib/http";
+import { Badge } from "../ui/Badge";
+import { CodeBlock } from "../ui/CodeBlock";
+
+const ERROR_LABELS: Record<string, string> = {
+  timeout: "Timed out",
+  connect: "Connection failed",
+  tls: "TLS error",
+  protocol: "Protocol error",
+  proxy: "Proxy error",
+  too_many_redirects: "Too many redirects",
+  rate_limited: "Rate limited",
+  scope_blocked: "Blocked by scope policy",
+  safety_blocked: "Blocked by safety policy",
+  budget_exhausted: "Request budget exhausted",
+  invalid_request: "Invalid request",
+  dry_run: "Dry run (not sent)",
+  cancelled: "Cancelled",
+};
+
+/** Request + response of one recorded exchange, with matched strings highlighted. */
+export function ExchangeViewer({
+  exchange,
+  title,
+  highlight,
+  baseline,
+}: {
+  exchange: Exchange;
+  title: string;
+  highlight: readonly string[];
+  baseline?: Exchange | null;
+}) {
+  const [pretty, setPretty] = useState(true);
+  const [showBaseline, setShowBaseline] = useState(false);
+  const res = exchange.response;
+  const prettyToggle = (
+    <button
+      type="button"
+      aria-pressed={pretty}
+      onClick={() => {
+        setPretty((p) => !p);
+      }}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-surface-3 hover:text-fg",
+        pretty ? "text-brand-strong" : "text-muted",
+      )}
+      title="Pretty-print JSON bodies"
+    >
+      <Braces className="size-3.5" aria-hidden />
+      <span className="hidden sm:inline">Pretty</span>
+    </button>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-[13px] font-semibold text-fg">{title}</h4>
+        <span className="min-w-0 truncate font-mono text-xs text-subtle">{exchangeLabel(exchange)}</span>
+        <div className="ml-auto flex items-center gap-2">
+          {res ? (
+            <>
+              <Badge tone={statusTone(res.status)} mono>
+                {res.status} {res.reason}
+              </Badge>
+              <span className="inline-flex items-center gap-1 text-xs text-subtle tabular-nums">
+                <Clock className="size-3" aria-hidden />
+                {Math.round(res.elapsed_ms)} ms · {formatBytes(res.body_size)}
+              </span>
+            </>
+          ) : null}
+          {exchange.spec.identity === null ? <Badge tone="warning">no credentials</Badge> : null}
+          {exchange.spec.identity && exchange.spec.identity !== "default" ? <Badge tone="info">as {exchange.spec.identity}</Badge> : null}
+        </div>
+      </div>
+      {exchange.request ? (
+        <CodeBlock
+          label="Request"
+          code={formatRequest(exchange.request, { pretty })}
+          highlight={highlight}
+          maxHeight="16rem"
+          actions={prettyToggle}
+          copyLabel="Copy request"
+        />
+      ) : null}
+      {res ? (
+        <CodeBlock label="Response" code={formatResponse(res, { pretty })} highlight={highlight} maxHeight="22rem" copyLabel="Copy response" />
+      ) : (
+        <div className="flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/8 px-3.5 py-3 text-sm">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
+          <div>
+            <p className="font-medium">{ERROR_LABELS[exchange.error_kind] ?? "No response"}</p>
+            {exchange.error ? <p className="mt-0.5 text-[13px] text-muted">{exchange.error}</p> : null}
+          </div>
+        </div>
+      )}
+      {baseline?.response ? (
+        <div>
+          <button
+            type="button"
+            aria-expanded={showBaseline}
+            onClick={() => {
+              setShowBaseline((v) => !v);
+            }}
+            className="text-[13px] font-medium text-brand-strong hover:underline"
+          >
+            {showBaseline ? "Hide" : "Compare with"} the benign baseline response ({baseline.response.status})
+          </button>
+          {showBaseline ? (
+            <CodeBlock
+              className="mt-2"
+              label="Baseline response (benign request)"
+              code={formatResponse(baseline.response, { pretty })}
+              highlight={highlight}
+              maxHeight="16rem"
+              copyLabel="Copy baseline"
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

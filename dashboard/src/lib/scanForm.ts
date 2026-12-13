@@ -203,7 +203,7 @@ export function buildScanRequest(form: ScanFormState, opts: { llmAvailable?: boo
 }
 
 /** Map server-side validation paths (`safety.max_requests`) to form fields. */
-export const SERVER_FIELD_MAP: Record<string, keyof ScanFormState | string> = {
+export const SERVER_FIELD_MAP: Record<string, string> = {
   target: "target",
   spec_url: "specUrl",
   spec_content: "specContent",

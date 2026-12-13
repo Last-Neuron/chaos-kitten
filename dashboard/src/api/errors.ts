@@ -49,7 +49,7 @@ const STATUS_CODES: Record<number, string> = {
 
 function isEnvelope(value: unknown): value is ApiErrorEnvelope {
   if (typeof value !== "object" || value === null || !("error" in value)) return false;
-  const err = (value as { error: unknown }).error;
+  const err = value.error;
   return (
     typeof err === "object" &&
     err !== null &&
