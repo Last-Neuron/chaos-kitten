@@ -1,0 +1,598 @@
+"""Persistent scan history: one directory per scan under the data directory.
+
+Layout (``<data_dir>/scans/<scan_id>/``)::
+
+    scan.json        the ScanResult (written at start as RUNNING, at every phase
+                     boundary, and at the end) -- always replaced atomically
+    summary.json     a small ScanSummary copy, so listing scans stays cheap
+    events.jsonl     every ScanEvent, one JSON object per line (SSE replay)
+    findings.jsonl   findings as they are found (crash-safe incremental log)
+    audit.jsonl      the HTTP audit trail (written by the executor's audit sink)
+    config.json      the scan configuration with every secret redacted
+    reports/         rendered reports (written by the CLI / server)
+    .owner.json      {"pid", "host"} of the process running the scan (removed at the end)
+
+Every write is either an atomic replace (temp file + ``os.replace``) or an
+append of one complete line, so a crash leaves readable files: a scan whose
+process died while ``RUNNING`` is reported as ``INCOMPLETE`` on load, and a
+torn last line in a ``.jsonl`` file is skipped. Directories are created
+``0700`` and files ``0600`` (scan data contains vulnerability evidence).
+
+The API is synchronous (small local file operations). Async callers should
+wrap calls in :func:`asyncio.to_thread`, as :class:`~chaos_kitten.engine.ScanEngine`
+does.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Final
+from urllib.parse import urlsplit, urlunsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from chaos_kitten.config.schema import ChaosKittenConfig
+from chaos_kitten.engine.paths import data_dir, is_valid_scan_id
+from chaos_kitten.exceptions import ChaosKittenError
+from chaos_kitten.http.redaction import (
+    REDACTED,
+    Redactor,
+    is_sensitive_header,
+    is_sensitive_key,
+)
+from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStats, ScanStatus
+
+logger = logging.getLogger(__name__)
+
+SCAN_FILE: Final = "scan.json"
+SUMMARY_FILE: Final = "summary.json"
+EVENTS_FILE: Final = "events.jsonl"
+FINDINGS_FILE: Final = "findings.jsonl"
+AUDIT_FILE: Final = "audit.jsonl"
+CONFIG_FILE: Final = "config.json"
+REPORTS_DIR: Final = "reports"
+OWNER_FILE: Final = ".owner.json"
+
+_LIVE_STATUSES: Final = frozenset({ScanStatus.PENDING, ScanStatus.RUNNING})
+_STALE_MESSAGE: Final = (
+    "the scan was interrupted: the process running it exited before it finished"
+)
+
+
+class StoreError(ChaosKittenError):
+    """The run store could not read or write scan data."""
+
+
+class ScanNotFoundError(StoreError):
+    """No scan with the requested id exists in the run store."""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ScanSummary(BaseModel):
+    """A light description of a stored scan (``GET /api/v1/scans`` items)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str | None = None
+    status: ScanStatus = ScanStatus.PENDING
+    target: str = ""
+    api_title: str | None = None
+    spec_source: str | None = None
+    started_at: datetime = Field(default_factory=_utcnow)
+    finished_at: datetime | None = None
+    stats: ScanStats = Field(default_factory=ScanStats)
+    max_severity: str | None = None
+
+    @classmethod
+    def from_result(cls, result: ScanResult) -> ScanSummary:
+        top = result.max_severity()
+        return cls(
+            id=result.id,
+            name=result.name,
+            status=result.status,
+            target=result.target,
+            api_title=result.api_title,
+            spec_source=result.spec_source,
+            started_at=result.started_at,
+            finished_at=result.finished_at,
+            stats=result.stats.model_copy(deep=True),
+            max_severity=top.value if top is not None else None,
+        )
+
+
+# ---------------------------------------------------------------------- redaction
+
+
+def _mask_url_credentials(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if parts.username is None and parts.password is None:
+        return url
+    host = parts.hostname or ""
+    if parts.port is not None:
+        host = f"{host}:{parts.port}"
+    return urlunsplit(
+        (parts.scheme, f"{REDACTED}@{host}", parts.path, parts.query, parts.fragment)
+    )
+
+
+def _mask_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(item, str) and item and is_sensitive_key(str(key)):
+                out[key] = REDACTED
+            else:
+                out[key] = _mask_keys(item)
+        return out
+    if isinstance(value, list):
+        return [_mask_keys(v) for v in value]
+    return value
+
+
+def redact_config(config: ChaosKittenConfig) -> dict[str, Any]:
+    """A JSON-safe dump of ``config`` with every secret masked.
+
+    Masks ``SecretStr`` fields, sensitive target headers (``Authorization``,
+    ``X-API-Key`` ...), secret-named keys anywhere (e.g. a login body's
+    ``password``), credentials embedded in the proxy URL, and any configured
+    secret value wherever else it appears.
+    """
+    data: dict[str, Any] = config.redacted_dict()
+    target = data.get("target")
+    if isinstance(target, dict) and isinstance(target.get("headers"), dict):
+        target["headers"] = {
+            k: (REDACTED if is_sensitive_header(str(k)) else v)
+            for k, v in target["headers"].items()
+        }
+    executor = data.get("executor")
+    if isinstance(executor, dict) and isinstance(executor.get("proxy"), str):
+        executor["proxy"] = _mask_url_credentials(executor["proxy"])
+    llm = data.get("llm")
+    if isinstance(llm, dict) and isinstance(llm.get("base_url"), str):
+        llm["base_url"] = _mask_url_credentials(llm["base_url"])
+    masked = _mask_keys(data)
+    redacted: dict[str, Any] = Redactor.from_config(config).redact_json(masked)
+    return redacted
+
+
+# ---------------------------------------------------------------- file helpers
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    """Replace ``path`` with ``data`` atomically (temp file in the same dir, mode 0600)."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _append_line(path: Path, line: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as fh:
+        fh.write(line if line.endswith("\n") else line + "\n")
+
+
+def _read_json(path: Path) -> Any:
+    with path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
+    """Objects from a JSON-lines file; malformed (e.g. torn) lines are skipped."""
+    try:
+        fh = path.open("r", encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return
+    with fh:
+        for number, raw in enumerate(fh, start=1):
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                logger.warning("skipping malformed line %d of %s", number, path)
+                continue
+            if isinstance(value, dict):
+                yield value
+
+
+def _pid_alive(pid: int) -> bool:
+    """Best-effort liveness test for a local process id (``True`` when unsure)."""
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
+        return _pid_alive_windows(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by someone else
+    except OSError:
+        return True
+    return True
+
+
+def _pid_alive_windows(pid: int) -> bool:  # pragma: no cover - Windows only
+    # os.kill(pid, 0) would send CTRL_C_EVENT on Windows; query the process instead.
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return bool(code.value == 259)  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return True
+
+
+# --------------------------------------------------------------------- RunStore
+
+
+class RunStore:
+    """Scan history on disk (see the module docstring for the layout).
+
+    Args:
+        root: data directory; defaults to :func:`~chaos_kitten.engine.paths.data_dir`.
+        pid_alive: liveness test for the owner process of a ``RUNNING`` scan
+            (injectable for tests).
+        hostname: this machine's name (owner files from other hosts are
+            never declared stale).
+    """
+
+    def __init__(
+        self,
+        root: str | os.PathLike[str] | None = None,
+        *,
+        pid_alive: Callable[[int], bool] = _pid_alive,
+        hostname: str | None = None,
+    ) -> None:
+        self.root = data_dir(root)
+        self._pid_alive = pid_alive
+        self._hostname = hostname if hostname is not None else socket.gethostname()
+        self._lock = threading.Lock()
+
+    def __repr__(self) -> str:
+        return f"RunStore(root={str(self.root)!r})"
+
+    # ------------------------------------------------------------------ paths
+
+    @property
+    def scans_dir(self) -> Path:
+        return self.root / "scans"
+
+    def path(self, scan_id: str) -> Path:
+        """Directory of ``scan_id`` (validated: no path traversal)."""
+        if not is_valid_scan_id(scan_id):
+            raise ScanNotFoundError(f"invalid scan id {scan_id!r}")
+        return self.scans_dir / scan_id
+
+    def audit_path(self, scan_id: str) -> Path:
+        return self.path(scan_id) / AUDIT_FILE
+
+    def events_path(self, scan_id: str) -> Path:
+        return self.path(scan_id) / EVENTS_FILE
+
+    def findings_path(self, scan_id: str) -> Path:
+        return self.path(scan_id) / FINDINGS_FILE
+
+    def config_path(self, scan_id: str) -> Path:
+        return self.path(scan_id) / CONFIG_FILE
+
+    def reports_dir(self, scan_id: str) -> Path:
+        return self.path(scan_id) / REPORTS_DIR
+
+    def exists(self, scan_id: str) -> bool:
+        try:
+            return self.path(scan_id).is_dir()
+        except ScanNotFoundError:
+            return False
+
+    def _mkdir(self, path: Path) -> None:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    # ----------------------------------------------------------------- writes
+
+    def create(
+        self,
+        scan_id: str,
+        config: ChaosKittenConfig,
+        *,
+        result: ScanResult | None = None,
+    ) -> Path:
+        """Create the scan directory, the redacted ``config.json`` and the owner file.
+
+        Raises:
+            StoreError: if a scan with this id already exists or the directory
+                cannot be created.
+        """
+        directory = self.path(scan_id)
+        try:
+            self._mkdir(self.scans_dir)
+            directory.mkdir(mode=0o700)
+        except FileExistsError as exc:
+            raise StoreError(f"a scan with id {scan_id!r} already exists") from exc
+        except OSError as exc:
+            raise StoreError(
+                f"cannot create the scan directory {directory}: {exc}",
+                hint="Check permissions, or choose another location with --data-dir "
+                "or CHAOS_KITTEN_HOME.",
+            ) from exc
+        self._mkdir(directory / REPORTS_DIR)
+        payload = json.dumps(
+            redact_config(config), indent=2, sort_keys=True, default=str
+        )
+        _atomic_write(directory / CONFIG_FILE, payload.encode("utf-8"))
+        owner = {
+            "pid": os.getpid(),
+            "host": self._hostname,
+            "created_at": _utcnow().isoformat(),
+        }
+        _atomic_write(directory / OWNER_FILE, json.dumps(owner).encode("utf-8"))
+        if result is not None:
+            self.save_result(result)
+        return directory
+
+    def save_result(self, result: ScanResult) -> None:
+        """Atomically (re)write ``scan.json`` and ``summary.json``."""
+        directory = self.path(result.id)
+        self._mkdir(directory)
+        body = result.model_dump_json(indent=None).encode("utf-8")
+        summary = ScanSummary.from_result(result).model_dump_json().encode("utf-8")
+        with self._lock:
+            _atomic_write(directory / SCAN_FILE, body)
+            _atomic_write(directory / SUMMARY_FILE, summary)
+
+    def append_event(self, event: ScanEvent) -> None:
+        """Append one event to ``events.jsonl``."""
+        directory = self.path(event.scan_id)
+        with self._lock:
+            self._mkdir(directory)
+            _append_line(directory / EVENTS_FILE, event.model_dump_json())
+
+    def append_finding(self, scan_id: str, finding: Finding) -> None:
+        """Append one finding to ``findings.jsonl``."""
+        directory = self.path(scan_id)
+        with self._lock:
+            self._mkdir(directory)
+            _append_line(directory / FINDINGS_FILE, finding.model_dump_json())
+
+    def release(self, scan_id: str) -> None:
+        """Mark the scan as no longer owned by a live process (removes ``.owner.json``)."""
+        try:
+            (self.path(scan_id) / OWNER_FILE).unlink(missing_ok=True)
+        except OSError as exc:  # pragma: no cover - permissions
+            logger.warning(
+                "could not remove the owner file of scan %s: %s", scan_id, exc
+            )
+
+    def delete(self, scan_id: str) -> bool:
+        """Delete a scan directory. Returns ``False`` if it did not exist."""
+        try:
+            directory = self.path(scan_id)
+        except ScanNotFoundError:
+            return False
+        if not directory.is_dir():
+            return False
+        shutil.rmtree(directory)
+        return True
+
+    # ------------------------------------------------------------------ reads
+
+    def is_live(self, scan_id: str) -> bool:
+        """Whether a process on this host may still be running the scan."""
+        owner_file = self.path(scan_id) / OWNER_FILE
+        try:
+            owner = _read_json(owner_file)
+        except (OSError, ValueError):
+            return False
+        if not isinstance(owner, dict):
+            return False
+        host = owner.get("host")
+        if host and host != self._hostname:
+            return True  # cannot check another machine's processes
+        pid = owner.get("pid")
+        return isinstance(pid, int) and self._pid_alive(pid)
+
+    def load_result(self, scan_id: str) -> ScanResult:
+        """Load a scan's result.
+
+        A scan still marked ``RUNNING``/``PENDING`` whose process is gone is
+        returned (and persisted) as ``INCOMPLETE``. A corrupt ``scan.json`` is
+        reconstructed from ``summary.json`` / ``config.json`` and
+        ``findings.jsonl`` when possible.
+
+        Raises:
+            ScanNotFoundError: no such scan.
+            StoreError: the scan exists but nothing usable can be read.
+        """
+        directory = self.path(scan_id)
+        if not directory.is_dir():
+            raise ScanNotFoundError(f"no scan with id {scan_id!r}")
+        try:
+            result = ScanResult.model_validate(_read_json(directory / SCAN_FILE))
+        except FileNotFoundError:
+            result = self._reconstruct(scan_id, "scan.json is missing")
+        except (OSError, ValueError, ValidationError) as exc:
+            logger.warning("scan %s: unreadable scan.json (%s)", scan_id, exc)
+            result = self._reconstruct(scan_id, "scan.json was unreadable")
+        return self._settle(result)
+
+    def load_summary(self, scan_id: str) -> ScanSummary:
+        """Load a scan's summary (cheap; falls back to ``scan.json``)."""
+        directory = self.path(scan_id)
+        if not directory.is_dir():
+            raise ScanNotFoundError(f"no scan with id {scan_id!r}")
+        try:
+            summary = ScanSummary.model_validate(_read_json(directory / SUMMARY_FILE))
+        except (OSError, ValueError, ValidationError):
+            return ScanSummary.from_result(self.load_result(scan_id))
+        if summary.status in _LIVE_STATUSES and not self.is_live(scan_id):
+            return ScanSummary.from_result(self.load_result(scan_id))
+        return summary
+
+    def load_events(self, scan_id: str, after: int = 0) -> list[ScanEvent]:
+        """Stored events with ``seq > after`` (malformed lines skipped)."""
+        out: list[ScanEvent] = []
+        for raw in _iter_jsonl(self.events_path(scan_id)):
+            try:
+                event = ScanEvent.model_validate(raw)
+            except ValidationError:
+                continue
+            if event.seq > after:
+                out.append(event)
+        return out
+
+    def load_findings(self, scan_id: str) -> list[Finding]:
+        """Findings from the incremental ``findings.jsonl`` log (deduplicated by id, last wins)."""
+        by_id: dict[str, Finding] = {}
+        for raw in _iter_jsonl(self.findings_path(scan_id)):
+            try:
+                finding = Finding.model_validate(raw)
+            except ValidationError:
+                continue
+            by_id[finding.id] = finding
+        return list(by_id.values())
+
+    def load_config(self, scan_id: str) -> dict[str, Any] | None:
+        """The redacted configuration the scan ran with (``None`` if unreadable)."""
+        try:
+            value = _read_json(self.config_path(scan_id))
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    def list_scans(self) -> list[ScanSummary]:
+        """Summaries of every stored scan, newest first (unreadable entries skipped)."""
+        if not self.scans_dir.is_dir():
+            return []
+        summaries: list[ScanSummary] = []
+        for entry in self.scans_dir.iterdir():
+            if not entry.is_dir() or not is_valid_scan_id(entry.name):
+                continue
+            try:
+                summaries.append(self.load_summary(entry.name))
+            except StoreError as exc:
+                logger.warning("skipping unreadable scan %s: %s", entry.name, exc)
+            except OSError as exc:  # pragma: no cover - races with deletion
+                logger.warning("skipping scan %s: %s", entry.name, exc)
+        summaries.sort(key=lambda s: (s.started_at, s.id), reverse=True)
+        return summaries
+
+    # -------------------------------------------------------------- internals
+
+    def _reconstruct(self, scan_id: str, why: str) -> ScanResult:
+        directory = self.path(scan_id)
+        base: dict[str, Any] = {}
+        try:
+            summary = _read_json(directory / SUMMARY_FILE)
+            if isinstance(summary, dict):
+                base = {k: v for k, v in summary.items() if k != "max_severity"}
+        except (OSError, ValueError):
+            pass
+        if not base.get("target"):
+            config = self.load_config(scan_id)
+            target = config.get("target") if isinstance(config, dict) else None
+            if isinstance(target, dict) and isinstance(target.get("base_url"), str):
+                base["target"] = target["base_url"]
+        if not base.get("target"):
+            raise StoreError(
+                f"scan {scan_id!r} has no readable result, summary or config"
+            )
+        base["id"] = scan_id
+        if "started_at" not in base:
+            try:
+                base["started_at"] = datetime.fromtimestamp(
+                    directory.stat().st_mtime, tz=timezone.utc
+                )
+            except OSError:  # pragma: no cover
+                pass
+        try:
+            result = ScanResult.model_validate(base)
+        except ValidationError as exc:
+            raise StoreError(
+                f"scan {scan_id!r} cannot be reconstructed: {exc}"
+            ) from exc
+        return result.model_copy(
+            update={
+                "findings": self.load_findings(scan_id),
+                "errors": [
+                    *result.errors,
+                    f"{why}; the result was reconstructed from findings.jsonl",
+                ],
+            }
+        )
+
+    def _settle(self, result: ScanResult) -> ScanResult:
+        """Turn a stale RUNNING/PENDING result into INCOMPLETE (persisted best-effort)."""
+        if result.status not in _LIVE_STATUSES or self.is_live(result.id):
+            return result
+        settled = result.model_copy(
+            update={
+                "status": ScanStatus.INCOMPLETE,
+                "finished_at": result.finished_at or _utcnow(),
+                "errors": [*result.errors, _STALE_MESSAGE],
+            }
+        )
+        try:
+            self.save_result(settled)
+            self.release(result.id)
+        except OSError as exc:  # read-only data dir: still report it correctly
+            logger.warning(
+                "could not persist the settled state of scan %s: %s", result.id, exc
+            )
+        return settled
+
+
+__all__ = [
+    "AUDIT_FILE",
+    "CONFIG_FILE",
+    "EVENTS_FILE",
+    "FINDINGS_FILE",
+    "OWNER_FILE",
+    "REPORTS_DIR",
+    "SCAN_FILE",
+    "SUMMARY_FILE",
+    "RunStore",
+    "ScanNotFoundError",
+    "ScanSummary",
+    "StoreError",
+    "redact_config",
+]

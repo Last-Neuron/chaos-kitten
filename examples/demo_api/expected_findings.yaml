@@ -29,7 +29,7 @@ schema_version: 1
 lab:
   name: Vulnerable Kitten Lab
   version: 1.0.0
-  app: examples/demo_api/app.py
+  app: chaos_kitten/demo/lab.py   # run: chaos-kitten demo, or python examples/demo_api/app.py
   spec: examples/demo_api/openapi.yaml
   config: examples/demo_api/chaos-kitten.demo.yaml
   identities:

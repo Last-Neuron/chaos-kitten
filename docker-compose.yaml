@@ -24,7 +24,8 @@ x-hardening: &hardening
 services:
   demo:
     build:
-      context: ./examples/demo_api
+      context: .
+      dockerfile: examples/demo_api/Dockerfile
     image: chaos-kitten-lab:local
     <<: *hardening
     environment:

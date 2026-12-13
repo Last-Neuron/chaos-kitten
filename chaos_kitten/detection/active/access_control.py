@@ -66,6 +66,14 @@ class AuthMissingCheck(ActiveCheck):
             unauth = await ctx.send(without_auth(case.base_request))
             if is_success(unauth):
                 sim = similarity(response_text(unauth), response_text(baseline))
+                if sim < min_sim:
+                    # The baseline may be stale (collections grow while the scan
+                    # runs): compare with a fresh authenticated response too.
+                    fresh = await ctx.send(case.base_request)
+                    if is_success(fresh):
+                        fresh_sim = similarity(response_text(unauth), response_text(fresh))
+                        if fresh_sim > sim:
+                            sim, baseline = fresh_sim, fresh
                 if sim >= min_sim:
                     return [
                         make_finding(

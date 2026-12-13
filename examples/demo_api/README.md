@@ -6,12 +6,15 @@
 (it binds `127.0.0.1` by default) or in the provided container, published on
 loopback only. Never deploy it or expose it to a network you do not control.
 
-The lab is a single Flask app (`app.py`, with Flask as its only dependency). It has
+The lab is a single Flask app with Flask as its only dependency. It ships inside the
+Chaos Kitten package as `chaos_kitten/demo/lab.py` (`pip install "chaos-kitten[demo]"`,
+then `chaos-kitten demo`); `app.py` here is a thin entry point that re-exports it. It has
 twelve documented vulnerabilities (`VULN-01` to `VULN-12`) and a set of *safe
 control* endpoints where a good scanner must stay quiet. The ground truth is
 machine-readable in [`expected_findings.yaml`](expected_findings.yaml), and the
-API is described by [`openapi.yaml`](openapi.yaml). A JSON copy of the spec is
-kept at `examples/sample_openapi.json` for backwards compatibility.
+API is described by [`openapi.yaml`](openapi.yaml). The canonical copies of both
+files are package data in `chaos_kitten/demo/`; the copies here and the JSON copy of
+the spec at `examples/sample_openapi.json` are kept identical by the test suite.
 
 ## Quick start
 
@@ -38,7 +41,8 @@ known state.
 ### Docker
 
 ```bash
-docker build -t vulnerable-kitten-lab examples/demo_api
+# from the repository root: the image needs chaos_kitten/demo/ as well
+docker build -f examples/demo_api/Dockerfile -t vulnerable-kitten-lab .
 docker run --rm -p 127.0.0.1:5000:5000 vulnerable-kitten-lab
 ```
 
@@ -133,19 +137,16 @@ applies to every route).
 
 ## Embedding the lab in tests
 
-`app.py` exposes `create_app(data_dir=None)`, which builds a fresh, isolated
-instance. It also exposes `start_lab_server(port=0)`, which serves an instance
-on an ephemeral loopback port from a background thread:
+`chaos_kitten.demo.lab` (re-exported by `app.py`) exposes `create_app(data_dir=None)`,
+which builds a fresh, isolated instance, and `start_lab_server(port=0)`, which serves
+an instance on an ephemeral loopback port from a background thread:
 
 ```python
-import importlib.util
+from chaos_kitten.demo import demo_config
+from chaos_kitten.demo.lab import start_lab_server
 
-spec = importlib.util.spec_from_file_location("kitten_lab", "examples/demo_api/app.py")
-lab = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(lab)
-
-with lab.start_lab_server(data_dir=tmp_path / "lab") as server:
-    run_scan(target=server.url)          # e.g. http://127.0.0.1:54321
+with start_lab_server(data_dir=tmp_path / "lab") as server:
+    run_scan(demo_config(server.url))    # e.g. http://127.0.0.1:54321
 ```
 
 `tests/e2e/test_demo_lab_app.py` checks that every vulnerability and every safe

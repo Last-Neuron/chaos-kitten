@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -18,6 +19,7 @@ import re
 import shutil
 import signal
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -37,7 +39,9 @@ from chaos_kitten.models.common import Confidence, Severity
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LAB_DIR = REPO_ROOT / "examples" / "demo_api"
-APP_FILE = LAB_DIR / "app.py"
+APP_FILE = LAB_DIR / "app.py"  # thin shim kept for `python app.py` and Docker
+DEMO_PKG = REPO_ROOT / "chaos_kitten" / "demo"
+LAB_FILE = DEMO_PKG / "lab.py"  # the lab itself (package data of chaos_kitten)
 SPEC_FILE = LAB_DIR / "openapi.yaml"
 SPEC_JSON_COPY = REPO_ROOT / "examples" / "sample_openapi.json"
 EXPECTED_FILE = LAB_DIR / "expected_findings.yaml"
@@ -71,16 +75,8 @@ KNOWN_CHECKS = {
 
 @pytest.fixture(scope="module")
 def lab() -> ModuleType:
-    """Import examples/demo_api/app.py by path without writing bytecode into the repo."""
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(sys, "dont_write_bytecode", True)
-        spec = importlib.util.spec_from_file_location(
-            "vulnerable_kitten_lab_under_test", APP_FILE
-        )
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    return module
+    """The lab module, ``chaos_kitten.demo.lab`` (re-exported by examples/demo_api/app.py)."""
+    return importlib.import_module("chaos_kitten.demo.lab")
 
 
 @pytest.fixture
@@ -627,7 +623,7 @@ class TestVerboseErrors:
         assert resp.mimetype == "text/plain"
         text = resp.get_data(as_text=True)
         assert text.startswith("Traceback (most recent call last):")
-        assert re.search(r'File "[^"]+app\.py", line \d+, in _purr_ratio', text)
+        assert re.search(r'File "[^"]+lab\.py", line \d+, in _purr_ratio', text)
         assert "ZeroDivisionError" in text
 
     @pytest.mark.parametrize("value", ["0", "false", "nope"])
@@ -998,7 +994,7 @@ class TestLifecycle:
 
 @pytest.fixture(scope="module")
 def tree() -> ast.Module:
-    return ast.parse(APP_FILE.read_text(encoding="utf-8"))
+    return ast.parse(LAB_FILE.read_text(encoding="utf-8"))
 
 
 class TestSourceSafety:
@@ -1056,7 +1052,7 @@ class TestSourceSafety:
         assert "DebuggedApplication" not in ast.unparse(tree)
 
     def test_every_vulnerability_is_tagged_in_code(self) -> None:
-        source = APP_FILE.read_text(encoding="utf-8")
+        source = LAB_FILE.read_text(encoding="utf-8")
         for number in range(1, 13):
             assert f"VULN-{number:02d}" in source, number
 
@@ -1335,9 +1331,42 @@ class TestPackaging:
         assert users and users[-1].split(":")[0] not in {"root", "0"}
         assert re.search(r"LAB_HOST=0\.0\.0\.0", text)
         assert 'CMD ["python", "app.py"]' in text
+        # the image is built from the repository root (see the Dockerfile header)
+        assert "docker build -f examples/demo_api/Dockerfile" in text
+        copied: list[str] = []
         for line in re.findall(r"^COPY\s+(.+)$", text, re.MULTILINE):
             for source in line.split()[:-1]:
-                assert (LAB_DIR / source).is_file(), source
+                assert (REPO_ROOT / source).exists(), source
+                copied.append(source.rstrip("/"))
+        assert "chaos_kitten/demo" in copied
+        assert "examples/demo_api/app.py" in copied
+
+    def test_dockerignore_keeps_the_build_context_small(self) -> None:
+        lines = [
+            line.strip()
+            for line in (LAB_DIR / "Dockerfile.dockerignore")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+        assert lines[0] == "*"  # allow-list: everything else is excluded
+        allowed = {line[1:].rstrip("/") for line in lines if line.startswith("!")}
+        assert "chaos_kitten/demo" in allowed
+        assert "examples/demo_api/app.py" in allowed
+        for path in allowed:
+            assert (REPO_ROOT / path).exists(), path
+
+    def test_compose_builds_the_lab_from_the_repository_root(self) -> None:
+        compose = yaml.safe_load(
+            (REPO_ROOT / "docker-compose.yaml").read_text(encoding="utf-8")
+        )
+        builds = [
+            service["build"]
+            for service in compose["services"].values()
+            if isinstance(service.get("build"), dict)
+            and service["build"].get("dockerfile") == "examples/demo_api/Dockerfile"
+        ]
+        assert builds and all(build["context"] == "." for build in builds)
 
     def test_readme_documents_every_vulnerability_and_identity(self) -> None:
         readme = (LAB_DIR / "README.md").read_text(encoding="utf-8")
@@ -1363,4 +1392,240 @@ class TestPackaging:
 def test_module_documents_how_to_embed(lab: ModuleType) -> None:
     assert lab.__doc__ and "start_lab_server" in lab.__doc__
     assert lab.__file__ is not None
-    assert os.path.basename(lab.__file__) == "app.py"
+    assert Path(lab.__file__).resolve() == LAB_FILE.resolve()
+    assert os.path.basename(lab.__file__) == "lab.py"
+
+
+
+# ------------------------------------------------- the chaos_kitten.demo package
+
+
+class TestDemoPackage:
+    """The lab ships as package data; the copies under examples/ stay identical."""
+
+    def test_spec_copies_are_semantically_identical(self) -> None:
+        from chaos_kitten.demo import demo_spec_path
+
+        canonical = yaml.safe_load(demo_spec_path().read_text(encoding="utf-8"))
+        assert demo_spec_path().resolve() == (DEMO_PKG / "openapi.yaml").resolve()
+        assert yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8")) == canonical
+        assert json.loads(SPEC_JSON_COPY.read_text(encoding="utf-8")) == canonical
+
+    def test_expected_findings_copies_are_identical(self) -> None:
+        from chaos_kitten.demo import expected_findings_path
+
+        canonical = expected_findings_path()
+        assert canonical.resolve() == (DEMO_PKG / "expected_findings.yaml").resolve()
+        assert canonical.read_bytes() == EXPECTED_FILE.read_bytes()
+
+    def test_the_lab_serves_the_canonical_spec(self, client: Any) -> None:
+        from chaos_kitten.demo import demo_spec_path
+
+        resp = client.get("/openapi.yaml")
+        assert resp.status_code == 200
+        assert yaml.safe_load(resp.get_data(as_text=True)) == yaml.safe_load(
+            demo_spec_path().read_text(encoding="utf-8")
+        )
+
+    def test_demo_config(self) -> None:
+        from chaos_kitten.demo import demo_config, demo_spec_path
+
+        config = demo_config("http://127.0.0.1:54321")
+        assert config.target.base_url == "http://127.0.0.1:54321"
+        assert Path(config.target.spec or "") == demo_spec_path()
+        identities = config.auth.identities
+        assert identities["default"].token.get_secret_value() == "alice-token"
+        assert identities["user_b"].token.get_secret_value() == "bob-token"
+        assert set(config.reporting.formats) == {"html", "json"}
+        assert set(config.safety.allowed_domains) <= {"localhost", "127.0.0.1", "::1"}
+        assert config.safety.destructive_mode is False
+        assert config.llm.provider == "none"
+        assert config.executor.follow_redirects is False
+
+    def test_demo_config_defaults_and_overrides(self) -> None:
+        from chaos_kitten.demo import DEMO_BASE_URL, demo_config
+
+        assert demo_config().target.base_url == DEMO_BASE_URL == "http://127.0.0.1:5000"
+        tuned = demo_config(scan={"intensity": "high"}, safety={"max_requests": 7})
+        assert tuned.scan.intensity == "high"
+        assert tuned.safety.max_requests == 7
+        assert tuned.safety.allowed_domains  # untouched keys survive the merge
+
+    @pytest.mark.parametrize(
+        ("url", "loopback"),
+        [
+            ("http://127.0.0.1:5000", True),
+            ("http://localhost:5000", True),
+            ("http://[::1]:5000", True),
+            ("http://127.1.2.3", True),
+            ("http://192.0.2.1:5000", False),
+            ("https://example.com", False),
+            ("not a url", False),
+        ],
+    )
+    def test_is_loopback_url(self, url: str, loopback: bool) -> None:
+        from chaos_kitten.demo import is_loopback_url
+
+        assert is_loopback_url(url) is loopback
+
+    @pytest.mark.parametrize("host", ["0.0.0.0", "192.0.2.1", "example.com", "::"])
+    def test_run_lab_refuses_non_loopback(
+        self, lab: ModuleType, monkeypatch: pytest.MonkeyPatch, host: str
+    ) -> None:
+        calls: list[Any] = []
+        monkeypatch.setattr(lab.Flask, "run", lambda self, **kw: calls.append(kw))
+        with pytest.raises(ValueError, match="loopback"):
+            lab.run_lab(host, 5000)
+        assert calls == []
+
+    @pytest.mark.parametrize("port", [0, -1, 65536])
+    def test_run_lab_rejects_bad_ports(self, lab: ModuleType, port: int) -> None:
+        with pytest.raises(ValueError, match="port"):
+            lab.run_lab("127.0.0.1", port)
+
+    def test_run_lab_serves_remote_hosts_only_when_allowed(
+        self, lab: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from chaos_kitten import demo
+
+        calls: list[dict[str, Any]] = []
+        banners: list[str] = []
+        monkeypatch.setattr(lab.Flask, "run", lambda self, **kw: calls.append(kw))
+        monkeypatch.setattr(lab.signal, "signal", lambda sig, fn: None)
+        demo.run_lab(
+            "0.0.0.0",
+            5056,
+            allow_remote=True,
+            data_dir=tmp_path / "lab",
+            announce=banners.append,
+        )
+        assert calls == [
+            {
+                "host": "0.0.0.0",
+                "port": 5056,
+                "debug": False,
+                "use_reloader": False,
+                "threaded": True,
+            }
+        ]
+        assert banners and "alice-token" in banners[0]
+
+    def test_package_wrappers_build_isolated_apps(self, tmp_path: Path) -> None:
+        from chaos_kitten import demo
+
+        app = demo.create_app(tmp_path / "wrapped")
+        assert app.test_client().get("/api/health").get_json()["status"] == "ok"
+        with demo.start_lab_server(data_dir=tmp_path / "srv") as server:
+            with urllib.request.urlopen(server.url + "/api/health", timeout=5) as resp:
+                assert json.load(resp)["status"] == "ok"
+
+    def test_missing_flask_raises_dependency_error(self) -> None:
+        script = (
+            "import sys\n"
+            "sys.modules['flask'] = None\n"
+            "import chaos_kitten.demo as demo\n"
+            "assert demo.demo_spec_path().is_file()\n"  # the package itself works
+            "from chaos_kitten.exceptions import DependencyError\n"
+            "try:\n"
+            "    demo.create_app()\n"
+            "except DependencyError as exc:\n"
+            "    print('DEPENDENCY', exc)\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=REPO_ROOT,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "DEPENDENCY" in proc.stdout
+        assert "demo" in proc.stdout  # names the extra to install
+
+    def test_importing_the_package_does_not_import_flask(self) -> None:
+        script = (
+            "import sys\n"
+            "import chaos_kitten.demo\n"
+            "print('flask' in sys.modules, 'chaos_kitten.config' in sys.modules)\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=REPO_ROOT,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.split() == ["False", "False"]
+
+
+class TestExampleShim:
+    """examples/demo_api/app.py keeps `python app.py`, Docker and `flask --app` working."""
+
+    def test_shim_is_thin(self) -> None:
+        tree = ast.parse(APP_FILE.read_text(encoding="utf-8"))
+        defined = [
+            node.name
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef | ast.ClassDef)
+        ]
+        assert defined == ["_ensure_package_importable"]
+        source = APP_FILE.read_text(encoding="utf-8")
+        assert ".route(" not in source and "sqlite3" not in source
+
+    def test_shim_reexports_the_lab(self, lab: ModuleType) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(sys, "dont_write_bytecode", True)
+            spec = importlib.util.spec_from_file_location("kitten_lab_shim", APP_FILE)
+            assert spec is not None and spec.loader is not None
+            shim = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(shim)
+        for name in ("create_app", "start_lab_server", "main", "run_lab", "LabServer"):
+            assert getattr(shim, name) is getattr(lab, name), name
+        assert shim.__doc__ and "start_lab_server" in shim.__doc__
+
+    def test_shim_runs_outside_an_installed_checkout(self, tmp_path: Path) -> None:
+        # `python examples/demo_api/app.py` from a plain checkout (no install):
+        # the shim falls back to the repository root on sys.path.
+        script = (
+            "import runpy, sys\n"
+            "sys.argv = ['app.py']\n"
+            "sys.path[:] = [p for p in sys.path if 'site-packages' in p or 'lib/python' in p]\n"
+            f"mod = runpy.run_path({str(APP_FILE)!r}, run_name='kitten_shim')\n"
+            "print(mod['create_app'].__module__)\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == "chaos_kitten.demo.lab"
+
+    def test_flask_cli_discovers_the_app(self) -> None:
+        # `flask --app examples/demo_api/app.py run` looks for a create_app factory
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "flask",
+                "--app",
+                str(APP_FILE),
+                "routes",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=REPO_ROOT,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "/api/search" in proc.stdout
