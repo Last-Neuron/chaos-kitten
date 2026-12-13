@@ -214,7 +214,7 @@ chaos-kitten profiles [OPTIONS] COMMAND [ARGS]...
 
 ### `chaos-kitten profiles list`
 
-List attack profiles (built-in and from --dir). 'on' marks those a scan runs by default.
+List the attack profiles a scan would load (built-in, scan.profile_dirs, --dir).
 
 ```bash
 chaos-kitten profiles list [OPTIONS]
@@ -224,6 +224,7 @@ chaos-kitten profiles list [OPTIONS]
 | --- | --- | --- | --- |
 | `--category` | text |   | Only this category (injection, xss, access-control, authentication, data-exposure, misconfiguration, business-logic, ssrf, file-handling, cryptography, resource-consumption, other). |
 | `--dir`, `-d` | path, repeatable |   | Extra profile directory, loaded after the built-ins (repeatable). |
+| `--config`, `-c` | path |   | Config file whose scan.profile_dirs are loaded too. Default: $CHAOS_KITTEN_CONFIG, else ./chaos-kitten.yaml when it exists. |
 | `--json` | flag |   | Print JSON instead of a table. |
 
 ### `chaos-kitten profiles show`
@@ -241,6 +242,7 @@ chaos-kitten profiles show [OPTIONS] PROFILE_ID
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--dir`, `-d` | path, repeatable |   | Extra profile directory, loaded after the built-ins (repeatable). |
+| `--config`, `-c` | path |   | Config file whose scan.profile_dirs are loaded too. Default: $CHAOS_KITTEN_CONFIG, else ./chaos-kitten.yaml when it exists. |
 | `--json` | flag |   | Print the full profile as JSON. |
 
 ### `chaos-kitten profiles validate`

@@ -391,8 +391,10 @@ class ScanRunner:
         state, options = self.state, self.options
         fail_on = self.config.reporting.fail_on
         if options.quiet:
+            # One unwrapped line, so CI logs and greps see it whole.
             state.err.print(
-                quiet_line(result, reports=reports, exit_code=int(exit_code))
+                quiet_line(result, reports=reports, exit_code=int(exit_code)),
+                soft_wrap=True,
             )
         else:
             render_summary(

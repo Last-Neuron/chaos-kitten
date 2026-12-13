@@ -204,6 +204,17 @@ def test_quiet_prints_one_line(cli: Cli, fake_engine: Callable[..., Any]) -> Non
     assert "/\\_/\\" not in result.stderr  # no banner
 
 
+def test_quiet_line_is_not_wrapped_on_narrow_consoles(
+    cli: Cli, fake_engine: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "40")
+    fake_engine(make_result(findings=[make_finding()]))
+    result = _scan(cli, "--quiet", "-o", "q")
+    lines = [line for line in result.stderr.splitlines() if line.strip()]
+    assert len(lines) == 1, result.stderr
+    assert lines[0].startswith("chaos-kitten: completed") and "exit 0" in lines[0]
+
+
 def test_default_output_reports_and_summary(
     cli: Cli, fake_engine: Callable[..., Any]
 ) -> None:

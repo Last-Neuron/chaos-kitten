@@ -187,11 +187,12 @@ def test_log_level_environment_variable_is_honoured(
     assert logging.getLogger("chaos_kitten").level == logging.INFO
 
 
-def test_python_dash_m_entry_point(tmp_path: Path) -> None:
+@pytest.mark.parametrize("module", ["chaos_kitten", "chaos_kitten.cli"])
+def test_python_dash_m_entry_point(tmp_path: Path, module: str) -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith("CHAOS_KITTEN_")}
     env["CHAOS_KITTEN_HOME"] = str(tmp_path / "home")
     completed = subprocess.run(
-        [sys.executable, "-m", "chaos_kitten", "--version"],
+        [sys.executable, "-m", module, "--version"],
         capture_output=True,
         text=True,
         timeout=60,
