@@ -15,14 +15,27 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import FakeTarget, json_response, make_config, make_endpoint, profile, request_body_json, run_active
+from conftest import (
+    FakeTarget,
+    json_response,
+    make_config,
+    make_endpoint,
+    profile,
+    request_body_json,
+    run_active,
+)
 
 from chaos_kitten.detection.active.access_control import MassAssignmentCheck
-from chaos_kitten.models.common import Confidence, Severity
+from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.http import JsonBody, RequestSpec
 from chaos_kitten.models.surface import ApiSurface, Parameter, RequestBody
 
-SCHEMA = {
+
+def _body(schema: dict[str, Any]) -> RequestBody:
+    return RequestBody.model_validate({"media_type": "application/json", "schema": schema})
+
+
+SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "email": {"type": "string", "format": "email"},
@@ -30,9 +43,9 @@ SCHEMA = {
         "password": {"type": "string"},
     },
 }
-CREATE = make_endpoint("POST", "/users", request_body=RequestBody(media_type="application/json", json_schema=SCHEMA))
+CREATE = make_endpoint("POST", "/users", request_body=_body(SCHEMA))
 ITEM = make_endpoint(
-    "GET", "/users/{id}", parameters=[Parameter(name="id", location="path", required=True)]
+    "GET", "/users/{id}", parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)]
 )
 ALLOWED = ("email", "name", "password")
 
@@ -67,8 +80,8 @@ class _Store:
             headers = {"location": f"/users/{user['id']}"} if self.location else {}
             return json_response(user if self.echo else {"id": user["id"]}, status=201, **headers)
         if request.method == "GET" and request.url.path.startswith("/users/"):
-            user = self.users.get(int(request.url.path.rsplit("/", 1)[-1]))
-            return json_response(user) if user else json_response({"error": "not found"}, status=404)
+            found = self.users.get(int(request.url.path.rsplit("/", 1)[-1]))
+            return json_response(found) if found else json_response({"error": "not found"}, status=404)
         return json_response({"error": "nope"}, status=405)
 
 
@@ -175,8 +188,8 @@ class TestReadBack:
         put = make_endpoint(
             "PUT",
             "/users/{id}",
-            parameters=[Parameter(name="id", location="path", required=True)],
-            request_body=RequestBody(media_type="application/json", json_schema=schema),
+            parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+            request_body=_body(schema),
         )
         spec = RequestSpec(method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"}))
         spec.path_params = {"id": "4"}
@@ -205,8 +218,8 @@ class TestReadBack:
         put = make_endpoint(
             "PUT",
             "/users/{id}",
-            parameters=[Parameter(name="id", location="path", required=True)],
-            request_body=RequestBody(media_type="application/json", json_schema=schema),
+            parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+            request_body=_body(schema),
         )
         spec = RequestSpec(method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"}))
         spec.path_params = {"id": "4"}

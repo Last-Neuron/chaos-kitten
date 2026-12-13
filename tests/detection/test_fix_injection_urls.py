@@ -18,7 +18,14 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from conftest import make_config, make_endpoint, point, profile, query_value, request_body_json
+from conftest import (
+    make_config,
+    make_endpoint,
+    point,
+    profile,
+    query_value,
+    request_body_json,
+)
 
 from chaos_kitten.detection.active.urls import (
     OpenRedirectCheck,

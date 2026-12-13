@@ -25,18 +25,34 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import make_config, make_endpoint, point, profile, query_value, request_body_json
+from conftest import (
+    make_config,
+    make_endpoint,
+    point,
+    profile,
+    query_value,
+    request_body_json,
+)
 
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.detection import signatures as sig
-from chaos_kitten.detection.active.differential import body_similarity, strip_reflections
+from chaos_kitten.detection.active.differential import (
+    body_similarity,
+    strip_reflections,
+)
 from chaos_kitten.detection.active.nosqli import NosqliCheck
 from chaos_kitten.detection.active.sqli import SqliCheck
 from chaos_kitten.detection.base import ActiveCheck, CheckContext
 from chaos_kitten.http import HttpExecutor
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.finding import Finding
-from chaos_kitten.models.http import Exchange, JsonBody, RequestRecord, RequestSpec, ResponseRecord
+from chaos_kitten.models.http import (
+    Exchange,
+    JsonBody,
+    RequestRecord,
+    RequestSpec,
+    ResponseRecord,
+)
 from chaos_kitten.models.surface import ApiSurface, Endpoint, Parameter
 
 Handler = Callable[[httpx.Request], httpx.Response]

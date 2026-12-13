@@ -61,6 +61,8 @@ SEEDS = [
     "\"private_key_id\": \"",
     "root:x:",
     "a/1",
+    # Every literal prefix at once: all secret patterns run.
+    "AKIA ghp_ xoxb- eyJ ya29. SG. SK AIza aws k_live_ PRIVATE KEY github_pat_ hooks.slack.com \"private_key_id\" ",
 ]
 
 

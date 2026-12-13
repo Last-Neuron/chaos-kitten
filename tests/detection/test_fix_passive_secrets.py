@@ -28,7 +28,12 @@ from chaos_kitten.detection.passive.secrets import SecretsCheck
 from chaos_kitten.detection.signatures import find_secrets
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
-from chaos_kitten.models.http import Exchange, RequestRecord, RequestSpec, ResponseRecord
+from chaos_kitten.models.http import (
+    Exchange,
+    RequestRecord,
+    RequestSpec,
+    ResponseRecord,
+)
 from chaos_kitten.models.scan import ScanResult
 from chaos_kitten.models.surface import ApiSurface
 from chaos_kitten.reporting import render
@@ -38,8 +43,12 @@ AWS_SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # AWS documentation exa
 BASE = "http://api.test"
 
 
+def _enc(data: dict[str, str]) -> str:
+    return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+
 def fake_jwt(sub: str) -> str:
-    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+    enc = _enc
     head, body = enc({"alg": "HS256", "typ": "JWT"}), enc({"sub": sub, "scope": "test"})
     sig = base64.urlsafe_b64encode(hmac.new(b"fake", f"{head}.{body}".encode(), hashlib.sha256).digest())
     return f"{head}.{body}.{sig.decode().rstrip('=')}"

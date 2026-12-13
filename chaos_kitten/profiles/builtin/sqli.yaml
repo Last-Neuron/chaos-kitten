@@ -7,11 +7,16 @@ severity: critical
 confidence: firm
 description: >-
   Detects SQL injection where user input reaches a SQL query unparameterised.
-  The sqli check confirms findings with a baseline-aware oracle: a database
-  error signature that appears in the attack response but not in the benign
-  baseline (error-based), or a stable true/false differential between a
-  tautology and a contradiction (boolean-based). Status code alone is never
-  sufficient.
+  Error-based: a SQL *parser* error (syntax error, unknown column) that the
+  benign baseline and a benign control value do not produce, reproduced on a
+  second attempt; constraint and type errors (duplicate key, invalid integer)
+  are not injection and never count. Boolean-based: context-preserving
+  probes appended to the original value (AND 1=1 / AND 1=2) or tautologies
+  checked against a benign control, sampled twice and interleaved; throttling,
+  gateway, auth and WAF responses (429, 5xx, 401/403) make a test
+  inconclusive, never positive. Time-based (high intensity only): an appended
+  AND SLEEP-style delay reproduced twice against a zero-delay control. Status
+  code alone is never sufficient.
 cwe:
   - CWE-89
 owasp:
@@ -45,12 +50,15 @@ payloads:
     description: Numeric boolean-true probe.
   - value: "1 AND 1=2"
     description: Numeric boolean-false probe.
-  - value: "' OR SLEEP(5)-- -"
-    description: MySQL time-based probe (used only at high intensity, repeated).
-  - value: "';WAITFOR DELAY '0:0:5'-- -"
-    description: MSSQL time-based probe (used only at high intensity, repeated).
-  - value: "' OR pg_sleep(5)-- -"
-    description: PostgreSQL time-based probe (used only at high intensity).
+  # Time-based probes: documentation of what the check appends to the original
+  # value at intensity=high (AND, never OR, so the delay runs once, not once
+  # per table row). They are not sent as error-based payloads.
+  - value: "' AND SLEEP(5)-- -"
+    description: MySQL time-based probe (high intensity only, reproduced vs a zero-delay control).
+  - value: "'; WAITFOR DELAY '0:0:5'-- -"
+    description: MSSQL time-based probe (high intensity only, reproduced vs a zero-delay control).
+  - value: "' AND 1=(SELECT 1 FROM pg_sleep(5))-- -"
+    description: PostgreSQL time-based probe (high intensity only, reproduced vs a zero-delay control).
 remediation: >-
   Use parameterised queries / prepared statements for every query that
   incorporates user input; never build SQL by string concatenation. Prefer a

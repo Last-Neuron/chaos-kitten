@@ -18,12 +18,19 @@ import json
 
 import httpx
 import pytest
-from conftest import FakeTarget, json_response, make_config, make_endpoint, profile, run_active
+from conftest import (
+    FakeTarget,
+    json_response,
+    make_config,
+    make_endpoint,
+    profile,
+    run_active,
+)
 
 from chaos_kitten.detection.active.access_control import BolaCheck
-from chaos_kitten.models.common import Confidence, Severity
+from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.http import RequestSpec
-from chaos_kitten.models.surface import ApiSurface, Parameter
+from chaos_kitten.models.surface import ApiSurface, Endpoint, Parameter
 
 TOKENS = {"default-token": "alice", "user-b-token": "bob"}
 TWO_IDS = {
@@ -40,12 +47,12 @@ def _caller(request: httpx.Request) -> str | None:
     return TOKENS.get(auth.removeprefix("Bearer ").strip())
 
 
-def _ep(method: str, path: str, name: str, *, requires_auth: bool = True):
+def _ep(method: str, path: str, name: str, *, requires_auth: bool = True) -> Endpoint:
     return make_endpoint(
         method,
         path,
         requires_auth=requires_auth,
-        parameters=[Parameter(name=name, location="path", required=True)],
+        parameters=[Parameter(name=name, location=ParamLocation.PATH, required=True)],
     )
 
 
@@ -213,8 +220,10 @@ class TestSharedAndPublicObjects:
         assert findings[0].parameter == "user_id"
 
     async def test_owned_object_proven_via_jwt_claims(self) -> None:
+        def enc(data: dict[str, str]) -> str:
+            return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
         def jwt(sub: str) -> str:
-            enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
             return f"{enc({'alg': 'HS256', 'typ': 'JWT'})}.{enc({'sub': sub})}.c2lnbmF0dXJl"
 
         alice, bob = jwt("alice"), jwt("bob")

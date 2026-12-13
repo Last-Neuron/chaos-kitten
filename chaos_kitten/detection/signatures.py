@@ -480,11 +480,13 @@ JWT_KIND: Final = "JSON Web Token"
 _MAX_SECRET_HITS: Final = 50
 
 # (kind, pattern, context): a hit counts only if ``context`` (when set) is also
-# present in the text. Each pattern is linear-time on hostile input: classes
-# that can repeat next to each other are guarded by a lookbehind (a match can
-# only start at the beginning of a token) and every repeat is bounded.
+# present in the text. Each pattern is linear-time on hostile input: a match
+# can only start at the beginning of a token (a lookbehind guard) and every
+# repeat is bounded. Patterns start with their literal prefix and check the
+# token boundary *after* it (``eyJ(?<![…]eyJ)`` ≡ ``(?<![…])eyJ``), so the
+# regex engine's literal-prefix search skips ordinary text at C speed.
 _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]] = (
-    ("AWS Access Key ID", re.compile(r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|ASCA)[0-9A-Z]{16}\b"), None),
+    ("AWS Access Key ID", re.compile(r"(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|ASCA)(?<!\w....)[0-9A-Z]{16}\b"), None),
     # ``aws_secret_access_key = "<40 chars>"``: validated around the assigned
     # 40-character value (the rare part), not from every "aws" in the text.
     (
@@ -499,7 +501,7 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
         ),
         None,
     ),
-    ("GCP API Key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), None),
+    ("GCP API Key", re.compile(r"AIza(?<!\wAIza)[0-9A-Za-z_\-]{35}\b"), None),
     # A service-account *key file*: the key id next to "type": "service_account"
     # (a principal listing that merely says "service_account" is not a secret;
     # the private key itself is reported as "Private Key").
@@ -508,12 +510,12 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
         re.compile(r"\"private_key_id\"\s{0,5}:\s{0,5}\"([0-9a-f]{40})\""),
         re.compile(r"\"type\"\s{0,5}:\s{0,5}\"service_account\""),
     ),
-    ("Stripe Secret Key", re.compile(r"\b[rs]k_(?:live|test)_[0-9a-zA-Z]{10,247}\b"), None),
-    ("GitHub Token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{30,255}\b"), None),
-    ("GitHub Fine-grained Token", re.compile(r"\bgithub_pat_[0-9A-Za-z_]{40,255}\b"), None),
-    ("Slack Token", re.compile(r"(?<![0-9A-Za-z-])xox[baprs]-[0-9A-Za-z-]{10,255}"), None),
+    ("Stripe Secret Key", re.compile(r"[rs]k_(?<!\w[rs]k_)(?:live|test)_[0-9a-zA-Z]{10,247}\b"), None),
+    ("GitHub Token", re.compile(r"gh[pousr]_(?<!\w....)[0-9A-Za-z]{30,255}\b"), None),
+    ("GitHub Fine-grained Token", re.compile(r"github_pat_(?<!\wgithub_pat_)[0-9A-Za-z_]{40,255}\b"), None),
+    ("Slack Token", re.compile(r"xox(?<![0-9A-Za-z-]xox)[baprs]-[0-9A-Za-z-]{10,255}"), None),
     ("Slack Webhook", re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,255}"), None),
-    ("Google OAuth Token", re.compile(r"(?<![0-9A-Za-z_-])ya29\.[0-9A-Za-z_\-]{20,2048}"), None),
+    ("Google OAuth Token", re.compile(r"ya29\.(?<![0-9A-Za-z_-]ya29\.)[0-9A-Za-z_\-]{20,2048}"), None),
     # The whole PEM block when present, so redacting the hit removes the key material.
     (
         "Private Key",
@@ -526,13 +528,13 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
     (
         JWT_KIND,
         re.compile(
-            r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,8192}\.[A-Za-z0-9_-]{8,16384}"
+            r"eyJ(?<![A-Za-z0-9_-]eyJ)[A-Za-z0-9_-]{8,8192}\.[A-Za-z0-9_-]{8,16384}"
             r"\.[A-Za-z0-9_-]{8,2048}(?![A-Za-z0-9_-])"
         ),
         None,
     ),
-    ("Twilio API Key", re.compile(r"\bSK[0-9a-fA-F]{32}\b"), None),
-    ("SendGrid API Key", re.compile(r"\bSG\.[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b"), None),
+    ("Twilio API Key", re.compile(r"SK(?<!\wSK)[0-9a-fA-F]{32}\b"), None),
+    ("SendGrid API Key", re.compile(r"SG\.(?<!\wSG\.)[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b"), None),
 )
 
 
