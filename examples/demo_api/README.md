@@ -68,7 +68,7 @@ the second identity enables cross-user (BOLA) checks.
 | VULN-04 | `GET /api/users/{user_id}` | `user_id` | BOLA. A bearer token is required, but ownership is never checked, so bob can read alice's record. | CWE-639 | API1:2023 |
 | VULN-05 | `GET /api/admin/users` | — | Missing authentication. The spec declares the endpoint bearer-secured, but it serves the user list without a token. | CWE-306 | API2:2023, API5:2023 |
 | VULN-06 | `GET /api/users/{user_id}` | response | Sensitive data exposure. The record includes `password_hash` (unsalted SHA-256). | CWE-200 | API3:2023 |
-| VULN-07 | `GET /api/debug/config` | response | Secret leak. A fake AWS key id `AKIAIOSFODNN7EXAMPLE`, its secret key and a fake Stripe-style `sk_live_…` key. | CWE-798 | API8:2023 |
+| VULN-07 | `GET /api/debug/config` | response | Secret leak. AWS's documented example key id `AKIAIOSFODNN7EXAMPLE` plus placeholder secret values. | CWE-798 | API8:2023 |
 | VULN-08 | `POST /api/register` | `role` (undeclared) | Mass assignment. The schema has no `role` and forbids extra properties, yet `"role": "admin"` is accepted, stored and echoed back. | CWE-915 | API3:2023 |
 | VULN-09 | `GET /api/files` | `name` | Path traversal. The name is joined onto `files/` without normalisation, so `../../../../etc/passwd` and `/etc/passwd` escape. | CWE-22 | A01:2021 |
 | VULN-10 | every route (all of `/api/*`) | `Origin` header | CORS misconfiguration. Any origin, including `null`, is reflected with `Access-Control-Allow-Credentials: true`. | CWE-942 | API8:2023 |

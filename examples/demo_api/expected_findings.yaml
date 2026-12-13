@@ -172,7 +172,7 @@ expected_findings:
     min_severity: high
     min_confidence: tentative
     evidence_hint: AWS
-    notes: Fake AWS access key id AKIAIOSFODNN7EXAMPLE and a fake Stripe-style secret key (sk_live_...).
+    notes: AWS's documented example access key id AKIAIOSFODNN7EXAMPLE (other config values are placeholders).
     cwe: [CWE-200, CWE-798]
     owasp: ["API8:2023 Security Misconfiguration"]
 

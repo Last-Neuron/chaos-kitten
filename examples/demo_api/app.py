@@ -223,15 +223,14 @@ def hash_password(password: str) -> str:
 def fake_leaked_secrets() -> dict[str, str]:
     """The FAKE credentials leaked by ``GET /api/debug/config`` (VULN-07).
 
-    Assembled at runtime so this repository never contains a contiguous,
-    secret-shaped literal other than AWS's documented example key id (which
-    keeps GitHub push protection and secret scanners quiet). None of these
-    values are valid anywhere.
+    The only secret-shaped value is AWS's publicly documented example access
+    key id; the other fields are obvious placeholders. None of these values
+    are valid anywhere.
     """
     return {
         "aws_access_key_id": "AKIAIOSFODNN7EXAMPLE",
-        "aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
-        "stripe_secret_key": "sk_" + "live_" + "51ChaosKittenLabFakeKey0000",
+        "aws_secret_access_key": "EXAMPLE-not-a-real-aws-secret",
+        "stripe_secret_key": "EXAMPLE-not-a-real-stripe-key",
     }
 
 

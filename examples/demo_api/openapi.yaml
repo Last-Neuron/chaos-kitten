@@ -283,7 +283,7 @@ paths:
     get:
       operationId: getDebugConfig
       summary: Runtime configuration (debug)
-      description: "VULN-07: leaks (fake) AWS and Stripe credentials."
+      description: "VULN-07: leaks (fake) cloud credentials."
       tags: [vulnerable, diagnostics]
       security: []
       responses:

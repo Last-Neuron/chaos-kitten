@@ -44,7 +44,6 @@ EXPECTED_FILE = LAB_DIR / "expected_findings.yaml"
 CONFIG_FILE = LAB_DIR / "chaos-kitten.demo.yaml"
 
 AWS_KEY_RE = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
-STRIPE_KEY_RE = re.compile(r"\bsk_live_[0-9A-Za-z]{24,}\b")
 PASSWD_RE = re.compile(r"root:[^:\n]*:0:0:")
 SQL_ERROR_MARKERS = ("sqlite", "syntax error", "unrecognized token", "SQLITE_ERROR")
 
@@ -484,20 +483,10 @@ class TestSecretLeak:
         text = resp.get_data(as_text=True)
         assert AWS_KEY_RE.search(text)
         assert "AKIAIOSFODNN7EXAMPLE" in text
-        assert STRIPE_KEY_RE.search(text)
         body = resp.get_json()
-        assert body["aws_secret_access_key"].endswith("EXAMPLEKEY")
-
-    def test_source_has_no_contiguous_stripe_key(self) -> None:
-        # Keeps GitHub push protection / secret scanners quiet on this repository.
-        for path in (
-            APP_FILE,
-            LAB_DIR / "README.md",
-            EXPECTED_FILE,
-            SPEC_FILE,
-            SPEC_JSON_COPY,
-        ):
-            assert not STRIPE_KEY_RE.search(path.read_text(encoding="utf-8")), path
+        # Everything except AWS's documented example key id is a placeholder.
+        assert body["aws_secret_access_key"].startswith("EXAMPLE-not-a-real")
+        assert body["stripe_secret_key"].startswith("EXAMPLE-not-a-real")
 
 
 # ---------------------------------------------------------- VULN-09: path traversal
