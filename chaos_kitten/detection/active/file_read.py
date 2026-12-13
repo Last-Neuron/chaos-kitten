@@ -12,7 +12,12 @@
 
 from __future__ import annotations
 
-from chaos_kitten.detection.base import ActiveCheck, CheckContext, make_finding
+from chaos_kitten.detection.base import (
+    ActiveCheck,
+    CheckContext,
+    make_finding,
+    payload_text,
+)
 from chaos_kitten.detection.signatures import find_file_signatures
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation
@@ -53,7 +58,7 @@ class PathTraversalCheck(ActiveCheck):
             return []
         baseline = ctx.baseline(case.endpoint_key)
         base_labels = {h.label for h in find_file_signatures(_body(baseline))}
-        payloads = [p.text for p in profile.payloads] or ["../../../../etc/passwd"]
+        payloads = [payload_text(p.value) for p in profile.payloads] or ["../../../../etc/passwd"]
         for value in payloads[: ctx.max_payloads()]:
             attack = await ctx.send(inject(case.base_request, point, value))
             if attack.response is None:

@@ -32,7 +32,7 @@ from chaos_kitten.detection.base import (
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.http import Exchange, RequestSpec
+from chaos_kitten.models.http import RequestSpec
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.surface import Endpoint
 

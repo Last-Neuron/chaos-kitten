@@ -15,11 +15,15 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from chaos_kitten.detection.base import ActiveCheck, CheckContext, make_finding
+from chaos_kitten.detection.base import (
+    ActiveCheck,
+    CheckContext,
+    make_finding,
+    payload_text,
+)
 from chaos_kitten.models.attack import AttackCase
 from chaos_kitten.models.common import Confidence
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.http import Exchange
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.surface import Endpoint
 from chaos_kitten.planning.requests import inject
@@ -71,7 +75,7 @@ class OpenRedirectCheck(ActiveCheck):
         baseline = ctx.baseline(case.endpoint_key)
         base_location = (baseline.response.header("location") or "") if baseline and baseline.response else ""
         canaries = _canary_hosts(profile)
-        payloads = [p.text for p in profile.payloads] or ["https://ck-redirect.example.com/"]
+        payloads = [payload_text(p.value) for p in profile.payloads] or ["https://ck-redirect.example.com/"]
         for value in payloads[: ctx.max_payloads()]:
             spec = inject(case.base_request, point, value).model_copy(
                 update={"follow_redirects": False}
@@ -128,7 +132,9 @@ class SsrfCheck(ActiveCheck):
         baseline = ctx.baseline(case.endpoint_key)
         base_body = baseline.response.body if baseline and baseline.response else ""
         base_hits = {s for s in _SSRF_SIGNATURES if s in base_body}
-        payloads = [p.text for p in profile.payloads] or ["http://169.254.169.254/latest/meta-data/"]
+        payloads = [payload_text(p.value) for p in profile.payloads] or [
+            "http://169.254.169.254/latest/meta-data/"
+        ]
         for value in payloads[: ctx.max_payloads()]:
             attack = await ctx.send(inject(case.base_request, point, value))
             if attack.response is None:

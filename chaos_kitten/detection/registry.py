@@ -77,7 +77,7 @@ _PASSIVE: list[PassiveCheck] = [cls() for cls in _PASSIVE_CHECKS]
 _SCOPES: dict[str, Literal["injection", "endpoint", "phase"]] = {
     **{c.id: "injection" for c in (cls() for cls in _INJECTION_CHECKS)},
     **{c.id: "endpoint" for c in (cls() for cls in _ENDPOINT_CHECKS)},
-    **{pid: "phase" for pid in PHASE_CHECK_IDS},
+    **dict.fromkeys(PHASE_CHECK_IDS, "phase"),
 }
 
 

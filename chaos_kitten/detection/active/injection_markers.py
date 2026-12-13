@@ -120,7 +120,7 @@ class SstiCheck(ActiveCheck):
             attack = await ctx.send(inject(case.base_request, point, payload))
             # ``marker`` is a plain number: require it be present, absent from the
             # baseline, and not an artefact of the payload being echoed verbatim.
-            if payload in (attack.response.body if attack.response else "") :
+            if payload in (attack.response.body if attack.response else ""):
                 continue
             if _confirmed(attack, baseline, marker):
                 return [

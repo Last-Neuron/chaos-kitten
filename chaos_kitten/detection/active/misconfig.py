@@ -97,7 +97,7 @@ class CorsCheck(ActiveCheck):
                         "Access-Control-Allow-Origin is a wildcard"
                         + (" combined with credentials (an invalid, dangerous combination)." if credentials
                            else " (acceptable only for genuinely public, non-credentialed data)."),
-                        [f"Access-Control-Allow-Origin: *"],
+                        ["Access-Control-Allow-Origin: *"],
                         attack,
                         endpoint,
                         profile,

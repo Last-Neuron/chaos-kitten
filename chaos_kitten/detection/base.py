@@ -16,12 +16,13 @@ records produced by the executor.
 
 from __future__ import annotations
 
+import json
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal
 
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.ingest.examples import name_tokens
@@ -163,6 +164,22 @@ def response_text(exchange: Exchange | None) -> str:
     if exchange is None or exchange.response is None:
         return ""
     return exchange.response.body or ""
+
+
+def payload_text(value: Any) -> str:
+    """A string rendering of a payload value for signatures / substring checks.
+
+    Profile payload values may be strings, numbers, or JSON structures (e.g. a
+    NoSQL operator ``{"$ne": null}``). Structures render as compact JSON so a
+    reflected operator can still be matched as text.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)
+    if value is None:
+        return ""
+    return str(value)
 
 
 def response_status(exchange: Exchange | None) -> int | None:
@@ -313,6 +330,7 @@ __all__ = [
     "endpoint_matches_targets",
     "is_success",
     "make_finding",
+    "payload_text",
     "point_matches_targets",
     "response_status",
     "response_text",

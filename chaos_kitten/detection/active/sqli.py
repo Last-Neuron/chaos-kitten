@@ -20,6 +20,7 @@ from chaos_kitten.detection.base import (
     ActiveCheck,
     CheckContext,
     make_finding,
+    payload_text,
     response_status,
     response_text,
     similarity,
@@ -97,7 +98,11 @@ class SqliCheck(ActiveCheck):
         baseline: Exchange | None,
     ) -> Finding | None:
         assert case.injection is not None
-        payloads = [p.text for p in profile.payloads if not _is_time_payload(p.text)]
+        payloads = [
+            payload_text(p.value)
+            for p in profile.payloads
+            if not _is_time_payload(payload_text(p.value))
+        ]
         if not payloads:
             payloads = ["'", '"', "')", "';"]
         for value in payloads[: ctx.max_payloads()]:
