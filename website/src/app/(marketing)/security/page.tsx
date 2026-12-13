@@ -65,9 +65,9 @@ export default function SecurityPage() {
           happened and, if possible, a minimal reproduction.
         </p>
         <p>
-          In scope: the CLI and Python package, the local server and dashboard, the GitHub Action, the container image and
-          this website. Out of scope: the intentionally vulnerable demo lab, and vulnerabilities that Chaos Kitten finds in
-          other people&apos;s APIs — report those to the API&apos;s owner.
+          In scope: the CLI and Python package, the local server and dashboard, generated reports, the GitHub Action and
+          the container image. Out of scope: the intentionally vulnerable demo lab, and vulnerabilities that Chaos Kitten
+          finds in other people&apos;s APIs — report those to the API&apos;s owner.
         </p>
         <p>
           Supported versions, response targets and the full policy are in{" "}
@@ -90,7 +90,7 @@ export default function SecurityPage() {
         <p>
           This site is a static export with no server-side code. It sends a restrictive Content-Security-Policy, loads no
           third-party scripts, styles or fonts, and sets no cookies. See the <Link href="/privacy/">privacy notice</Link> for
-          what is logged.
+          what is logged. If you find a problem with the site itself, the same private reporting channel works.
         </p>
       </ProseContainer>
     </>
