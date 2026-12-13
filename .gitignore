@@ -41,6 +41,8 @@ node_modules/
 /website/out/
 *.tsbuildinfo
 npm-debug.log*
+/dashboard/coverage/
+/website/coverage/
 
 # Built dashboard bundle (produced by `npm run build` in dashboard/, shipped in the wheel)
 /chaos_kitten/server/static/*
@@ -53,6 +55,9 @@ npm-debug.log*
 /scan-summary.md
 /examples/demo_api/*.db
 /examples/demo_api/demo.db
+# Run data when CHAOS_KITTEN_HOME points into the checkout (docker-compose "scan" service)
+/.chaos-kitten/
+audit.jsonl
 
 # Local configuration and secrets (example configs live in examples/)
 /chaos-kitten.yaml

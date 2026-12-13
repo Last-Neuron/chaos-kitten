@@ -9,7 +9,8 @@ Every root field of the ``Query`` and ``Mutation`` types becomes one endpoint
   most two levels, fields with required arguments skipped, ``__typename``
   for unions or when nothing else is selectable);
 * a JSON Schema for the variables (input objects expanded, enums listed,
-  ``required`` = non-null without a default).
+  argument defaults kept as ``default``, ``required`` = non-null without a
+  default).
 
 Names from the schema are untrusted: anything that is not a valid GraphQL name
 is skipped, so a hostile schema cannot inject text into generated documents.
@@ -135,6 +136,30 @@ _SCALARS: Final[dict[str, dict[str, Any]]] = {
 }
 
 
+_MAX_DEFAULT: Final = 2_000
+
+
+def _default_value(raw: Any) -> Any:
+    """Decode an introspection ``defaultValue`` (a GraphQL literal) to JSON, or ``_NO_DEFAULT``."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > _MAX_DEFAULT:
+        return _NO_DEFAULT
+    from graphql import GraphQLError, Undefined, parse_value, value_from_ast_untyped
+
+    try:
+        value = value_from_ast_untyped(parse_value(raw, max_tokens=500))
+    except (GraphQLError, RecursionError, TypeError, ValueError):
+        return _NO_DEFAULT
+    return _NO_DEFAULT if value is Undefined else value
+
+
+_NO_DEFAULT: Final = object()
+
+
+def _list(value: Any) -> list[Any]:
+    """``value`` when it is a list, else ``[]`` (introspection JSON is untrusted)."""
+    return value if isinstance(value, list) else []
+
+
 def _valid(name: Any) -> bool:
     return isinstance(name, str) and bool(_NAME.match(name))
 
@@ -182,7 +207,7 @@ class _Walker:
         self.schema = schema
         self.endpoint_path = endpoint_path if endpoint_path.startswith("/") else "/" + endpoint_path
         self.types: dict[str, dict[str, Any]] = {}
-        for entry in schema.get("types") or []:
+        for entry in _list(schema.get("types")):
             if isinstance(entry, dict) and _valid(entry.get("name")):
                 self.types[entry["name"]] = entry
         self.warnings: list[str] = []
@@ -212,7 +237,7 @@ class _Walker:
         if kind == "ENUM":
             values = [
                 v["name"]
-                for v in type_def.get("enumValues") or []
+                for v in _list(type_def.get("enumValues"))
                 if isinstance(v, dict) and _valid(v.get("name"))
             ]
             return {"type": "string", "enum": values} if values else {"type": "string"}
@@ -223,7 +248,7 @@ class _Walker:
                 return {"x-truncated": True}
             properties: dict[str, Any] = {}
             required: list[str] = []
-            for field in (type_def.get("inputFields") or [])[:200]:
+            for field in _list(type_def.get("inputFields"))[:200]:
                 if not isinstance(field, dict) or not _valid(field.get("name")):
                     continue
                 field_ref = _TypeRef(field.get("type"))
@@ -231,6 +256,9 @@ class _Walker:
                 description = _text(field.get("description"))
                 if description:
                     prop = {**prop, "description": description}
+                default = _default_value(field.get("defaultValue"))
+                if default is not _NO_DEFAULT:
+                    prop = {**prop, "default": default}
                 properties[field["name"]] = prop
                 if field_ref.non_null and field.get("defaultValue") is None:
                     required.append(field["name"])
@@ -255,14 +283,14 @@ class _Walker:
             return "{ __typename }"
         scalars: list[str] = []
         nested: list[str] = []
-        for field in type_def.get("fields") or []:
+        for field in _list(type_def.get("fields")):
             if not isinstance(field, dict) or not _valid(field.get("name")):
                 continue
             if any(
                 isinstance(arg, dict)
                 and _TypeRef(arg.get("type")).non_null
                 and arg.get("defaultValue") is None
-                for arg in field.get("args") or []
+                for arg in _list(field.get("args"))
             ):
                 continue
             ref = _TypeRef(field.get("type"))
@@ -291,7 +319,7 @@ class _Walker:
             ("mutation", self.root_name("mutationType")),
         )
         subscription = self.root_name("subscriptionType")
-        if subscription and self.types.get(subscription, {}).get("fields"):
+        if subscription and _list(self.types.get(subscription, {}).get("fields")):
             self.warnings.append("GraphQL subscriptions are not scanned (they need WebSockets)")
         for op_type, root in roots:
             if root is None:
@@ -300,7 +328,7 @@ class _Walker:
             if root_def is None:
                 self.warnings.append(f"root type {root!r} is missing from the schema")
                 continue
-            for field in root_def.get("fields") or []:
+            for field in _list(root_def.get("fields")):
                 if len(endpoints) >= _MAX_FIELDS:
                     self.warnings.append(f"more than {_MAX_FIELDS} root fields; the rest were ignored")
                     return endpoints
@@ -320,7 +348,7 @@ class _Walker:
         call_args: list[str] = []
         properties: dict[str, Any] = {}
         required: list[str] = []
-        for arg in field.get("args") or []:
+        for arg in _list(field.get("args")):
             if not isinstance(arg, dict) or not _valid(arg.get("name")):
                 continue
             ref = _TypeRef(arg.get("type"))
@@ -335,6 +363,9 @@ class _Walker:
             description = _text(arg.get("description"))
             if description:
                 schema = {**schema, "description": description}
+            default = _default_value(arg.get("defaultValue"))
+            if default is not _NO_DEFAULT:
+                schema = {**schema, "default": default}
             properties[arg_name] = schema
             if ref.non_null and arg.get("defaultValue") is None:
                 required.append(arg_name)

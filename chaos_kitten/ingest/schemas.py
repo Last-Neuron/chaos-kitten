@@ -129,7 +129,11 @@ def is_binary(schema: Any) -> bool:
 # --------------------------------------------------------------------------- normalize
 
 
-def normalize_schema(schema: Any, *, _depth: int = 0) -> Any:
+NormalizeCache = dict[int, tuple[Any, Any]]
+"""Identity cache for :func:`normalize_schema`: ``id(input) -> (input, output)``."""
+
+
+def normalize_schema(schema: Any, *, cache: NormalizeCache | None = None, _depth: int = 0) -> Any:
     """Return a simplified copy of a (dereferenced) schema.
 
     * ``allOf`` branches are merged into one schema (properties united,
@@ -137,21 +141,34 @@ def normalize_schema(schema: Any, *, _depth: int = 0) -> Any:
     * Swagger ``x-nullable`` becomes ``nullable``; ``type: file`` becomes
       ``type: string, format: binary``;
     * resolver markers inside ``allOf`` are dropped.
+
+    Args:
+        schema: The schema to normalize (not mutated).
+        cache: Optional identity cache shared across calls. Dereferenced specs
+            share sub-schemas between operations, so caching by identity
+            normalizes each shared sub-schema once. Outputs are then shared
+            too: treat them as read-only.
     """
     if not isinstance(schema, dict) or _depth > _MAX_DEPTH:
         return schema
+    if cache is not None:
+        hit = cache.get(id(schema))
+        if hit is not None and hit[0] is schema:
+            return hit[1]
     out: dict[str, Any] = {}
     for key, value in schema.items():
         if key in ("properties", "patternProperties", "$defs", "definitions") and isinstance(
             value, dict
         ):
-            out[key] = {k: normalize_schema(v, _depth=_depth + 1) for k, v in value.items()}
+            out[key] = {
+                k: normalize_schema(v, cache=cache, _depth=_depth + 1) for k, v in value.items()
+            }
         elif key in ("items", "additionalProperties", "not", "contains") and isinstance(
             value, dict
         ):
-            out[key] = normalize_schema(value, _depth=_depth + 1)
+            out[key] = normalize_schema(value, cache=cache, _depth=_depth + 1)
         elif key in ("oneOf", "anyOf", "prefixItems") and isinstance(value, list):
-            out[key] = [normalize_schema(v, _depth=_depth + 1) for v in value]
+            out[key] = [normalize_schema(v, cache=cache, _depth=_depth + 1) for v in value]
         else:
             out[key] = value
     if out.get("x-nullable") is True:
@@ -162,9 +179,15 @@ def normalize_schema(schema: Any, *, _depth: int = 0) -> Any:
     all_of = out.pop("allOf", None)
     if isinstance(all_of, list):
         out = _merge_all_of(
-            [normalize_schema(p, _depth=_depth + 1) for p in all_of if isinstance(p, dict)],
+            [
+                normalize_schema(p, cache=cache, _depth=_depth + 1)
+                for p in all_of
+                if isinstance(p, dict)
+            ],
             out,
         )
+    if cache is not None:
+        cache[id(schema)] = (schema, out)
     return out
 
 
@@ -289,6 +312,7 @@ def infer_schema(value: Any, *, with_examples: bool = True, _depth: int = 0) -> 
 
 
 __all__ = [
+    "NormalizeCache",
     "declared_types",
     "first_variant",
     "infer_schema",

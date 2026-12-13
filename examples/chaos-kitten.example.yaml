@@ -1,0 +1,186 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/schemas/chaos-kitten.schema.json
+#
+# Chaos Kitten configuration -- annotated example (schema version 1).
+#
+#   cp examples/chaos-kitten.example.yaml chaos-kitten.yaml
+#   chaos-kitten scan                      # reads ./chaos-kitten.yaml (or $CHAOS_KITTEN_CONFIG)
+#
+# Only `target.base_url` is required; every other key below shows its default
+# (or a commented-out example) and can be deleted. CLI flags override the file,
+# e.g. `chaos-kitten scan --target https://staging.example.com --intensity low`.
+#
+# Strings may reference environment variables: ${NAME} or ${NAME:-default}.
+# Keep secrets out of this file -- reference them from the environment instead.
+# Unknown keys are rejected (typos fail loudly). Pre-1.0 configs (agent:, toys:,
+# target.openapi_spec, ...) are migrated automatically, with a warning per key.
+#
+# Only scan APIs you own or are explicitly authorised to test.
+
+version: 1
+
+# ----------------------------------------------------------------------------- target
+target:
+  # Root URL of the API under test (absolute http/https URL). Its host is always in scope.
+  base_url: ${API_BASE_URL:-https://staging.example.com}
+  # Path or URL of the API description: OpenAPI 2.0/3.0/3.1 (JSON or YAML),
+  # a Postman 2.1 collection, or a GraphQL SDL file. Relative paths resolve
+  # against the current working directory.
+  spec: ./openapi.yaml
+  # auto | openapi | postman | graphql
+  spec_format: auto
+  # GraphQL only: endpoint path used for introspection when no SDL is given.
+  # graphql_endpoint: /graphql
+  # Postman only: environment file used to resolve {{variables}}.
+  # postman_environment: ./staging.postman_environment.json
+  # Resolve $refs that point at other hosts. Off by default (SSRF risk).
+  allow_remote_refs: false
+  # Extra headers sent with every request (not credentials: use auth below).
+  headers:
+    X-Scanner: chaos-kitten
+    # X-Tenant-Id: ${TENANT_ID}
+
+# ------------------------------------------------------------------------------- auth
+# Named identities. `default` is used for normal requests. A second identity
+# (conventionally `user_b`) enables cross-user checks such as BOLA/IDOR.
+# Types: none | bearer | basic | api_key | cookie | oauth2_client_credentials | login
+auth:
+  identities:
+    default:
+      type: bearer
+      token: ${API_TOKEN}       # export API_TOKEN=... (a missing variable is an error)
+    # A second, ordinary user -- enables broken object level authorization checks.
+    # user_b:
+    #   type: bearer
+    #   token: ${API_TOKEN_USER_B}
+    # More examples (one identity per name):
+    #
+    # basic_user:
+    #   type: basic
+    #   username: alice
+    #   password: ${ALICE_PASSWORD}
+    #
+    # api_client:
+    #   type: api_key
+    #   name: X-API-Key          # header, query parameter or cookie name
+    #   value: ${API_KEY}
+    #   location: header         # header | query | cookie
+    #
+    # browser_session:
+    #   type: cookie
+    #   cookies:
+    #     session: ${SESSION_COOKIE}
+    #
+    # service:
+    #   type: oauth2_client_credentials
+    #   token_url: https://auth.example.com/oauth/token
+    #   client_id: chaos-kitten
+    #   client_secret: ${OAUTH_CLIENT_SECRET}
+    #   scope: "read write"
+    #
+    # login_flow:
+    #   type: login
+    #   login:
+    #     method: POST
+    #     path: /api/login
+    #     body: {username: alice, password: "${ALICE_PASSWORD}"}
+    #     token_path: data.access_token   # dot path of the token in the JSON response
+    #     header_name: Authorization
+    #     header_prefix: "Bearer "
+    #     totp_field: otp                 # body field for the TOTP code (needs chaos-kitten[mfa])
+    #   totp_secret: ${ALICE_TOTP_SECRET} # base32 secret
+
+# --------------------------------------------------------------------------- executor
+# How requests are sent. Be gentle with shared environments.
+executor:
+  max_concurrency: 5          # requests in flight overall
+  per_host_concurrency: 5     # requests in flight per host
+  rate_limit: 10              # requests per second per host
+  burst: 10                   # token-bucket burst size
+  timeout:                    # seconds
+    connect: 5
+    read: 30
+    total: 60
+  retry:
+    max_retries: 3            # network errors, 429 and 503 (idempotent requests only)
+    base_backoff: 0.5
+    max_backoff: 30
+    max_retry_after: 120      # cap on honoured Retry-After values (seconds)
+    jitter: true
+  max_response_bytes: 2097152 # larger bodies are truncated (2 MiB)
+  follow_redirects: false     # open-redirect checks need to see the 3xx itself
+  max_redirects: 5
+  verify_tls: true
+  # ca_bundle: ./corp-ca.pem  # custom CA (e.g. a TLS-intercepting proxy)
+  # proxy: http://127.0.0.1:8080   # route traffic through Burp / ZAP
+  http2: false                # needs: pip install 'httpx[http2]'
+  # user_agent: chaos-kitten/1.0 (+https://github.com/Last-Neuron/chaos-kitten)
+
+# ----------------------------------------------------------------------------- safety
+# Safe by default: strict scope, non-destructive, bounded.
+safety:
+  # Extra hosts the scanner may contact (the target host is always allowed).
+  # "*.example.com" matches subdomains. Cloud metadata addresses are always blocked.
+  allowed_domains:
+    - staging.example.com
+    # - "*.staging.example.com"
+  # Allow DELETE requests and payloads that may modify or destroy data.
+  destructive_mode: false
+  max_requests: 10000         # hard request budget for the whole scan
+  # max_duration: 1800        # seconds; the scan stops (status "incomplete") when reached
+  # Paths never to touch (glob patterns), e.g. logout or payment endpoints.
+  exclude_paths:
+    - /logout
+    - /api/*/billing/*
+  dry_run: false              # plan and log requests without sending them
+
+# ------------------------------------------------------------------------------- scan
+scan:
+  # Attack profiles to run: ids, categories or tags (empty = every profile
+  # enabled by default). List them with `chaos-kitten profiles list`.
+  profiles: []
+  # profiles: [sqli, xss, owasp-api-top-10]
+  exclude_profiles: []
+  # Directories with your own profiles (YAML, schema v2).
+  profile_dirs: []
+  intensity: medium           # low | medium | high (payload count, time-based checks)
+  # Endpoint filters: "METHOD /path/glob" or "/path/glob".
+  include_endpoints: []
+  exclude_endpoints:
+    - "GET /health"
+  passive_checks: true        # headers, verbose errors, leaked secrets, sensitive data, cookies
+  auth_checks: true           # endpoints that work without credentials
+  bola_checks: true           # cross-user object access (needs a second identity)
+  mass_assignment_checks: true
+  cors_checks: true
+  fuzz: false                 # schema-aware negative fuzzing
+  fuzz_level: 3               # 1-5
+  stateful: false             # multi-step state-machine tests
+  race: false                 # concurrency / race-condition bursts
+  # Natural-language focus for the optional AI assistant.
+  # goal: "Find ways for a normal user to read other users' orders"
+  interactive: false          # approve or edit each request in the terminal
+
+# -------------------------------------------------------------------------------- llm
+# The AI assistant is optional (pip install 'chaos-kitten[ai]'); scans are
+# fully deterministic without it. Keys come from the environment:
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, or OLLAMA_BASE_URL for a local model.
+llm:
+  provider: none              # none | auto | anthropic | openai | ollama ("auto" = whichever key is set)
+  # model: claude-opus-5-5   # omit to use the provider default
+  # base_url: http://localhost:11434/v1   # Ollama / OpenAI-compatible endpoint
+  temperature: 0.2
+  timeout: 60                 # seconds per call
+  max_calls: 50               # hard budget of LLM calls per scan
+  augment_planning: true      # suggest extra, validated, non-destructive payloads
+  triage_findings: true       # may lower confidence or improve descriptions, never raise severity
+
+# -------------------------------------------------------------------------- reporting
+reporting:
+  # html | json | markdown | sarif | junit | pdf (pdf needs chaos-kitten[pdf])
+  formats: [html, json, sarif]
+  output_dir: ./chaos-kitten-reports   # files: chaos-kitten-report.<ext>
+  # Exit with code 1 when a finding is at or above this severity (CI gate).
+  fail_on: high               # info | low | medium | high | critical (omit to never fail)
+  min_confidence: tentative   # tentative | firm | certain -- hide less certain findings
+  include_poc: true           # reproducible curl command per finding (credentials redacted)
+  include_exchanges: true     # request/response evidence in reports

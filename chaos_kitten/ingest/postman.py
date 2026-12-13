@@ -30,7 +30,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from chaos_kitten.ingest.errors import SpecError
 from chaos_kitten.ingest.examples import name_tokens
-from chaos_kitten.ingest.schemas import infer_schema
+from chaos_kitten.ingest.schemas import infer_schema, object_properties
 from chaos_kitten.ingest.servers import base_path_for, normalize_path
 from chaos_kitten.models.common import ParamLocation
 from chaos_kitten.models.surface import (
@@ -43,7 +43,10 @@ from chaos_kitten.models.surface import (
 )
 
 _VAR: Final = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
-_LEADING_VAR: Final = re.compile(r"^\s*\{\{\s*([^{}]+?)\s*\}\}")
+_SCHEME: Final = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+# Scheme (literal or templated) and authority of a raw URL: everything up to
+# the first "/", "?" or "#" that is not part of "://".
+_URL_HEAD: Final = re.compile(r"^(?:[^/?#]*://)?[^/?#]*")
 _TEMPLATE_SEGMENT: Final = re.compile(r"\{[A-Za-z_][A-Za-z0-9_.-]*\}")
 _MAX_DEPTH: Final = 32
 _MAX_ITEMS: Final = 20_000
@@ -260,7 +263,7 @@ class _PostmanParser:
                 self.warn(f"more than {_MAX_ITEMS} items; the rest were ignored")
                 return
             name = _text(item.get("name"), 200)
-            item_auth = item.get("auth") if item.get("auth") is not None else auth
+            item_auth = auth if _inherits(item.get("auth")) else item.get("auth")
             if isinstance(item.get("item"), list):
                 folder_tags = [*tags, name] if name else tags
                 self._walk(item["item"], tags=folder_tags, auth=item_auth, depth=depth + 1)
@@ -283,7 +286,7 @@ class _PostmanParser:
         if not re.fullmatch(r"[A-Z]{3,10}", method):
             self.warn(f"request {name or '?'!r} has an invalid method; skipped")
             return
-        if request.get("auth") is not None:
+        if not _inherits(request.get("auth")):
             auth = request["auth"]
 
         server, path, query, path_examples = self._url(request.get("url"), name)
@@ -404,34 +407,64 @@ class _PostmanParser:
             return None, None, [], {}
         raw = raw.strip()[:_MAX_TEXT]
 
-        server: str | None = None
-        rest = raw
-        leading = _LEADING_VAR.match(raw)
-        if leading:
-            value = self.vars.resolve("{{" + leading.group(1) + "}}")
-            if _is_http_url(value):
-                server = value.rstrip("/")
-                rest = raw[leading.end() :]
-        if server is None:
-            resolved = self.vars.resolve(raw)
-            if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", resolved) and not resolved.startswith(
-                ("/", "{{")
-            ):
-                resolved = "http://" + resolved
-            if _is_http_url(resolved):
-                parts = urlsplit(resolved)
-                server = f"{parts.scheme}://{parts.netloc}"
-                rest = resolved[len(server) :]
-            else:
-                rest = resolved
+        split = self._split_server(raw, name)
+        if split is None:
+            return None, None, [], {}
+        server, rest = split
         rest_path, _, rest_query = rest.partition("?")
         rest_query = rest_query.split("#", 1)[0]
         if not query and rest_query:
             query = [(k, v) for k, v in parse_qsl(self.vars.resolve(rest_query), keep_blank_values=True)]
-        path = self._path(rest_path.split("#", 1)[0], name)
+        path = self._path(rest_path.split("#", 1)[0], name, path_examples)
         if server and self.base_url:
             server, path = self._rebase_hardcoded(server, path)
         return server, path, query, path_examples
+
+    def _split_server(self, raw: str, name: str | None) -> tuple[str | None, str] | None:
+        """Split a raw Postman URL into ``(server or None, rest with path and query)``.
+
+        Returns ``None`` (with a warning) for URLs that are not http(s).
+
+        Only the head of the URL (scheme and authority, e.g. ``{{base_url}}``,
+        ``https://{{host}}:8443`` or ``localhost:5000``) is resolved here; path
+        variables stay in the rest so :meth:`_path` can turn identifiers into
+        path parameters.
+
+        * a head that is a single ``{{var}}`` holding an absolute URL is the
+          server *including its path* (which becomes ``Endpoint.base_path``);
+        * ``host:port`` without a scheme is http, as in Postman;
+        * a head whose variables cannot be resolved names a host we do not
+          know: it is dropped (the scan target supplies the host) instead of
+          becoming a bogus path segment.
+        """
+        if raw.startswith("/"):
+            return None, raw
+        match = _URL_HEAD.match(raw)
+        head = match.group(0) if match else ""
+        after = raw[len(head) :]
+        if not head.strip():
+            return None, "/" + after.lstrip("/")
+        resolved = self.vars.resolve(head).strip()
+        unresolved = _VAR.search(resolved)
+        if unresolved or not resolved:
+            var_name = unresolved.group(1).strip() if unresolved else head.strip("{} ")
+            self.warn(
+                f"host variable {{{{{var_name}}}}} in {name or 'a request'!r} "
+                "is not defined; using the scan target"
+            )
+            return None, "/" + after.lstrip("/")
+        if resolved.startswith("/"):  # a variable holding a path prefix
+            return None, resolved.rstrip("/") + after
+        if not _SCHEME.match(resolved):
+            resolved = "http://" + resolved  # Postman treats "host:port" as http
+        if not _is_http_url(resolved):
+            self.warn(f"request {name or '?'!r} does not use http(s); skipped")
+            return None
+        if _VAR.fullmatch(head.strip()):
+            return resolved.rstrip("/"), after
+        parts = urlsplit(resolved)
+        server = f"{parts.scheme}://{parts.netloc}"
+        return server, resolved[len(server) :] + after
 
     def _raw_from_parts(self, url: dict[str, Any]) -> str | None:
         host = url.get("host")
@@ -450,7 +483,16 @@ class _PostmanParser:
         prefix = "" if host_text.startswith("{{") else f"{protocol}://"
         return f"{prefix}{host_text}{port}/" + "/".join(segments)
 
-    def _path(self, raw_path: str, name: str | None) -> str:
+    def _path(
+        self, raw_path: str, name: str | None, examples: dict[str, Any] | None = None
+    ) -> str:
+        """Normalize a Postman URL path into an OpenAPI-style template.
+
+        ``:param`` segments and segments that are a single ``{{variable}}``
+        become ``{param}`` path parameters (a resolved variable's value is
+        recorded in ``examples``), so identifiers such as ``{{user_id}}`` stay
+        attackable instead of being frozen into the path.
+        """
         segments: list[str] = []
         for segment in raw_path.split("/"):
             if not segment:
@@ -462,6 +504,14 @@ class _PostmanParser:
                 segments.append(segment)
                 continue
             resolved = self.vars.resolve(segment)
+            whole = _VAR.fullmatch(segment)
+            if whole and examples is not None and resolved and not _VAR.search(resolved):
+                var = re.sub(r"[^A-Za-z0-9_.-]", "_", whole.group(1).strip())
+                template = "{" + var + "}"
+                if var and "/" not in resolved and template not in segments:
+                    segments.append(template)
+                    examples.setdefault(var, self.vars.example(resolved, var))
+                    continue
             unresolved = _VAR.fullmatch(resolved)
             if unresolved:
                 var = re.sub(r"[^A-Za-z0-9_.-]", "_", unresolved.group(1).strip()) or "param"
@@ -471,12 +521,15 @@ class _PostmanParser:
                 )
                 segments.append("{" + var + "}")
             else:
-                segments.append(_VAR.sub(lambda m: "", resolved).replace("{", "%7B").replace("}", "%7D"))
+                text = _VAR.sub("", resolved).strip("/")
+                if text:
+                    segments.append(text.replace("{", "%7B").replace("}", "%7D"))
         return "/" + "/".join(segments)
 
     def _rebase_hardcoded(self, server: str, path: str) -> tuple[str, str]:
         """Move a target path prefix from the request path into the server."""
-        assert self.base_url is not None
+        if not self.base_url:
+            return server, path
         target = urlsplit(self.base_url)
         prefix = normalize_path(target.path)
         if (
@@ -525,7 +578,7 @@ class _PostmanParser:
             )
         return None
 
-    def _auth_scheme(self, auth: Any) -> str | None | bool:
+    def _auth_scheme(self, auth: Any) -> str | bool | None:
         """Scheme name for a Postman auth object; ``False`` for ``noauth``; ``None`` if absent."""
         if not isinstance(auth, dict):
             return None
@@ -600,12 +653,13 @@ class _PostmanParser:
         if language == "json" or is_json_type or (not content_type and not language):
             parsed = _parse_json_template(resolved)
             if parsed is not _NOT_JSON:
-                value = _scrub(parsed, self.vars)
+                # The schema keeps every field (types only, no values); the
+                # example drops secrets, so baselines regenerate those fields.
                 return RequestBody(
                     media_type=content_type if content_type and is_json_type else "application/json",
-                    schema=infer_schema(value),
+                    schema=infer_schema(parsed, with_examples=False),
                     required=True,
-                    example=value,
+                    example=_scrub(parsed),
                 )
         media = content_type or {
             "xml": "application/xml",
@@ -657,12 +711,19 @@ class _PostmanParser:
         if isinstance(variables, str) and variables.strip():
             parsed = _parse_json_template(self.vars.resolve(variables))
             variables = parsed if isinstance(parsed, dict) else {}
-        variables = _scrub(variables, self.vars) if isinstance(variables, dict) else {}
+        variables = variables if isinstance(variables, dict) else {}
+        schema = infer_schema(variables, with_examples=False)
+        scrubbed = _scrub(variables)
+        for key, prop in object_properties(schema).items():
+            if isinstance(scrubbed, dict) and key in scrubbed and not isinstance(
+                scrubbed[key], (dict, list)
+            ):
+                prop["example"] = scrubbed[key]
         return GraphQLOperation(
             operation_type=op_type,
             field_name=field,
             document=query,
-            variables_schema=infer_schema(variables),
+            variables_schema=schema,
         )
 
 
@@ -670,8 +731,12 @@ _NOT_JSON: Final = object()
 
 
 def _parse_json_template(text: str) -> Any:
-    """Parse JSON that may contain bare ``{{var}}`` placeholders (replaced by ``null``)."""
-    for candidate in (text, _VAR.sub("null", text)):
+    """Parse JSON that may contain bare ``{{var}}`` placeholders (``{"id": {{id}}}``).
+
+    Bare placeholders (outside JSON strings) become ``null``; placeholders
+    inside strings are left untouched so they are recognisable later.
+    """
+    for candidate in (text, _null_bare_placeholders(text)):
         try:
             return json.loads(candidate)
         except (ValueError, RecursionError):
@@ -679,21 +744,74 @@ def _parse_json_template(text: str) -> Any:
     return _NOT_JSON
 
 
-def _scrub(value: Any, variables: _Variables, key: str | None = None, depth: int = 0) -> Any:
-    """Remove secrets and unresolved placeholders from an example value."""
-    if depth > _MAX_DEPTH:
-        return None
+def _null_bare_placeholders(text: str) -> str:
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_string = False
+    while i < n:
+        char = text[i]
+        if in_string:
+            out.append(char)
+            if char == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if char == '"':
+                in_string = False
+            i += 1
+            continue
+        if char == '"':
+            in_string = True
+        elif text.startswith("{{", i):
+            match = _VAR.match(text, i)
+            if match:
+                out.append("null")
+                i = match.end()
+                continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+_DROP: Final = object()
+
+
+def _scrub(value: Any, key: str | None = None, depth: int = 0) -> Any:
+    """Copy of an example value without secrets or unresolved placeholders.
+
+    Members whose name looks like a credential, credential-looking strings,
+    ``null`` stand-ins for ``{{placeholders}}`` and strings still containing
+    ``{{placeholders}}`` are *dropped* (not nulled): the request builder then
+    generates a fresh benign value for them from the schema.
+    """
+    result = _scrub_value(value, key, depth)
+    return None if result is _DROP else result
+
+
+def _scrub_value(value: Any, key: str | None, depth: int) -> Any:
+    if depth > _MAX_DEPTH or (key is not None and is_secret_name(key)):
+        return _DROP
     if isinstance(value, dict):
-        return {str(k): _scrub(v, variables, str(k), depth + 1) for k, v in value.items()}
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            item = _scrub_value(v, str(k), depth + 1)
+            if item is not _DROP:
+                out[str(k)] = item
+        return out
     if isinstance(value, list):
-        return [_scrub(v, variables, key, depth + 1) for v in value]
-    if isinstance(value, str):
-        if is_secret_name(key) or looks_secret(value) or _VAR.search(value):
-            return None
-        return value
-    if is_secret_name(key):
-        return None
+        return [item for v in value if (item := _scrub_value(v, None, depth + 1)) is not _DROP]
+    if value is None:
+        return _DROP
+    if isinstance(value, str) and (looks_secret(value) or _VAR.search(value)):
+        return _DROP
     return value
+
+
+def _inherits(auth: Any) -> bool:
+    """True when an item's ``auth`` defers to its parent (absent, ``null``, ``inherit``)."""
+    if auth is None:
+        return True
+    return isinstance(auth, dict) and str(auth.get("type") or "inherit").lower() == "inherit"
 
 
 def _auth_attributes(raw: Any) -> dict[str, Any]:

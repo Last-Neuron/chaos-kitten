@@ -13,13 +13,9 @@ Library usage::
 
 from __future__ import annotations
 
-from importlib import metadata as _metadata
 from typing import TYPE_CHECKING, Any
 
-try:
-    __version__ = _metadata.version("chaos-kitten")
-except _metadata.PackageNotFoundError:  # running from a source checkout
-    __version__ = "0.0.0.dev0"
+from chaos_kitten._version import __version__
 
 if TYPE_CHECKING:
     from chaos_kitten.config import ChaosKittenConfig, load_config

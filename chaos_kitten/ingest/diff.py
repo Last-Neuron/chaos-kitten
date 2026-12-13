@@ -299,7 +299,12 @@ def _security_changes(
         added = sorted({n for s in new_sets for n in s} - {n for s in old_sets for n in s})
         removed = sorted({n for s in old_sets for n in s} - {n for s in new_sets for n in s})
         detail = f"security schemes changed (removed: {', '.join(removed) or '-'}; added: {', '.join(added) or '-'})"
-        if new_strength < old_strength:
+        # A new alternative that is a strict subset of an old requirement set
+        # (and no superset of any) means a factor of an AND was dropped.
+        dropped_factor = any(
+            not any(o <= n for o in old_sets) and any(n < o for o in old_sets) for n in new_sets
+        )
+        if new_strength < old_strength or dropped_factor:
             changes.append(Change(kind=ChangeKind.AUTH_WEAKENED, severity=Severity.HIGH, detail=detail))
         else:
             changes.append(Change(kind=ChangeKind.AUTH_CHANGED, severity=Severity.LOW, detail=detail))

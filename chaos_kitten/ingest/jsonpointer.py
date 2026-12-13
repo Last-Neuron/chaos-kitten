@@ -40,9 +40,9 @@ def join_pointer(tokens: list[str]) -> str:
 
 
 def _index(token: str, length: int, *, allow_end: bool = False) -> int:
-    if token == "-" and allow_end:
+    if token == "-" and allow_end:  # noqa: S105 - JSON-Patch "end of array" token
         return length
-    if not token.isdigit() or (len(token) > 1 and token.startswith("0")):
+    if not (token.isascii() and token.isdigit()) or (len(token) > 1 and token.startswith("0")):
         raise KeyError(f"invalid array index {token!r}")
     idx = int(token)
     if idx > length or (idx == length and not allow_end):
@@ -73,10 +73,11 @@ def set_pointer(document: Any, tokens: list[str], value: Any) -> Any:
     """Set ``value`` at ``tokens`` in place and return the (possibly new) root.
 
     Missing object members are created (JSON-Patch ``add`` semantics); missing
-    intermediate containers are created as objects. ``-`` appends to an array.
+    (or scalar) intermediate object members become objects. ``-`` appends to
+    an array.
 
     Raises:
-        KeyError: for an invalid array index or a scalar in the middle of the path.
+        KeyError: for an invalid array index or when the root is a scalar.
     """
     if not tokens:
         return value

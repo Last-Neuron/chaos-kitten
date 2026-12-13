@@ -1,0 +1,43 @@
+# Chaos Kitten in GitLab CI: scan a staging API and publish JUnit results
+# (merge request widget) plus HTML/JSON/SARIF reports as artifacts.
+#
+# Include or copy into .gitlab-ci.yml. Define STAGING_API_TOKEN as a masked,
+# protected CI/CD variable. Only scan APIs you own or are authorised to test.
+
+stages:
+  - security
+
+api-security:
+  stage: security
+  image:
+    name: ghcr.io/last-neuron/chaos-kitten:1
+    entrypoint: [""]   # the image's entrypoint is `chaos-kitten`; GitLab needs a shell
+  variables:
+    TARGET_URL: https://staging.example.com
+    CHAOS_KITTEN_HOME: "$CI_PROJECT_DIR/.chaos-kitten"
+  script:
+    - >
+      chaos-kitten scan
+      --target "$TARGET_URL"
+      --spec openapi.yaml
+      --token "$STAGING_API_TOKEN"
+      --format junit --format sarif --format html --format json --format markdown
+      --output chaos-kitten-reports
+      --fail-on high
+      --min-confidence firm
+      --no-llm
+      --quiet
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - chaos-kitten-reports/
+    reports:
+      junit: chaos-kitten-reports/chaos-kitten-report.junit.xml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+# Exit codes: 0 ok, 1 findings at or above --fail-on, 2 config/spec/auth error,
+# 3 incomplete scan. Use `allow_failure: {exit_codes: [1]}` to report without blocking.

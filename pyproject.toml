@@ -1,124 +1,244 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "chaos-kitten"
-version = "0.1.0"
-description = "An agentic AI security testing tool that intelligently finds vulnerabilities in APIs"
+dynamic = ["version"]
+description = "Open-source API security scanner (DAST) for REST and GraphQL APIs — safe by default, CI-native, AI optional"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
-authors = [
-    { name = "Md Haaris Hussain", email = "mdhaarishussain@gmail.com" },
-]
+authors = [{ name = "Chaos Kitten contributors" }]
 keywords = [
-    "security",
-    "api-testing",
-    "vulnerability-scanner",
-    "ai",
-    "llm",
-    "penetration-testing",
+    "dast",
+    "api-security",
+    "security-scanner",
+    "security-testing",
+    "openapi",
+    "graphql",
+    "postman",
+    "sarif",
     "owasp",
-    "cloud-native",
+    "owasp-api-top-10",
+    "devsecops",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
+# Core install: fully offline, deterministic scanning + reports + local dashboard.
 dependencies = [
-    "httpx>=0.25.0",
-    "pyyaml>=6.0",
-    "pydantic>=2.0",
-    "rich>=13.0",
-    "typer>=0.9.0",
-    "jinja2>=3.0",
-    "anthropic>=0.18.0",
-    "openai>=1.0.0",
-    "langgraph>=1.0.8",
-    "prance[osv]>=23.0.0",
-    "jsonschema>=4.0",
-    "requests>=2.32.4",
-    "langchain>=0.1.0",
-    "langchain-openai>=0.0.2",
-    "langchain-anthropic>=0.1.0",
-    "langchain-community>=0.0.10",
-    "langchain-ollama>=0.2.0",
-    "graphql-core>=3.2.0",
+    "httpx>=0.27",
+    "pydantic>=2.6",
+    "pyyaml>=6",
+    "typer>=0.12",
+    "rich>=13",
+    "jinja2>=3.1",
+    "platformdirs>=4",
+    "graphql-core>=3.2",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
 ]
 
 [project.optional-dependencies]
-pdf = ["weasyprint>=61.0.0"]
-mfa = [
-    "pyotp>=2.9.0",
-]
+# Optional LLM assistant (Anthropic / OpenAI / Ollama via the OpenAI-compatible API).
+ai = ["anthropic>=0.40", "openai>=1.40"]
+# TOTP codes for login flows behind MFA.
+mfa = ["pyotp>=2.9"]
+# PDF reports (WeasyPrint also needs Pango; see its install docs).
+pdf = ["weasyprint>=61"]
+# Runs the intentionally vulnerable demo lab (`chaos-kitten demo`).
+demo = ["flask>=3.0"]
+all = ["chaos-kitten[ai,mfa,pdf,demo]"]
 dev = [
-    "pytest>=7.0",
-    "pytest-asyncio>=0.21",
-    "pytest-cov>=4.0",
-    # Used by integration tests that start the demo API via `flask run`.
-    "flask>=2.3.0",
-    "black>=23.0",
-    "ruff>=0.1.0",
-    "mypy>=1.0",
-    "pre-commit>=3.0",
-    "respx>=0.20.0",
-]
-browser = [
-    "playwright>=1.40",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5",
+    "respx>=0.21",
+    "hypothesis>=6",
+    "jsonschema>=4.21",  # SARIF 2.1.0 schema validation in tests/reporting and CI
+    "flask>=3.0",        # demo lab, used by tests/e2e
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML",
+    "pre-commit>=3.5",
 ]
 
 [project.scripts]
-chaos-kitten = "chaos_kitten.cli:app"
+chaos-kitten = "chaos_kitten.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/mdhaarishussain/chaos-kitten"
-Documentation = "https://github.com/mdhaarishussain/chaos-kitten#readme"
-Repository = "https://github.com/mdhaarishussain/chaos-kitten.git"
-Issues = "https://github.com/mdhaarishussain/chaos-kitten/issues"
+Homepage = "https://chaos-kitten.vercel.app"
+Documentation = "https://chaos-kitten.vercel.app/docs"
+Repository = "https://github.com/Last-Neuron/chaos-kitten"
+Issues = "https://github.com/Last-Neuron/chaos-kitten/issues"
+Changelog = "https://github.com/Last-Neuron/chaos-kitten/blob/main/CHANGELOG.md"
+Security = "https://github.com/Last-Neuron/chaos-kitten/security/policy"
+
+# ------------------------------------------------------------------- build (hatchling)
+
+[tool.hatch.version]
+path = "chaos_kitten/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["chaos_kitten"]
+# The dashboard bundle is built by `npm run build` in dashboard/ and is git-ignored;
+# `artifacts` ships it anyway. Package data (profiles/builtin/*.yaml, profiles/data/*,
+# reporting/templates/**, demo/**, py.typed) is included because it lives in the package.
+artifacts = ["chaos_kitten/server/static/**"]
+exclude = [
+    "**/__pycache__",
+    "**/*.py[cod]",
+    "**/.DS_Store",
+    "chaos_kitten/server/static/.gitkeep",
+]
 
-[tool.black]
-line-length = 88
-target-version = ["py310", "py311", "py312"]
+[tool.hatch.build.targets.sdist]
+# `uv build` / `python -m build` build the wheel FROM the sdist, so the sdist must
+# carry everything the wheel needs (including the prebuilt dashboard artifacts).
+only-include = [
+    "chaos_kitten",
+    "tests",
+    "examples/demo_api",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+]
+artifacts = ["chaos_kitten/server/static/**"]
+exclude = [
+    "**/__pycache__",
+    "**/*.py[cod]",
+    "**/.DS_Store",
+    "**/node_modules",
+    "**/*.db",
+]
+
+# ------------------------------------------------------------------------------- ruff
 
 [tool.ruff]
 line-length = 88
+target-version = "py310"
+# Legacy 0.x code, deleted in the 1.0 cleanup round. Remove these entries with it.
+extend-exclude = [
+    "chaos_kitten/brain",
+    "chaos_kitten/paws",
+    "chaos_kitten/litterbox",
+    "chaos_kitten/utils",
+    "chaos_kitten/console",
+    "chaos_kitten/validators",
+    "chaos_kitten/cli.py",
+    "chaos_kitten/toys_cli.py",
+    "toys",
+    "tests/test_*.py",
+]
+
+[tool.ruff.lint]
 select = [
     "E",   # pycodestyle errors
     "W",   # pycodestyle warnings
     "F",   # Pyflakes
     "I",   # isort
-    "C4",  # flake8-comprehensions
     "B",   # flake8-bugbear
     "UP",  # pyupgrade
+    "C4",  # flake8-comprehensions
 ]
+# Planned after 1.0 (counts on the new packages at the time of writing:
+# SIM 1, S 13 (8 x S101 in library code), RUF 27 (mostly RUF002 docstring
+# unicode), ASYNC 1):
+# extend-select = ["SIM", "S", "RUF", "ASYNC"]
 ignore = [
-    "E501",  # line too long (handled by black)
+    "E501",  # line length is the formatter's job; long strings/URLs are fine
 ]
 
-[tool.ruff.isort]
+[tool.ruff.lint.per-file-ignores]
+# Applies once "S" is enabled: asserts and fake credentials are expected in tests.
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
 known-first-party = ["chaos_kitten"]
+
+# ------------------------------------------------------------------------------- mypy
 
 [tool.mypy]
 python_version = "3.10"
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = true
+strict = true
+packages = ["chaos_kitten"]
+# Legacy 0.x modules (deleted in the 1.0 cleanup round).
+exclude = [
+    '^chaos_kitten/(brain|paws|litterbox|utils|console|validators)/',
+    '^chaos_kitten/(cli|toys_cli)\.py$',
+]
+pretty = true
+
+[[tool.mypy.overrides]]
+# Optional extras: may not be installed where mypy runs.
+module = ["anthropic", "anthropic.*", "openai", "openai.*", "weasyprint", "weasyprint.*", "pyotp", "pyotp.*", "flask", "flask.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "chaos_kitten.brain.*",
+    "chaos_kitten.paws.*",
+    "chaos_kitten.litterbox.*",
+    "chaos_kitten.utils.*",
+    "chaos_kitten.console.*",
+    "chaos_kitten.validators.*",
+    "chaos_kitten.toys_cli",
+]
+ignore_errors = true
+
+# ----------------------------------------------------------------------------- pytest
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-v --cov=chaos_kitten --cov-report=term-missing"
+asyncio_default_fixture_loop_scope = "function"
+addopts = ["-ra"]
+markers = [
+    "e2e: end-to-end tests that start the demo lab or run the full CLI",
+    "slow: tests that take more than a few seconds",
+]
+
+# --------------------------------------------------------------------------- coverage
+
+[tool.coverage.run]
+source = ["chaos_kitten"]
+branch = true
+omit = [
+    "chaos_kitten/brain/*",
+    "chaos_kitten/paws/*",
+    "chaos_kitten/litterbox/*",
+    "chaos_kitten/utils/*",
+    "chaos_kitten/console/*",
+    "chaos_kitten/validators/*",
+    "chaos_kitten/cli.py",
+    "chaos_kitten/toys_cli.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+    "^\\s*\\.\\.\\.$",
+]

@@ -298,6 +298,10 @@ def read_file_bytes(path: Path, *, max_bytes: int = DEFAULT_MAX_BYTES) -> bytes:
             raise _too_large(max_bytes)
         with path.open("rb") as fh:
             data = fh.read(max_bytes + 1)
+    except SpecError:
+        raise  # SpecNotFoundError is an OSError too: do not re-wrap it
+    except FileNotFoundError as exc:  # deleted between the checks and the read
+        raise SpecNotFoundError(f"spec file not found: {path}") from exc
     except OSError as exc:
         raise SpecError(f"cannot read spec file {path}: {exc.strerror or exc}") from exc
     if len(data) > max_bytes:

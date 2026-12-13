@@ -88,8 +88,13 @@ async def _read_source(
     if _is_url(source):
         text = await _fetch_text(source, fetch, what)
         return decode_document(text, max_bytes=DEFAULT_MAX_BYTES), None, source, urlsplit(source).path
+    return await asyncio.to_thread(_read_local, source)
+
+
+def _read_local(source: str) -> tuple[str, Path | None, str, str]:
+    """Blocking part of :func:`_read_source` for local files (run in a thread)."""
     path = Path(source).expanduser()
-    data = await asyncio.to_thread(read_file_bytes, path, max_bytes=DEFAULT_MAX_BYTES)
+    data = read_file_bytes(path, max_bytes=DEFAULT_MAX_BYTES)
     resolved = path.resolve()
     return (
         decode_document(data, max_bytes=DEFAULT_MAX_BYTES),

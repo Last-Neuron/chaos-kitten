@@ -74,6 +74,9 @@ def sniff_document(
         return "graphql-introspection", doc
     if isinstance(doc.get("paths"), dict):
         return "openapi", doc
+    if fmt == "auto" and looks_like_sdl(text):
+        # YAML happily parses "type Query { a: Int }" as a mapping.
+        return "graphql-sdl", text
     raise SpecError(
         "could not detect the spec format (expected OpenAPI, Swagger, Postman or GraphQL)",
         hint="Set target.spec_format (or --spec-format) to openapi, postman or graphql.",

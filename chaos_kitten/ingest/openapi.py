@@ -36,7 +36,11 @@ from typing import Any, Final
 
 from chaos_kitten.ingest.errors import SpecError
 from chaos_kitten.ingest.refs import RefResolver, is_marker
-from chaos_kitten.ingest.schemas import normalize_schema, swagger_param_schema
+from chaos_kitten.ingest.schemas import (
+    NormalizeCache,
+    normalize_schema,
+    swagger_param_schema,
+)
 from chaos_kitten.ingest.servers import (
     base_path_for,
     pick_server,
@@ -177,6 +181,7 @@ class _OpenAPIParser:
             remote_documents=remote_documents,
         )
         self.schemes: dict[str, SecurityScheme] = {}
+        self._normalized: NormalizeCache = {}
 
     # -- utilities --------------------------------------------------------------
 
@@ -193,10 +198,15 @@ class _OpenAPIParser:
         return resolved
 
     def schema(self, raw: Any) -> dict[str, Any]:
+        """Dereferenced, normalized schema; the top level is a private copy.
+
+        Nested sub-schemas may be shared with other endpoints (memoized
+        ``$ref`` expansions): they must not be mutated.
+        """
         if not isinstance(raw, dict):
             return {}
-        result = normalize_schema(self.resolver.deref(raw))
-        return result if isinstance(result, dict) else {}
+        result = normalize_schema(self.resolver.deref(raw), cache=self._normalized)
+        return dict(result) if isinstance(result, dict) else {}
 
     # -- top level --------------------------------------------------------------
 
@@ -402,9 +412,11 @@ class _OpenAPIParser:
         else:
             request_body = self._request_body(op.get("requestBody"), label)
 
-        security = (
-            self._security(op.get("security"), label) if "security" in op else global_security
-        )
+        security = global_security
+        if "security" in op:
+            # A malformed operation-level requirement keeps the global one:
+            # never let a broken declaration turn an endpoint public.
+            security = self._security(op.get("security"), label) or global_security
         servers = path_servers if self.swagger else (self._servers(op.get("servers")) or path_servers)
         server = pick_server(servers, self.base_url)
         responses = op.get("responses")

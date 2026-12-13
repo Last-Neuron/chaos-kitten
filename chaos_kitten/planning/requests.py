@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Mapping
 from typing import Any, Final, Literal
 
-from chaos_kitten.ingest.examples import example_for_schema
+from chaos_kitten.ingest.examples import example_for_schema, name_tokens
 from chaos_kitten.ingest.jsonpointer import (
     join_pointer,
     resolve_pointer,
@@ -34,7 +34,9 @@ from chaos_kitten.ingest.jsonpointer import (
 from chaos_kitten.ingest.postman import is_secret_name
 from chaos_kitten.ingest.schemas import (
     declared_types,
+    first_variant,
     is_binary,
+    is_nullable,
     json_type_of,
     object_properties,
     primary_type,
@@ -177,8 +179,11 @@ def body_example(request_body: RequestBody) -> Any:
         merged = dict(generated)
         for key, value in explicit.items():
             prop = props.get(str(key))
-            if prop is not None and prop.get("readOnly") is not True:
-                merged[str(key)] = copy.deepcopy(value)
+            if prop is None or prop.get("readOnly") is True:
+                continue
+            if value is None and not is_nullable(prop):
+                continue  # keep the generated value: null would be invalid
+            merged[str(key)] = copy.deepcopy(value)
         return merged
     expected = primary_type(schema)
     if not schema or expected is None or json_type_of(explicit) == expected:
@@ -286,6 +291,37 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
     return RawBody(content=to_text(value) if value is not None else "test", content_type=media), None
 
 
+# --------------------------------------------------------------------------- safety
+
+_DESTRUCTIVE_VERBS: Final = frozenset(
+    {"delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate"}
+)
+
+
+def is_destructive(endpoint: Endpoint) -> bool:
+    """Whether sending even a benign request may destroy server state.
+
+    True for ``DELETE``, for GraphQL mutations named like ``deleteCat`` /
+    ``removeUser``, and for REST write operations whose ``operationId`` starts
+    with such a verb or whose last literal path segment is one
+    (``POST /users/{id}/delete``).
+    """
+    if endpoint.method == "DELETE":
+        return True
+    if endpoint.graphql is not None:
+        if endpoint.graphql.operation_type != "mutation":
+            return False
+        tokens = name_tokens(endpoint.graphql.field_name)
+        return bool(tokens) and tokens[0] in _DESTRUCTIVE_VERBS
+    if endpoint.method not in ("POST", "PUT", "PATCH"):
+        return False
+    op_tokens = name_tokens(endpoint.operation_id)
+    if op_tokens and op_tokens[0] in _DESTRUCTIVE_VERBS:
+        return True
+    literal = [seg for seg in endpoint.path.split("/") if seg and not _TEMPLATE.search(seg)]
+    return bool(literal) and literal[-1].lower() in _DESTRUCTIVE_VERBS
+
+
 # --------------------------------------------------------------------------- baseline
 
 
@@ -308,7 +344,8 @@ def build_baseline_request(
       :class:`GraphQLBody` with generated variables.
 
     The path is ``endpoint.base_path + endpoint.path`` (relative to the target).
-    ``DELETE`` requests are marked ``destructive``.
+    Requests for :func:`is_destructive` endpoints are marked ``destructive``
+    (the executor blocks them unless destructive mode is on).
     """
     overrides = dict(path_values or {})
     auth = _auth_params(surface)
@@ -356,7 +393,7 @@ def build_baseline_request(
         cookies=cookies,
         body=body,
         identity="default",
-        destructive=endpoint.method == "DELETE",
+        destructive=is_destructive(endpoint),
         tags={"endpoint": endpoint.key},
     )
 
@@ -364,29 +401,57 @@ def build_baseline_request(
 # --------------------------------------------------------------------------- injection points
 
 
-def _walk_json(value: Any, tokens: list[str], depth: int) -> Iterator[tuple[list[str], Any]]:
-    """Yield ``(pointer tokens, leaf)`` for every scalar/empty-container leaf."""
+def _child_schema(schema: Any, token: str) -> Any:
+    """Sub-schema for one instance step (property, array item or map value)."""
+    node = first_variant(schema)
+    if not isinstance(node, dict):
+        return None
+    props = node.get("properties")
+    if isinstance(props, dict) and isinstance(props.get(token), dict):
+        return props[token]
+    items = node.get("items")
+    if token.isdigit() and isinstance(items, dict):
+        return items
+    additional = node.get("additionalProperties")
+    return additional if isinstance(additional, dict) else None
+
+
+def _schema_type(schema: Any, leaf: Any) -> str:
+    """Declared type of a leaf (``file`` for binary strings), else its JSON type."""
+    sub = first_variant(schema)
+    if isinstance(sub, dict):
+        declared = primary_type(sub)
+        if declared is not None:
+            return "file" if declared == "string" and is_binary(sub) else declared
+    return json_type_of(leaf)
+
+
+def _walk_json(
+    value: Any, schema: Any, tokens: list[str], depth: int
+) -> Iterator[tuple[list[str], str]]:
+    """Yield ``(pointer tokens, type)`` for every scalar/empty-container leaf.
+
+    The schema is descended alongside the value, so typing every leaf costs
+    O(1) instead of a walk from the root.
+    """
     if depth > _MAX_WALK_DEPTH:
         return
     if isinstance(value, dict) and value:
         for key, item in value.items():
-            yield from _walk_json(item, [*tokens, str(key)], depth + 1)
+            token = str(key)
+            yield from _walk_json(item, _child_schema(schema, token), [*tokens, token], depth + 1)
     elif isinstance(value, list) and value:
         for index, item in enumerate(value[:_MAX_ARRAY_POINTS]):
-            yield from _walk_json(item, [*tokens, str(index)], depth + 1)
+            token = str(index)
+            yield from _walk_json(item, _child_schema(schema, token), [*tokens, token], depth + 1)
     else:
-        yield tokens, value
+        yield tokens, _schema_type(schema, value)
 
 
 def _leaf_type(schema: dict[str, Any] | None, tokens: list[str], leaf: Any) -> str:
-    if schema:
-        sub = schema_at(schema, tokens)
-        declared = primary_type(sub) if isinstance(sub, dict) else None
-        if declared is not None:
-            if declared == "string" and is_binary(sub):
-                return "file"
-            return declared
-    return json_type_of(leaf)
+    """Type of the value at ``tokens`` (form/multipart fields: one token)."""
+    sub = schema_at(schema, tokens) if schema else None
+    return _schema_type(sub, leaf)
 
 
 def _param_type(param: Parameter | None) -> str:
@@ -397,12 +462,18 @@ def _param_type(param: Parameter | None) -> str:
     )
 
 
+def _declares_dtd(content: str) -> bool:
+    upper = content.upper()
+    return "<!DOCTYPE" in upper or "<!ENTITY" in upper
+
+
 def _xml_points(content: str) -> list[tuple[str, str]]:
     """``(element path, type)`` for leaf elements of a generated XML body."""
-    if "<!DOCTYPE" in content.upper() or "<!ENTITY" in content.upper():
+    if _declares_dtd(content):
         return []
     try:
-        root = ET.fromstring(content)
+        # Safe: DTDs (and thus entities) are refused above; expat never fetches.
+        root = ET.fromstring(content)  # noqa: S314
     except ET.ParseError:
         return []
     out: list[tuple[str, str]] = []
@@ -466,13 +537,17 @@ def injection_points(
     body = request.body
     schema = endpoint.request_body.json_schema if endpoint.request_body else None
     if isinstance(body, JsonBody):
-        for tokens, leaf in _walk_json(body.value, [], 0):
-            add(ParamLocation.BODY, join_pointer(tokens), _leaf_type(schema, tokens, leaf))
+        for tokens, json_type in _walk_json(body.value, schema, [], 0):
+            if len(points) >= _MAX_POINTS:
+                break
+            add(ParamLocation.BODY, join_pointer(tokens), json_type)
     elif isinstance(body, GraphQLBody):
         variables_schema = endpoint.graphql.variables_schema if endpoint.graphql else None
-        for tokens, leaf in _walk_json(body.variables or {}, [], 0):
+        for tokens, json_type in _walk_json(body.variables or {}, variables_schema, [], 0):
+            if len(points) >= _MAX_POINTS:
+                break
             if tokens:
-                add(ParamLocation.BODY, join_pointer(tokens), _leaf_type(variables_schema, tokens, leaf))
+                add(ParamLocation.BODY, join_pointer(tokens), json_type)
     elif isinstance(body, FormBody):
         for name, _value in body.fields:
             add(ParamLocation.BODY, name, _leaf_type(schema, [name], _value))
@@ -498,8 +573,15 @@ def _combine(original: Any, payload: Any, mode: InjectMode) -> str:
     return to_text(payload)
 
 
+def _pointer_tokens(name: str) -> list[str]:
+    """JSON pointer tokens of a body point; a bare name means a top-level member."""
+    if name == "" or name.startswith("/"):
+        return split_pointer(name)
+    return [name]
+
+
 def _inject_json(value: Any, pointer: str, payload: Any, mode: InjectMode) -> Any:
-    tokens = split_pointer(pointer)
+    tokens = _pointer_tokens(pointer)
     if mode == "append":
         try:
             original = resolve_pointer(value, tokens)
@@ -525,10 +607,11 @@ def _replace_pair(
 
 
 def _inject_xml(content: str, pointer: str, payload: Any, mode: InjectMode) -> str:
-    if "<!DOCTYPE" in content.upper() or "<!ENTITY" in content.upper():
+    if _declares_dtd(content):
         raise ValueError("refusing to re-parse an XML body that declares a DTD")
     try:
-        root = ET.fromstring(content)
+        # Safe: DTDs (and thus entities) are refused above; expat never fetches.
+        root = ET.fromstring(content)  # noqa: S314
     except ET.ParseError as exc:
         raise ValueError(f"XML body cannot be parsed: {exc}") from exc
     tokens = split_pointer(pointer)
@@ -536,7 +619,8 @@ def _inject_xml(content: str, pointer: str, payload: Any, mode: InjectMode) -> s
         raise ValueError(f"XML element {pointer!r} not found")
     element: ET.Element | None = root
     for tag in tokens[1:]:
-        element = element.find(tag) if element is not None else None
+        # Literal tag match: Element.find() would evaluate ElementPath syntax.
+        element = next((c for c in element if c.tag == tag), None) if element is not None else None
     if element is None:
         raise ValueError(f"XML element {pointer!r} not found")
     element.text = _combine(element.text or "", payload, mode)
@@ -548,6 +632,8 @@ def _inject_body(request: RequestSpec, name: str, payload: Any, mode: InjectMode
     body = request.body
     if body is None:
         body = JsonBody(value=None) if name == "" or name.startswith("/") else FormBody()
+    elif isinstance(body, (FormBody, MultipartBody)) and name.startswith("/"):
+        name = "/".join(split_pointer(name))  # tolerate "/field" for form fields
     if isinstance(body, JsonBody):
         body.value = _inject_json(body.value, name, payload, mode)
     elif isinstance(body, GraphQLBody):
@@ -620,11 +706,20 @@ def inject(
 def without_auth(request: RequestSpec) -> RequestSpec:
     """Copy of ``request`` sent with no credentials at all (``identity=None``).
 
-    Explicit ``Authorization``/``Cookie`` headers are stripped as well.
+    Explicit credentials are stripped as well: ``Authorization``,
+    ``Proxy-Authorization`` and ``Cookie`` headers, plus headers, cookies and
+    query parameters whose name looks like a credential (``X-API-Key``,
+    ``session``, ``access_token``…).
     """
     new = request.model_copy(deep=True)
     new.identity = None
-    new.headers = {k: v for k, v in new.headers.items() if k.lower() not in _AUTH_HEADERS}
+    new.headers = {
+        k: v
+        for k, v in new.headers.items()
+        if k.lower() not in _AUTH_HEADERS and not is_secret_name(k)
+    }
+    new.cookies = {k: v for k, v in new.cookies.items() if not is_secret_name(k)}
+    new.query = [(k, v) for k, v in new.query if not is_secret_name(k)]
     return new
 
 
@@ -643,6 +738,7 @@ __all__ = [
     "build_baseline_request",
     "inject",
     "injection_points",
+    "is_destructive",
     "to_text",
     "to_xml",
     "with_identity",

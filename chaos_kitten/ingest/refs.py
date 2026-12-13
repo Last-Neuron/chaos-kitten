@@ -16,9 +16,15 @@ recursive schemas. This resolver is lazy, bounded and refuses by default:
   the caller explicitly allows remote refs; documents fetched that way may only
   reference other remote documents, never local files.
 * Cycles become ``{"x-circular-ref": "<ref>"}``; structures deeper than
-  ``max_depth`` or larger than the node budget become ``{"x-truncated": true}``;
-  refused or broken references become ``{"x-unresolved-ref": "<ref>"}``.
-  Each problem is reported once through :attr:`RefResolver.warnings`.
+  ``max_depth``, more than ``max_ref_nesting`` nested ``$ref`` expansions or
+  larger than the node budget become ``{"x-truncated": true}``; refused or
+  broken references become ``{"x-unresolved-ref": "<ref>"}``. Each problem is
+  reported once through :attr:`RefResolver.warnings`.
+* Expansions of acyclic references are memoized and *shared* between callers
+  (the inlined output of big specs is a DAG, not 1,000 copies of the same
+  tree), so treat :meth:`RefResolver.deref` results as read-only. The
+  per-call budget still counts the expanded size, so no single schema can
+  explode, while the lifetime budget counts only freshly built nodes.
 """
 
 from __future__ import annotations
@@ -46,8 +52,9 @@ TRUNCATED_KEY: Final = "x-truncated"
 UNRESOLVED_KEY: Final = "x-unresolved-ref"
 
 DEFAULT_MAX_DEPTH: Final = 100
-DEFAULT_MAX_SCHEMA_NODES: Final = 50_000
+DEFAULT_MAX_SCHEMA_NODES: Final = 10_000
 DEFAULT_MAX_TOTAL_NODES: Final = 2_000_000
+DEFAULT_MAX_REF_NESTING: Final = 12
 DEFAULT_MAX_DOCUMENTS: Final = 64
 _MAX_CHAIN: Final = 64
 _MAX_WARNINGS: Final = 200
@@ -143,6 +150,7 @@ class _DocumentStore:
         self.max_bytes = max_bytes
         self.max_documents = max_documents
         self.docs: dict[str, Any] = {}
+        self.failed: dict[str, str] = {}
         for url, doc in (remote_documents or {}).items():
             self.add_remote(url, doc)
 
@@ -192,7 +200,13 @@ class _DocumentStore:
             )
         if scheme != "file":
             raise _RefFailure(f"unsupported reference scheme {scheme!r}")
-        return self._load_file(uri)
+        if uri in self.failed:
+            raise _RefFailure(self.failed[uri])
+        try:
+            return self._load_file(uri)
+        except _RefFailure as exc:
+            self.failed[uri] = str(exc)
+            raise
 
     def _load_file(self, uri: str) -> Any:
         if self.root_dir is None:
@@ -221,6 +235,25 @@ class _DocumentStore:
         return doc
 
 
+class _DerefState:
+    """Mutable bookkeeping of one :meth:`RefResolver.deref` call."""
+
+    __slots__ = ("budget", "fresh", "taint")
+
+    def __init__(self, budget: int, fresh: int) -> None:
+        self.budget = budget  # expanded nodes this call may still emit
+        self.fresh = fresh  # nodes this call may still build (lifetime budget)
+        self.taint = 0  # markers whose presence depends on the call's context
+
+    def take(self) -> bool:
+        """Charge one freshly built node; ``False`` when a budget is exhausted."""
+        if self.budget <= 0 or self.fresh <= 0:
+            return False
+        self.budget -= 1
+        self.fresh -= 1
+        return True
+
+
 class RefResolver:
     """Lazy, bounded ``$ref`` resolution over one root document.
 
@@ -233,8 +266,11 @@ class RefResolver:
         remote_documents: Pre-fetched remote documents keyed by URL (see
             :func:`fetch_remote_documents`). Anything else remote is refused.
         max_depth: Structural depth limit for :meth:`deref`.
-        max_nodes: Node budget for a single :meth:`deref` call.
-        max_total_nodes: Node budget for the lifetime of the resolver.
+        max_nodes: Expanded-size budget (containers) of a single :meth:`deref`.
+        max_total_nodes: Budget of freshly built containers for the lifetime
+            of the resolver (memoized expansions are shared, not rebuilt).
+        max_ref_nesting: Maximum number of nested ``$ref`` expansions in one
+            :meth:`deref` (bounds exponential fan-out of shared schemas).
         max_bytes: Byte cap for each referenced local file.
         max_documents: Cap on the number of referenced documents.
     """
@@ -249,6 +285,7 @@ class RefResolver:
         max_depth: int = DEFAULT_MAX_DEPTH,
         max_nodes: int = DEFAULT_MAX_SCHEMA_NODES,
         max_total_nodes: int = DEFAULT_MAX_TOTAL_NODES,
+        max_ref_nesting: int = DEFAULT_MAX_REF_NESTING,
         max_bytes: int = DEFAULT_MAX_BYTES,
         max_documents: int = DEFAULT_MAX_DOCUMENTS,
     ) -> None:
@@ -262,7 +299,10 @@ class RefResolver:
         )
         self.max_depth = max_depth
         self.max_nodes = max_nodes
+        self.max_ref_nesting = max_ref_nesting
         self._total_budget = max_total_nodes
+        # (canonical ref, nesting level, depth) -> (expansion, expanded size)
+        self._memo: dict[tuple[str, int, int], tuple[Any, int]] = {}
         self.warnings: list[str] = []
         self._warned: set[str] = set()
 
@@ -334,77 +374,118 @@ class RefResolver:
     # -- deep resolution --------------------------------------------------------
 
     def deref(self, node: Any) -> Any:
-        """Return a deep copy of ``node`` with every ``$ref`` inlined (bounded).
+        """Return ``node`` with every ``$ref`` inlined (bounded).
 
         Literal data (``example``, ``default``, ``enum``…) is copied verbatim.
+        The result may share sub-objects with earlier results (memoized
+        reference expansions): treat it as read-only.
         """
-        budget = [min(self.max_nodes, self._total_budget)]
-        start = budget[0]
-        result = self._deref(node, 0, (), budget, schema_map=False)
-        self._total_budget -= start - budget[0]
-        if budget[0] <= 0:
+        state = _DerefState(self.max_nodes, max(self._total_budget, 0))
+        before = state.fresh
+        result = self._deref(node, 0, (), state, schema_map=False)
+        self._total_budget -= before - state.fresh
+        if state.budget <= 0 or state.fresh <= 0:
             self._warn(
                 "budget",
                 "schema too large to inline completely; parts were truncated (x-truncated)",
             )
         return result
 
+    @staticmethod
+    def _truncated(state: _DerefState, *, contextual: bool = True) -> dict[str, Any]:
+        """A truncation marker. ``contextual`` ones (budget) prevent memoization."""
+        if contextual:
+            state.taint += 1
+        return {TRUNCATED_KEY: True}
+
     def _deref(
         self,
         node: Any,
         depth: int,
         stack: tuple[str, ...],
-        budget: list[int],
+        state: _DerefState,
         *,
         schema_map: bool,
     ) -> Any:
         if not isinstance(node, (dict, list)):
             return node
-        if budget[0] <= 0 or depth > self.max_depth:
-            if depth > self.max_depth:
-                self._warn("depth", f"structure deeper than {self.max_depth} levels was truncated")
-            return {TRUNCATED_KEY: True}
-        budget[0] -= 1
+        if depth > self.max_depth:
+            self._warn("depth", f"structure deeper than {self.max_depth} levels was truncated")
+            return self._truncated(state, contextual=False)
+        if isinstance(node, dict) and not schema_map and isinstance(node.get("$ref"), str):
+            return self._deref_ref(node, depth, stack, state)
+        if not state.take():
+            return self._truncated(state)
         if isinstance(node, list):
-            return [self._deref(v, depth + 1, stack, budget, schema_map=False) for v in node]
-        ref = node.get("$ref")
-        if isinstance(ref, str) and not schema_map:
-            key = self._store.canonical(ref)
-            siblings = {k: v for k, v in node.items() if k != "$ref"}
-            if key in stack:
-                return {CIRCULAR_KEY: ref}
-            target = self._lookup(ref)
-            if target is _MISSING:
-                resolved: Any = {UNRESOLVED_KEY: ref}
-            else:
-                resolved = self._deref(target, depth + 1, (*stack, key), budget, schema_map=False)
-            if siblings and isinstance(resolved, dict):
-                extra = self._deref(siblings, depth + 1, stack, budget, schema_map=False)
-                resolved = {**resolved, **extra}
-            return resolved
+            return [self._deref(v, depth + 1, stack, state, schema_map=False) for v in node]
         out: dict[str, Any] = {}
         for key, value in node.items():
             if not schema_map and (key in _DATA_KEYS or key.startswith("x-")):
-                out[key] = self._copy_data(value, depth + 1, budget)
+                out[key] = self._copy_data(value, depth + 1, state)
             else:
                 out[key] = self._deref(
                     value,
                     depth + 1,
                     stack,
-                    budget,
+                    state,
                     schema_map=not schema_map and key in _SCHEMA_MAP_KEYS,
                 )
         return out
 
-    def _copy_data(self, node: Any, depth: int, budget: list[int]) -> Any:
+    def _deref_ref(
+        self, node: dict[str, Any], depth: int, stack: tuple[str, ...], state: _DerefState
+    ) -> Any:
+        ref: str = node["$ref"]
+        key = self._store.canonical(ref)
+        siblings = {k: v for k, v in node.items() if k != "$ref"}
+        if key in stack:
+            state.taint += 1
+            resolved: Any = {CIRCULAR_KEY: ref}
+        elif len(stack) >= self.max_ref_nesting:
+            self._warn(
+                "nesting",
+                f"$ref expansion deeper than {self.max_ref_nesting} nested references was truncated",
+            )
+            resolved = self._truncated(state, contextual=False)
+        else:
+            resolved = self._expand(ref, key, depth, stack, state)
+        if siblings and isinstance(resolved, dict):
+            extra = self._deref(siblings, depth + 1, stack, state, schema_map=False)
+            if isinstance(extra, dict) and not is_marker(extra):
+                resolved = {**resolved, **extra}
+        return resolved
+
+    def _expand(
+        self, ref: str, key: str, depth: int, stack: tuple[str, ...], state: _DerefState
+    ) -> Any:
+        memo_key = (key, len(stack), depth)
+        cached = self._memo.get(memo_key)
+        if cached is not None:
+            value, size = cached
+            if size <= state.budget:
+                state.budget -= size
+                return value
+            return self._truncated(state)
+        target = self._lookup(ref)
+        if target is _MISSING:
+            return {UNRESOLVED_KEY: ref}
+        taint, budget = state.taint, state.budget
+        value = self._deref(target, depth + 1, (*stack, key), state, schema_map=False)
+        if state.taint == taint:  # context-free result: safe to share
+            self._memo[memo_key] = (value, budget - state.budget)
+        return value
+
+    def _copy_data(self, node: Any, depth: int, state: _DerefState) -> Any:
         if not isinstance(node, (dict, list)):
             return node
-        if budget[0] <= 0 or depth > self.max_depth:
+        if depth > self.max_depth:
             return None
-        budget[0] -= 1
+        if not state.take():
+            state.taint += 1
+            return None
         if isinstance(node, list):
-            return [self._copy_data(v, depth + 1, budget) for v in node]
-        return {k: self._copy_data(v, depth + 1, budget) for k, v in node.items()}
+            return [self._copy_data(v, depth + 1, state) for v in node]
+        return {k: self._copy_data(v, depth + 1, state) for k, v in node.items()}
 
 
 def iter_refs(document: Any) -> Iterator[str]:

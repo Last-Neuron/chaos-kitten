@@ -1,0 +1,36 @@
+{
+  "$comment": "Which files under ../docs are published on /docs. Used by src/lib/docs.ts and scripts/copy-docs-assets.mjs.",
+  "docsDir": "../docs",
+  "excludeDirs": [
+    "internal",
+    "reviews"
+  ],
+  "excludeFilePatterns": [
+    "_prd\\.md$"
+  ],
+  "assetExtensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".avif",
+    ".svg"
+  ],
+  "assetsRoute": "/docs-assets",
+  "sectionOrder": [
+    "getting-started",
+    "guides",
+    "concepts",
+    "reference",
+    "project"
+  ],
+  "$comment_leadingPages": "File names (without .md) listed in sidebar order before the others, for pages without a frontmatter `order`.",
+  "leadingPages": [
+    "getting-started",
+    "getting_started",
+    "quickstart",
+    "installation",
+    "configuration"
+  ]
+}

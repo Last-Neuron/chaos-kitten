@@ -13,6 +13,9 @@ privileges or delete data). The generator therefore:
   length limits and simple ``pattern`` regexes;
 * leaves ``readOnly`` properties out of request examples, defaults booleans to
   ``false``, and is fully deterministic;
+* always fills required properties, but optional ones only in the first few
+  nesting levels (deep optional sub-objects bloat baselines without making
+  them more valid);
 * is bounded (depth, property count, node budget), so hostile or recursive
   schemas always terminate.
 """
@@ -22,6 +25,7 @@ from __future__ import annotations
 import importlib
 import math
 import re
+from functools import lru_cache
 from typing import Any, Final
 
 from chaos_kitten.ingest.schemas import (
@@ -35,6 +39,7 @@ from chaos_kitten.ingest.schemas import (
 )
 
 _MAX_DEPTH: Final = 10
+_MAX_OPTIONAL_DEPTH: Final = 4
 _MAX_PROPERTIES: Final = 64
 _MAX_ARRAY_ITEMS: Final = 5
 _MAX_NODES: Final = 2_000
@@ -273,6 +278,7 @@ def name_tokens(name: str | None) -> list[str]:
 
 
 def _match_name(tokens: list[str], table: tuple[tuple[tuple[str, ...], Any], ...]) -> Any:
+    """First table value whose tokens all appear in ``tokens`` (or a long suffix match)."""
     if not tokens:
         return None
     joined = "".join(tokens)
@@ -283,6 +289,19 @@ def _match_name(tokens: list[str], table: tuple[tuple[tuple[str, ...], Any], ...
         elif all(t in tokens for t in required):
             return value
     return None
+
+
+_NAME_TABLES: Final[dict[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
+    "string": _NAME_STRINGS,
+    "integer": _NAME_INTS,
+    "number": _NAME_NUMBERS,
+}
+
+
+@lru_cache(maxsize=4096)
+def _name_value(name: str | None, kind: str) -> Any:
+    """Realistic value of JSON type ``kind`` for a field called ``name`` (cached)."""
+    return _match_name(name_tokens(name), _NAME_TABLES[kind])
 
 
 def _type_matches(value: Any, expected: str | None) -> bool:
@@ -369,7 +388,7 @@ class _Generator:
         fmt = schema.get("format")
         value: Any = _FORMAT_EXAMPLES.get(fmt) if isinstance(fmt, str) else None
         if value is None:
-            value = _match_name(name_tokens(name), _NAME_STRINGS) or "test"
+            value = _name_value(name, "string") or "test"
         text = str(value)
         pattern = schema.get("pattern")
         if isinstance(pattern, str) and pattern and len(pattern) <= _MAX_PATTERN:
@@ -377,12 +396,12 @@ class _Generator:
         return _fit_length(text, schema)
 
     def integer(self, schema: dict[str, Any], name: str | None) -> int:
-        preferred = _match_name(name_tokens(name), _NAME_INTS)
+        preferred = _name_value(name, "integer")
         value = _pick_number(schema, preferred if preferred is not None else 1, integer=True)
         return int(value)
 
     def number(self, schema: dict[str, Any], name: str | None) -> float | int:
-        preferred = _match_name(name_tokens(name), _NAME_NUMBERS)
+        preferred = _name_value(name, "number")
         value = _pick_number(schema, preferred if preferred is not None else 1.5, integer=False)
         return value
 
@@ -416,6 +435,12 @@ class _Generator:
         for prop_name, prop_schema in list(props.items())[:_MAX_PROPERTIES]:
             read_only = prop_schema.get("readOnly") is True
             if read_only and not self.include_read_only:
+                continue
+            if (
+                depth > _MAX_OPTIONAL_DEPTH
+                and prop_name not in required
+                and prop_name not in overrides
+            ):
                 continue
             if prop_name in overrides and not read_only:
                 out[prop_name] = overrides[prop_name]
@@ -488,7 +513,7 @@ def _pick_number(schema: dict[str, Any], preferred: float, *, integer: bool) -> 
     if not math.isfinite(value):
         value = float(preferred)
     if integer:
-        return int(math.ceil(value)) if value < hi else int(math.floor(value))
+        return math.ceil(value) if value < hi else math.floor(value)
     return round(value, 6)
 
 
