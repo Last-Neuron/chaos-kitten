@@ -27,12 +27,12 @@
   ],
   "$comment_leadingPages": "File names (without .md) listed in sidebar order before the others, for pages without a frontmatter `order`.",
   "leadingPages": [
-    "getting-started",
-    "getting_started",
-    "quickstart",
+    "index",
     "installation",
+    "quickstart",
+    "first-scan",
     "configuration"
   ],
   "$comment_rewriteNotice": "While true, /docs and every docs page show a notice that the docs are being rewritten for 1.0. Set to false once docs/ is current.",
-  "rewriteNotice": true
+  "rewriteNotice": false
 }
