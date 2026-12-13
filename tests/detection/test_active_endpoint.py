@@ -117,6 +117,9 @@ class TestBola:
     async def test_true_positive_cross_user(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             # Any authenticated identity can read user 2's record -> no object check.
+            # Anonymous callers are refused, so the record is not simply public.
+            if not _has_auth(request):
+                return json_response({"error": "unauthorized"}, status=401)
             return json_response({"id": 2, "name": "alice", "email": "alice@example.com"})
 
         findings = await run_active(
@@ -255,7 +258,13 @@ class TestHttpMethods:
     async def test_true_positive_trace_enabled(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             if request.method in ("TRACE", "TRACK"):
-                return text_response("TRACE / HTTP/1.1\r\nHost: target.test", status=200)
+                # A real TRACE: the request (line + headers) is echoed back.
+                echoed = "".join(f"{k}: {v}\r\n" for k, v in request.headers.items())
+                return text_response(
+                    f"{request.method} {request.url.path} HTTP/1.1\r\n{echoed}",
+                    status=200,
+                    content_type="message/http",
+                )
             return json_response({"ok": True})
 
         findings = await run_active(

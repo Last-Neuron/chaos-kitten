@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -221,9 +221,37 @@ class RateLimiter:
     @asynccontextmanager
     async def burst_slot(self, key: str, n: int) -> AsyncIterator[HostLimiter]:
         """Hold one slot for a whole burst of ``n`` requests and charge ``n`` tokens."""
-        async with self.slot(key) as host:
-            await host.acquire_token(max(1, n))
-            yield host
+        async with self.burst_slots({key: n}) as hosts:
+            yield hosts[key]
+
+    @asynccontextmanager
+    async def burst_slots(
+        self, counts: Mapping[str, int]
+    ) -> AsyncIterator[dict[str, HostLimiter]]:
+        """Hold slots for a burst spanning several hosts (``{origin: requests}``).
+
+        The burst takes **one** global permit (it is one unit of work), then
+        one per-host permit per origin in sorted order, then charges each
+        host's tokens. Taking a global permit per origin would deadlock a
+        multi-origin burst when ``max_concurrency`` is smaller than the
+        number of origins; the fixed order prevents lock-order inversion
+        between concurrent bursts.
+        """
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(self._global)
+            hosts: dict[str, HostLimiter] = {}
+            for key in sorted(counts):
+                host = self.host(key)
+                await stack.enter_async_context(host.semaphore)
+                hosts[key] = host
+            self._in_flight += 1
+            self.peak_in_flight = max(self.peak_in_flight, self._in_flight)
+            try:
+                for key in sorted(counts):
+                    await hosts[key].acquire_token(max(1, counts[key]))
+                yield hosts
+            finally:
+                self._in_flight -= 1
 
 
 __all__ = ["Clock", "HostLimiter", "RateLimiter", "Sleep", "TokenBucket"]

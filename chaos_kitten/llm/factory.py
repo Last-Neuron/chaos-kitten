@@ -12,7 +12,8 @@ Provider selection:
   ``OPENAI_API_KEY`` is set and ``openai`` is installed; otherwise none.
   Ollama is never chosen automatically.
 * ``anthropic`` / ``openai``: that provider, if its key and SDK are present.
-* ``ollama``: a local Ollama server through the ``openai`` SDK (no key).
+* ``ollama``: a local Ollama server through the ``openai`` SDK (no key), at
+  ``llm.base_url``, else ``$OLLAMA_BASE_URL``, else ``http://localhost:11434``.
 * ``none``: disabled.
 """
 
@@ -21,7 +22,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -32,6 +33,7 @@ from chaos_kitten.llm.openai import DEFAULT_OLLAMA_MODEL, DEFAULT_OPENAI_MODEL
 
 __all__ = [
     "DEFAULT_MODELS",
+    "OLLAMA_BASE_URL_VAR",
     "LLMResolution",
     "LLMStatus",
     "create_assistant",
@@ -60,6 +62,8 @@ _KEY_VARS: dict[ProviderName, tuple[str, ...]] = {
     "ollama": (),
 }
 _INSTALL_HINT = "install it with: pip install 'chaos-kitten[ai]'"
+#: Read when ``llm.provider`` is ``ollama`` and ``llm.base_url`` is unset.
+OLLAMA_BASE_URL_VAR = "OLLAMA_BASE_URL"
 
 
 class LLMStatus(TypedDict):
@@ -79,6 +83,8 @@ class LLMResolution:
     model: str | None
     reason: str | None
     api_key: str | None = None
+    #: Endpoint to use (``llm.base_url``, or ``$OLLAMA_BASE_URL`` for Ollama).
+    base_url: str | None = None
 
     @property
     def available(self) -> bool:
@@ -117,8 +123,11 @@ def resolve_llm(
         return LLMResolution(None, None, "LLM disabled (llm.max_calls is 0)")
 
     def chosen(provider: ProviderName, key: str | None) -> LLMResolution:
+        base_url = config.base_url
+        if provider == "ollama" and not base_url:
+            base_url = env.get(OLLAMA_BASE_URL_VAR, "").strip() or None
         return LLMResolution(
-            provider, config.model or DEFAULT_MODELS[provider], None, key
+            provider, config.model or DEFAULT_MODELS[provider], None, key, base_url
         )
 
     if config.provider == "auto":
@@ -190,7 +199,7 @@ def build_provider(resolution: LLMResolution, config: LLMConfig) -> LLMProvider:
             model=resolution.model,
             timeout=config.timeout,
             api_key=resolution.api_key,
-            base_url=config.base_url,
+            base_url=resolution.base_url or config.base_url,
         )
     from chaos_kitten.llm.openai import OpenAIProvider
 
@@ -199,7 +208,7 @@ def build_provider(resolution: LLMResolution, config: LLMConfig) -> LLMProvider:
         timeout=config.timeout,
         temperature=config.temperature,
         api_key=resolution.api_key,
-        base_url=config.base_url,
+        base_url=resolution.base_url or config.base_url,
         flavor="ollama" if resolution.provider == "ollama" else "openai",
     )
 
@@ -211,12 +220,16 @@ def create_assistant(
     allowed_hosts: Sequence[str] = (),
     max_payloads_per_point: int = 5,
     provider: LLMProvider | None = None,
+    secrets: Iterable[str | None] = (),
 ) -> LLMAssistant | None:
     """Build the assistant, or return ``None`` (with a logged reason).
 
     ``allowed_hosts`` (e.g. the scan target's host) may additionally appear in
-    suggested payloads. ``provider`` injects a ready provider (tests, custom
-    integrations) and skips key/SDK resolution.
+    suggested payloads. ``secrets`` are the scan's credentials (pass
+    ``chaos_kitten.http.redaction.config_secrets(config)``): they are masked in
+    every prompt, even where the target reflected them into evidence.
+    ``provider`` injects a ready provider (tests, custom integrations) and
+    skips key/SDK resolution.
     """
     from chaos_kitten.llm.assistant import Assistant
 
@@ -251,6 +264,7 @@ def create_assistant(
         config,
         max_payloads_per_point=max_payloads_per_point,
         allowed_hosts=allowed_hosts,
+        secrets=secrets,
     )
     logger.info(
         "AI assistant on: %s %s (budget %d calls)",

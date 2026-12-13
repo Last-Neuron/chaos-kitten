@@ -447,9 +447,21 @@ def parse_graphql_sdl(sdl: str, *, endpoint_path: str = "/graphql") -> ApiSurfac
         raise SpecError("GraphQL SDL must be text")
     if len(sdl) > DEFAULT_MAX_BYTES:
         raise SpecError("GraphQL SDL is larger than the size limit")
+    notes: list[str] = []
     try:
         document = parse(sdl, no_location=False, max_tokens=500_000)
-        schema = build_ast_schema(document)
+        try:
+            schema = build_ast_schema(document)
+        except (GraphQLError, TypeError) as strict_error:  # SDL validation raises TypeError
+            # Subgraph / AppSync dialects: undeclared directives and scalars,
+            # orphan ``extend type``. Retry with them stubbed out.
+            tolerant, notes = _tolerant_document(document)
+            if not notes:
+                raise
+            try:
+                schema = build_ast_schema(tolerant)
+            except (GraphQLError, TypeError):
+                raise strict_error from None
         introspection = introspection_from_schema(schema)
     except GraphQLError as exc:
         raise SpecError(f"invalid GraphQL SDL: {exc.message}") from exc
@@ -457,11 +469,122 @@ def parse_graphql_sdl(sdl: str, *, endpoint_path: str = "/graphql") -> ApiSurfac
         raise SpecError("GraphQL SDL is nested too deeply") from exc
     except (TypeError, ValueError) as exc:
         raise SpecError(f"invalid GraphQL SDL: {exc}") from exc
-    return parse_graphql_introspection(dict(introspection), endpoint_path=endpoint_path)
+    surface = parse_graphql_introspection(dict(introspection), endpoint_path=endpoint_path)
+    surface.warnings[:0] = notes
+    return surface
 
 
+_BUILTIN_SCALARS: Final = frozenset({"String", "Int", "Float", "Boolean", "ID"})
+_MAX_STUB_NAMES: Final = 10
+
+
+def _names(values: set[str]) -> str:
+    shown = sorted(values)[:_MAX_STUB_NAMES]
+    more = len(values) - len(shown)
+    return ", ".join(shown) + (f" (+{more} more)" if more > 0 else "")
+
+
+def _rebuild(node: Any, node_type: Any = None, **changes: Any) -> Any:
+    """Copy of an AST node (graphql-core nodes may be frozen), with ``changes``."""
+    fields = {key: getattr(node, key, None) for key in node.keys if key != "loc"}
+    fields.update(changes)
+    return (node_type or type(node))(**fields)
+
+
+def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
+    """Make an SDL dialect document buildable; returns ``(document, notes)``.
+
+    Apollo Federation subgraphs and AWS AppSync schemas use directives and
+    scalars they never declare (``@key``, ``@link``, ``@aws_iam``,
+    ``AWSDateTime``…) and extend root types defined elsewhere (``extend type
+    Query``). None of that changes how requests are built, so: usages of
+    undeclared directives are removed, undeclared types become custom
+    scalars (and are dropped from ``implements`` / union member lists), and
+    an ``extend`` of a type (or schema) that is never defined becomes its
+    definition. Empty ``notes`` means nothing needed fixing.
+    """
+    from graphql.language import REMOVE, Visitor, ast, visit
+    from graphql.type import specified_directives
+
+    definitions = list(document.definitions)
+    declared_directives = {
+        d.name.value for d in definitions if isinstance(d, ast.DirectiveDefinitionNode)
+    } | {d.name for d in specified_directives}
+    defined = {d.name.value for d in definitions if isinstance(d, ast.TypeDefinitionNode)}
+    removed_directives: set[str] = set()
+    referenced: set[str] = set()
+
+    class _Strip(Visitor):
+        def enter_directive(self, node: Any, *_args: Any) -> Any:
+            name = node.name.value
+            if name not in declared_directives:
+                removed_directives.add(name)
+                return REMOVE
+            return None
+
+        def enter_named_type(self, node: Any, *_args: Any) -> None:
+            referenced.add(node.name.value)
+
+    document = visit(document, _Strip())
+
+    extension_to_definition = {
+        ast.ObjectTypeExtensionNode: ast.ObjectTypeDefinitionNode,
+        ast.InterfaceTypeExtensionNode: ast.InterfaceTypeDefinitionNode,
+        ast.InputObjectTypeExtensionNode: ast.InputObjectTypeDefinitionNode,
+        ast.EnumTypeExtensionNode: ast.EnumTypeDefinitionNode,
+        ast.UnionTypeExtensionNode: ast.UnionTypeDefinitionNode,
+        ast.ScalarTypeExtensionNode: ast.ScalarTypeDefinitionNode,
+    }
+    has_schema = any(isinstance(d, ast.SchemaDefinitionNode) for d in document.definitions)
+    promoted: set[str] = set()
+    out: list[Any] = []
+    for node in document.definitions:
+        target = extension_to_definition.get(type(node))
+        if target is not None and node.name.value not in defined:
+            out.append(_rebuild(node, node_type=target))
+            defined.add(node.name.value)
+            promoted.add(node.name.value)
+        elif isinstance(node, ast.SchemaExtensionNode):
+            if node.operation_types and not has_schema:
+                out.append(
+                    ast.SchemaDefinitionNode(directives=(), operation_types=node.operation_types)
+                )
+                has_schema = True
+            elif node.operation_types:
+                out.append(node)
+            # an ``extend schema @link(...)`` with only (removed) directives is dropped
+        else:
+            out.append(node)
+
+    missing = referenced - defined - _BUILTIN_SCALARS
+    if missing:
+        cleaned: list[Any] = []
+        for node in out:
+            interfaces = getattr(node, "interfaces", None)
+            if interfaces and any(i.name.value in missing for i in interfaces):
+                node = _rebuild(node, interfaces=tuple(i for i in interfaces if i.name.value not in missing))
+            if isinstance(node, (ast.UnionTypeDefinitionNode, ast.UnionTypeExtensionNode)) and node.types:
+                node = _rebuild(node, types=tuple(t for t in node.types if t.name.value not in missing))
+            cleaned.append(node)
+        out = cleaned + [
+            ast.ScalarTypeDefinitionNode(name=ast.NameNode(value=name), directives=())
+            for name in sorted(missing)
+        ]
+
+    notes: list[str] = []
+    if removed_directives:
+        notes.append(f"GraphQL SDL: ignored undeclared directives {_names(removed_directives)}")
+    if missing:
+        notes.append(f"GraphQL SDL: undeclared types treated as custom scalars: {_names(missing)}")
+    if promoted:
+        notes.append(f"GraphQL SDL: 'extend' of undefined types used as definitions: {_names(promoted)}")
+    return ast.DocumentNode(definitions=tuple(out)), notes
+
+
+# ``[ \t]`` rather than ``\s``: with MULTILINE, ``^\s*`` restarted at every
+# line of a whitespace-only document is quadratic (hours for 2 MiB).
 _SDL_HINT: Final = re.compile(
-    r"^\s*(?:extend\s+)?(?:type|schema|input|enum|interface|union|scalar|directive)\b",
+    r"^[ \t]*(?:extend[ \t]+)?(?:type|schema|input|enum|interface|union|scalar|directive)\b",
     re.MULTILINE,
 )
 

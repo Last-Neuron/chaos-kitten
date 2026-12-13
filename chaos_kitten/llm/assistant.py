@@ -10,7 +10,10 @@ LLM safe to put inside a security scanner:
 * passthrough on every failure, so an LLM problem never fails a scan;
 * a circuit breaker: fatal errors (bad key, unknown model) or repeated
   failures disable the assistant for the rest of the scan;
-* payload filters (length, duplicates, destructive denylist, external hosts);
+* payload filters (length, duplicates, destructive denylist, a shell-verb
+  allowlist for command injection, external hosts);
+* prompt redaction: the scan's configured secrets (``secrets=``) and
+  secret-shaped tokens never reach the provider;
 * triage that can only keep or lower confidence and never touches severity or
   evidence.
 
@@ -22,12 +25,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chaos_kitten.config.schema import LLMConfig
+from chaos_kitten.http.redaction import Redactor
 from chaos_kitten.llm import prompts
 from chaos_kitten.llm.base import LLMProvider, OutputSchema, ProviderError
 from chaos_kitten.llm.guards import (
@@ -35,6 +39,7 @@ from chaos_kitten.llm.guards import (
     destructive_reason,
     external_host_reason,
     has_forbidden_control_chars,
+    shell_verb_reason,
 )
 from chaos_kitten.models.attack import InjectionPoint, Payload
 from chaos_kitten.models.common import Confidence, ParamLocation
@@ -53,6 +58,9 @@ MAX_CONSECUTIVE_FAILURES = 3
 MAX_DESCRIPTION_CHARS = 4_000
 MAX_REMEDIATION_CHARS = 2_000
 MAX_REASON_CHARS = 500
+
+#: Profile checks whose suggestions must pass the shell-verb allowlist.
+SHELL_CHECKS = frozenset({"command_injection"})
 
 TAG_TRIAGED = "ai-triaged"
 TAG_LOWERED = "ai-confidence-lowered"
@@ -121,6 +129,7 @@ class Assistant:
         max_payloads_per_point: int = 5,
         allowed_hosts: Sequence[str] = (),
         max_concurrency: int = 4,
+        secrets: Iterable[str | None] = (),
     ) -> None:
         self.provider = provider
         self.config = config
@@ -134,6 +143,17 @@ class Assistant:
         self._semaphore = asyncio.Semaphore(max(1, max_concurrency))
         self._payload_cache: dict[tuple[str, str, str], list[Payload]] = {}
         self._warned_budget = False
+        #: The scan's own secrets: never sent to the provider, wherever they
+        #: appear (a target may reflect them in evidence).
+        self._redactor = Redactor(secrets)
+
+    def add_secret(self, value: str | None) -> None:
+        """Register a secret obtained during the scan (e.g. a login token)."""
+        self._redactor.add_secret(value)
+
+    def redact_prompt(self, text: str) -> str:
+        """Mask known secret values and secret-shaped tokens in a prompt."""
+        return self._redactor.redact_text(text)
 
     # ------------------------------------------------------------ introspection
 
@@ -219,6 +239,7 @@ class Assistant:
         """One budgeted, timed, validated provider call. ``None`` = passthrough."""
         if not self._reserve_call(feature):
             return None
+        user = self.redact_prompt(user)
         try:
             async with self._semaphore:
                 raw = await asyncio.wait_for(
@@ -336,6 +357,8 @@ class Assistant:
             if len(accepted) >= self.max_payloads_per_point:
                 break
             reason = self._reject_reason(suggestion.value)
+            if reason is None and profile.check in SHELL_CHECKS:
+                reason = shell_verb_reason(suggestion.value)
             value: Any = suggestion.value
             if reason is None and suggestion.as_json:
                 value, reason = self._json_value(suggestion.value, point)

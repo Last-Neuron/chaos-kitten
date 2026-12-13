@@ -8,7 +8,7 @@ one finding.
 from __future__ import annotations
 
 from chaos_kitten.detection.base import CheckContext, PassiveCheck, make_finding
-from chaos_kitten.detection.signatures import SERVER_BANNER_RE
+from chaos_kitten.detection.signatures import MAX_BANNER_CHARS, SERVER_BANNER_RE
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange
@@ -25,8 +25,13 @@ class BannerCheck(PassiveCheck):
         banners: list[str] = []
         for header in ("server", "x-powered-by", "x-aspnet-version"):
             value = response.header(header)
-            if value and SERVER_BANNER_RE.search(value):
-                banners.append(f"{header.title()}: {value}")
+            if not value:
+                continue
+            # A real banner is short; hostile multi-KiB header values are cut
+            # before matching (the pattern is linear anyway — defence in depth).
+            value = value[:MAX_BANNER_CHARS]
+            if SERVER_BANNER_RE.search(value):
+                banners.append(f"{header.title()}: {value[:200]}")
         if not banners:
             return []
         return [

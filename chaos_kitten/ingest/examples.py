@@ -29,6 +29,7 @@ from functools import lru_cache
 from typing import Any, Final
 
 from chaos_kitten.ingest.schemas import (
+    DISCRIMINATOR_VALUE_KEY,
     first_variant,
     is_placeholder,
     json_type_of,
@@ -252,6 +253,9 @@ _PATTERN_CANDIDATES: Final = (
     "123456",
     _UUID,
     "0",
+    # Typical password policies (upper + lower + digit, optionally a symbol).
+    "Kitten123",
+    "Kitten123!",
 )
 
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -392,7 +396,12 @@ class _Generator:
         text = str(value)
         pattern = schema.get("pattern")
         if isinstance(pattern, str) and pattern and len(pattern) <= _MAX_PATTERN:
-            text = _satisfy_pattern(pattern, text)
+            min_len, max_len = _length_bounds(schema)
+            text = _satisfy_pattern(pattern, text, min_len=min_len, max_len=max_len)
+            if len(text) >= min_len:
+                # Already as long as the (capped) minLength: padding with "x"
+                # would only break the pattern, so just honour maxLength.
+                return text if max_len is None else text[:max_len]
         return _fit_length(text, schema)
 
     def integer(self, schema: dict[str, Any], name: str | None) -> int:
@@ -459,7 +468,49 @@ class _Generator:
                 value = self.value(additional, "key", depth + 1)
                 if value is not UNSET:
                     out["key"] = value
+        discriminator = discriminator_choice(schema)
+        if discriminator is not None and discriminator[0] not in overrides:
+            prop_name, chosen = discriminator
+            prop_schema = props.get(prop_name)
+            prop_schema = prop_schema if isinstance(prop_schema, dict) else {}
+            allowed: list[Any] | None = None
+            if isinstance(prop_schema.get("enum"), list):
+                allowed = prop_schema["enum"]
+            elif "const" in prop_schema:
+                allowed = [prop_schema["const"]]
+            # An enum/const on the property itself is the stricter statement:
+            # only a value it allows may replace the generated one.
+            if chosen is not None and (allowed is None or chosen in allowed):
+                out[prop_name] = chosen
         return out
+
+
+def discriminator_choice(schema: Any) -> tuple[str, Any] | None:
+    """``(property, value)`` selecting this schema's polymorphic variant, if any.
+
+    The value is the branch annotation the parser recorded
+    (:data:`DISCRIMINATOR_VALUE_KEY`: the ``mapping`` key or schema name of
+    the chosen ``oneOf`` branch / ``allOf`` subtype), else the first
+    ``mapping`` key, else ``None`` (unknown: keep the generated value).
+    Handles the OpenAPI 3 object form and the Swagger 2.0 string form.
+    """
+    if not isinstance(schema, dict):
+        return None
+    raw = schema.get("discriminator")
+    mapping: Any = None
+    if isinstance(raw, dict):
+        prop = raw.get("propertyName")
+        mapping = raw.get("mapping")
+    else:
+        prop = raw
+    if not isinstance(prop, str) or not prop:
+        return None
+    value = schema.get(DISCRIMINATOR_VALUE_KEY)
+    if isinstance(value, str) and value:
+        return prop, value
+    if isinstance(mapping, dict) and mapping:
+        return prop, str(next(iter(mapping)))
+    return prop, None
 
 
 def _vary(item: Any, index: int) -> Any:
@@ -470,6 +521,15 @@ def _vary(item: Any, index: int) -> Any:
     if isinstance(item, str):
         return f"{item}{index}"
     return item
+
+
+def _length_bounds(schema: dict[str, Any]) -> tuple[int, int | None]:
+    """``(minLength, maxLength)`` of a string schema (``0`` / ``None`` when absent)."""
+    min_len = schema.get("minLength")
+    max_len = schema.get("maxLength")
+    low = min(min_len, _MAX_STRING) if isinstance(min_len, int) and min_len > 0 else 0
+    high = max_len if isinstance(max_len, int) and max_len >= 0 else None
+    return low, high
 
 
 def _fit_length(text: str, schema: dict[str, Any]) -> str:
@@ -519,43 +579,190 @@ def _pick_number(schema: dict[str, Any], preferred: float, *, integer: bool) -> 
 
 # --------------------------------------------------------------------------- patterns
 
+# Spec ``pattern``s are untrusted regexes and Python's ``re`` backtracks, so a
+# pattern is only ever *executed* on a string when a static bound of its
+# backtracking work for that string's length is small (:func:`_match_work`).
+# Patterns with an ambiguous body under a repeat (``(a+)+``, ``(?:a|a){40}``),
+# back-references or constructs the analysis does not know are never run:
+# the synthesized string, built to match by construction, is used instead.
+_MATCH_BUDGET: Final = 100_000
+_COST_CAP: Final = 1 << 40
+_REPEAT_OPS: Final = frozenset({"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"})
+_ATOM_OPS: Final = frozenset({"LITERAL", "NOT_LITERAL", "ANY", "IN", "CATEGORY", "AT"})
+_ANCHORS: Final = frozenset({"AT_BEGINNING", "AT_BEGINNING_STRING"})
+_MAX_ANALYSIS_DEPTH: Final = 40
 
-def _satisfy_pattern(pattern: str, preferred: str) -> str:
+
+class _SpecPattern:
+    """A parsed and compiled spec ``pattern`` that is only run when provably cheap."""
+
+    __slots__ = ("anchored", "regex", "tree")
+
+    def __init__(self, tree: Any, regex: re.Pattern[str]) -> None:
+        self.tree = tree
+        self.regex = regex
+        first = tree[0] if len(tree) else None
+        self.anchored = (
+            first is not None and str(first[0]) == "AT" and str(first[1]) in _ANCHORS
+        )
+
+    def matches(self, text: str) -> bool | None:
+        """``True``/``False``, or ``None`` when running the regex could be too slow."""
+        if _match_work(self.tree, len(text), anchored=self.anchored) > _MATCH_BUDGET:
+            return None
+        try:
+            return self.regex.search(text) is not None
+        except RecursionError:  # pragma: no cover - defensive
+            return None
+
+
+@lru_cache(maxsize=1024)
+def _spec_pattern(pattern: str) -> _SpecPattern | None:
     try:
+        tree = _sre_parse.parse(pattern)
         regex = re.compile(pattern)
-    except (re.error, RecursionError, OverflowError, ValueError):
+    except (re.error, RecursionError, OverflowError, ValueError, TypeError, IndexError):
+        return None
+    return _SpecPattern(tree, regex)
+
+
+def _match_work(tree: Any, length: int, *, anchored: bool) -> int:
+    """Upper bound of the steps ``re.search`` may take on a ``length``-char string.
+
+    The bound enumerates every backtracking path of the pattern (see
+    :func:`_cost`) and multiplies by the number of start positions for
+    unanchored patterns. Unanalysable patterns get a bound above any budget.
+    """
+    cost = _cost(tree, length, 0)
+    if cost is None:
+        return _MATCH_BUDGET + 1
+    starts = 1 if anchored else length + 1
+    return min(cost[1] * starts, _COST_CAP)
+
+
+def _cost(tree: Any, length: int, depth: int) -> tuple[int, int] | None:
+    """``(paths, work)`` of a regex sequence on a ``length``-char input.
+
+    ``paths`` is how many ways the sequence may match (what a later element
+    can force it to backtrack through) and ``work`` the steps needed to
+    enumerate all of them. ``None`` means exponential or unknown: a repeat
+    (other than ``?``) whose body can match in more than one way
+    (``(a+)+``, ``(?:a|a){40}``), back-references, conditional groups and any
+    construct this analysis does not model. Lookarounds and atomic groups
+    never backtrack once matched, so they only add work.
+    """
+    if depth > _MAX_ANALYSIS_DEPTH:
+        return None
+    paths, work = 1, 0
+    for op, arg in tree:
+        name = str(op)
+        if name in _ATOM_OPS:
+            element = (1, 1)
+        elif name in _REPEAT_OPS:
+            low, high, sub = int(arg[0]), int(arg[1]), arg[2]
+            inner = _cost(sub, length, depth + 1)
+            if inner is None:
+                return None
+            if high > 1 and inner[0] > 1:
+                return None  # nested / alternated quantifier: exponential
+            count = max(min(high, length + 1), 1)
+            if name == "POSSESSIVE_REPEAT":
+                element = (1, count * inner[1])
+            elif high > 1:
+                element = (max(count - low + 1, 1), count * inner[1])
+            else:
+                element = (inner[0] + (1 if low == 0 else 0), inner[1] + 1)
+        elif name == "SUBPATTERN":
+            sub_cost = _cost(arg[-1], length, depth + 1)
+            if sub_cost is None:
+                return None
+            element = sub_cost
+        elif name in ("ATOMIC_GROUP", "ASSERT", "ASSERT_NOT"):
+            sub_cost = _cost(arg if name == "ATOMIC_GROUP" else arg[1], length, depth + 1)
+            if sub_cost is None:
+                return None
+            element = (1, sub_cost[1])
+        elif name == "BRANCH":
+            alt_paths, alt_work = 0, 0
+            for alternative in arg[1]:
+                alt_cost = _cost(alternative, length, depth + 1)
+                if alt_cost is None:
+                    return None
+                alt_paths += alt_cost[0]
+                alt_work += alt_cost[1]
+            element = (max(alt_paths, 1), max(alt_work, 1))
+        else:  # GROUPREF, GROUPREF_EXISTS, unknown opcodes
+            return None
+        # Every way the prefix can match retries this element.
+        work = min(work + paths * element[1], _COST_CAP)
+        paths = min(paths * element[0], _COST_CAP)
+    return paths, work
+
+
+def _satisfy_pattern(
+    pattern: str, preferred: str, *, min_len: int = 0, max_len: int | None = None
+) -> str:
+    """A string matching ``pattern`` within ``[min_len, max_len]`` (best effort).
+
+    Preference order: ``preferred``, a string synthesized from the pattern
+    (stretched to ``min_len``), a fixed list of common candidates. Hostile
+    patterns are never executed when that could backtrack catastrophically;
+    the synthesized string is then trusted without verification.
+    """
+    compiled = _spec_pattern(pattern)
+    if compiled is None:
         return preferred
-    if _matches(regex, preferred):
+
+    def fits(text: str) -> bool:
+        return len(text) >= min_len and (max_len is None or len(text) <= max_len)
+
+    if fits(preferred) and compiled.matches(preferred):
         return preferred
-    synthesized = _synthesize(pattern)
-    if synthesized is not None and _matches(regex, synthesized):
-        return synthesized
+    synthesized = _synthesize(compiled.tree, min_len=min_len)
+    if synthesized is not None and fits(synthesized):
+        verdict = compiled.matches(synthesized)
+        if verdict is True or verdict is None:  # None: not verifiable, built to match
+            return synthesized
     for candidate in _PATTERN_CANDIDATES:
-        if _matches(regex, candidate):
+        if fits(candidate) and compiled.matches(candidate):
             return candidate
     return synthesized if synthesized is not None else preferred
 
 
-def _matches(regex: re.Pattern[str], text: str) -> bool:
-    try:
-        return regex.search(text) is not None
-    except RecursionError:  # pragma: no cover - defensive
-        return False
+class _Synth:
+    """Output buffer of :func:`_emit`; ``extra`` characters go to variable repeats."""
+
+    __slots__ = ("extra", "out")
+
+    def __init__(self, extra: int) -> None:
+        self.out: list[str] = []
+        self.extra = extra
 
 
-def _synthesize(pattern: str) -> str | None:
-    """Build a string matching a simple regex by walking its parse tree."""
+def _synthesize(tree: Any, *, min_len: int = 0) -> str | None:
+    """Build a string matching a simple regex by walking its parse tree.
+
+    Variable repeats are first emitted at their minimum; when the result is
+    shorter than ``min_len`` the missing characters are produced by extra
+    repetitions of the repeats that allow them (``^[0-9]+$`` with
+    ``minLength: 8`` gives ``11111111``, never ``1xxxxxxx``).
+    """
     try:
-        tree = _sre_parse.parse(pattern)
-        out: list[str] = []
-        _emit(tree, out, 0)
+        state = _Synth(0)
+        _emit(tree, state, 0)
+        missing = min(min_len, _MAX_STRING) - len(state.out)
+        if missing > 0:
+            stretched = _Synth(missing)
+            _emit(tree, stretched, 0)
+            state = stretched
     except Exception:
         return None
-    text = "".join(out)
+    text = "".join(state.out)
     return text if len(text) <= _MAX_STRING else text[:_MAX_STRING]
 
 
-def _emit(tree: Any, out: list[str], depth: int) -> None:
+def _emit(tree: Any, state: _Synth, depth: int) -> None:
+    out = state.out
     if depth > 20 or len(out) > _MAX_STRING:
         return
     for op, arg in tree:
@@ -568,16 +775,25 @@ def _emit(tree: Any, out: list[str], depth: int) -> None:
             out.append("a")
         elif name == "IN":
             out.append(_char_from_class(arg))
-        elif name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
-            low, _high, sub = arg
-            for _ in range(min(max(int(low), 1), 64)):
-                _emit(sub, out, depth + 1)
+        elif name in _REPEAT_OPS:
+            low, high, sub = int(arg[0]), int(arg[1]), arg[2]
+            count = min(max(low, 1), _MAX_STRING) if high >= 1 else 0
+            for _ in range(count):
+                _emit(sub, state, depth + 1)
+            while state.extra > 0 and count < high and len(out) <= _MAX_STRING:
+                before = len(out)
+                _emit(sub, state, depth + 1)
+                grown = len(out) - before
+                if grown <= 0:
+                    break
+                state.extra -= grown
+                count += 1
         elif name == "SUBPATTERN":
-            _emit(arg[-1], out, depth + 1)
+            _emit(arg[-1], state, depth + 1)
         elif name == "ATOMIC_GROUP":
-            _emit(arg, out, depth + 1)
+            _emit(arg, state, depth + 1)
         elif name == "BRANCH":
-            _emit(arg[1][0], out, depth + 1)
+            _emit(arg[1][0], state, depth + 1)
         elif name == "CATEGORY":
             out.append(_char_for_category(str(arg)))
         elif name in ("AT", "ASSERT", "ASSERT_NOT", "GROUPREF", "GROUPREF_EXISTS"):
@@ -630,6 +846,8 @@ def _char_for_category(category: str) -> str:
         return "a"
     if "DIGIT" in category:
         return "1"
+    if "NOT_WORD" in category:
+        return "-"
     if "NOT_SPACE" in category or "WORD" in category:
         return "a"
     if "SPACE" in category:
@@ -660,4 +878,4 @@ def example_for_schema(
     return None if value is UNSET else value
 
 
-__all__ = ["UNSET", "example_for_schema", "name_tokens"]
+__all__ = ["UNSET", "discriminator_choice", "example_for_schema", "name_tokens"]

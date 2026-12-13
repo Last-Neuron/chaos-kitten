@@ -10,12 +10,20 @@ from typing import Any, Final
 
 from chaos_kitten.ingest.refs import (
     CIRCULAR_KEY,
+    DISCRIMINATOR_VALUE_KEY,
     TRUNCATED_KEY,
     UNRESOLVED_KEY,
     is_marker,
 )
 
 _MAX_DEPTH: Final = 64
+
+PARAM_CONTENT_TYPE_KEY: Final = "x-content-type"
+"""Schema annotation of a parameter declared with ``content``: its media type
+(the value is serialized as that media type, e.g. JSON text)."""
+BODY_ENCODING_KEY: Final = "x-encoding"
+"""Schema annotation of a form/multipart body: the OpenAPI Encoding Object map
+(``{property: {style, explode, allowReserved, contentType}}``)."""
 _SCALAR_TYPES: Final = ("string", "integer", "number", "boolean")
 _JSON_TYPES: Final = frozenset({"string", "integer", "number", "boolean", "object", "array", "null"})
 
@@ -236,7 +244,11 @@ def first_variant(schema: Any) -> Any:
             for branch in branches:
                 if isinstance(branch, dict) and declared_types(branch) != ["null"]:
                     rest = {k: v for k, v in schema.items() if k not in ("oneOf", "anyOf")}
-                    return normalize_schema(_merge_all_of([rest, branch], {}))
+                    merged = normalize_schema(_merge_all_of([rest, branch], {}))
+                    if isinstance(merged, dict) and DISCRIMINATOR_VALUE_KEY in branch:
+                        # The chosen branch decides the discriminator value.
+                        merged[DISCRIMINATOR_VALUE_KEY] = branch[DISCRIMINATOR_VALUE_KEY]
+                    return merged
     return schema
 
 
@@ -312,6 +324,9 @@ def infer_schema(value: Any, *, with_examples: bool = True, _depth: int = 0) -> 
 
 
 __all__ = [
+    "BODY_ENCODING_KEY",
+    "DISCRIMINATOR_VALUE_KEY",
+    "PARAM_CONTENT_TYPE_KEY",
     "NormalizeCache",
     "declared_types",
     "first_variant",

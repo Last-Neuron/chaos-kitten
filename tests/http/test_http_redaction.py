@@ -14,7 +14,13 @@ from chaos_kitten.http.redaction import (
     is_sensitive_header,
     is_sensitive_key,
 )
-from chaos_kitten.models.http import FormBody, JsonBody, RawBody, RequestRecord, RequestSpec
+from chaos_kitten.models.http import (
+    FormBody,
+    JsonBody,
+    RawBody,
+    RequestRecord,
+    RequestSpec,
+)
 
 from .conftest import make_config
 

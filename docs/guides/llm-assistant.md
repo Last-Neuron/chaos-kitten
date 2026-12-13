@@ -52,9 +52,11 @@ llm:
 ```
 
 Ollama is reached through its OpenAI-compatible API, so the `ai` extra is
-still needed. Set the address in `llm.base_url`; the `OLLAMA_BASE_URL`
-environment variable is not read. Any other OpenAI-compatible server works
-with `provider: openai` and `base_url`.
+still needed. The address is `llm.base_url` when it is set; otherwise the
+`OLLAMA_BASE_URL` environment variable is used, and otherwise
+`http://localhost:11434`. Ollama is only used with `provider: ollama` (never
+picked by `auto`). Any other OpenAI-compatible server works with
+`provider: openai` and `base_url`.
 
 ### Per run
 

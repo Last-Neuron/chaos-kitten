@@ -310,3 +310,95 @@ class TestDiffProperties:
         assert change.kind == ChangeKind.BODY_FIELD_ADDED
         assert change.name == "isAdmin"
         assert change.severity == Severity.MEDIUM
+
+
+class TestNestedBodies:
+    """Changes inside nested objects, arrays, wrappers and variants are reported."""
+
+    def body(self, schema: dict[str, Any]) -> dict[str, Any]:
+        return op(requestBody={"content": {"application/json": {"schema": schema}}})
+
+    def diff(self, old: dict[str, Any], new: dict[str, Any]) -> SurfaceDiff:
+        return diff_surfaces(api({"/x": {"post": self.body(old)}}), api({"/x": {"post": self.body(new)}}))
+
+    @staticmethod
+    def wrapper(props: dict[str, Any]) -> dict[str, Any]:
+        return {"type": "object", "properties": {"user": {"type": "object", "properties": props}}}
+
+    def test_graphql_input_object_field(self) -> None:
+        from chaos_kitten.ingest import parse_graphql_sdl
+
+        old_sdl = "type Query { me: Int } input UpdateInput { id: ID! name: String } type Mutation { update(input: UpdateInput!): Int }"
+        new_sdl = old_sdl.replace("name: String }", "name: String isAdmin: Boolean nickname: String }")
+        diff = diff_surfaces(parse_graphql_sdl(old_sdl), parse_graphql_sdl(new_sdl))
+        assert [e.key for e in diff.delta_endpoints] == ["POST /graphql#mutation.update"]
+        changes = {c.name: c for c in diff.changed[0].changes}
+        assert set(changes) == {"input.isAdmin", "input.nickname"}
+        assert changes["input.isAdmin"].severity == Severity.MEDIUM
+        assert changes["input.nickname"].severity == Severity.LOW
+        assert diff.security_regressions
+
+    def test_wrapped_rest_body(self) -> None:
+        base = {"name": {"type": "string"}}
+        diff = self.diff(self.wrapper(base), self.wrapper({**base, "role": {"type": "string"}}))
+        [change] = diff.changed[0].changes
+        assert (change.kind, change.name, change.severity) == (ChangeKind.BODY_FIELD_ADDED, "user.role", Severity.MEDIUM)
+
+    def test_array_items(self) -> None:
+        def items(props: dict[str, Any]) -> dict[str, Any]:
+            return {"type": "object", "properties": {"members": {"type": "array", "items": {"type": "object", "properties": props}}}}
+
+        diff = self.diff(items({"id": {"type": "integer"}}), items({"id": {"type": "integer"}, "permissions": {"type": "array"}}))
+        [change] = diff.changed[0].changes
+        assert change.name == "members[].permissions"
+        assert change.severity == Severity.MEDIUM
+
+    def test_one_of_branch(self) -> None:
+        def accounts(extra: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "oneOf": [
+                    {"type": "object", "properties": {"kind": {"enum": ["personal"]}, "name": {"type": "string"}, **extra}},
+                    {"type": "object", "properties": {"kind": {"enum": ["business"]}, "vat": {"type": "string"}}},
+                ]
+            }
+
+        diff = self.diff(accounts({}), accounts({"role": {"type": "string"}}))
+        [change] = diff.changed[0].changes
+        assert (change.name, change.severity) == ("role", Severity.MEDIUM)
+
+    def test_added_subtree_reported_once_with_privileged_severity(self) -> None:
+        base = {"name": {"type": "string"}}
+        new = {**base, "settings": {"type": "object", "properties": {"theme": {"type": "string"}, "isAdmin": {"type": "boolean"}}}}
+        diff = self.diff({"type": "object", "properties": base}, {"type": "object", "properties": new})
+        [change] = diff.changed[0].changes
+        assert change.name == "settings"
+        assert change.severity == Severity.MEDIUM
+
+    def test_nested_removal(self) -> None:
+        base = {"name": {"type": "string"}}
+        diff = self.diff(self.wrapper({**base, "email": {"type": "string"}}), self.wrapper(base))
+        [change] = diff.changed[0].changes
+        assert (change.kind, change.name) == (ChangeKind.BODY_FIELD_REMOVED, "user.email")
+
+    def test_non_privileged_nested_field_is_low(self) -> None:
+        base = {"name": {"type": "string"}}
+        diff = self.diff(self.wrapper(base), self.wrapper({**base, "nickname": {"type": "string"}}))
+        [change] = diff.changed[0].changes
+        assert (change.name, change.severity) == ("user.nickname", Severity.LOW)
+
+    def test_identical_nested_bodies_are_unchanged(self) -> None:
+        schema = self.wrapper({"name": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}})
+        diff = self.diff(schema, copy.deepcopy(schema))
+        assert not diff.has_changes
+        assert diff.unchanged_count == 1
+
+    def test_deep_and_wide_bodies_are_bounded(self) -> None:
+        deep: dict[str, Any] = {"type": "string"}
+        for i in range(200):
+            deep = {"type": "object", "properties": {f"f{i}": deep}}
+        wide = {"type": "object", "properties": {f"p{i}": {"type": "string"} for i in range(20_000)}}
+        import time
+
+        started = time.perf_counter()
+        self.diff(deep, wide)
+        assert time.perf_counter() - started < 5.0

@@ -23,16 +23,20 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Mapping
 from typing import Any, Final, Literal
+from urllib.parse import quote
 
-from chaos_kitten.ingest.examples import example_for_schema, name_tokens
+from chaos_kitten.ingest.examples import example_for_schema
 from chaos_kitten.ingest.jsonpointer import (
     join_pointer,
     resolve_pointer,
     set_pointer,
     split_pointer,
 )
+from chaos_kitten.ingest.openapi import split_operation_path
 from chaos_kitten.ingest.postman import is_secret_name
 from chaos_kitten.ingest.schemas import (
+    BODY_ENCODING_KEY,
+    PARAM_CONTENT_TYPE_KEY,
     declared_types,
     first_variant,
     is_binary,
@@ -126,8 +130,54 @@ def _is_auth_param(
     return False
 
 
+def _pct(value: str) -> str:
+    """Percent-encode a path value so it decodes to exactly ``value``."""
+    return quote(value, safe="", errors="surrogatepass")
+
+
+def _is_json_media(media_type: Any) -> bool:
+    if not isinstance(media_type, str):
+        return False
+    media = media_type.split(";", 1)[0].strip().lower()
+    return media in ("application/json", "text/json") or media.endswith("+json")
+
+
+def _content_text(value: Any, media_type: str) -> str:
+    """A ``content``-declared parameter value: JSON text for JSON media types."""
+    if _is_json_media(media_type):
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str)
+    return to_text(value)
+
+
+def _bracket_pairs(prefix: str, value: Any, depth: int = 0) -> list[tuple[str, str]]:
+    """Nested form/query notation: ``a[b][c]=v``, ``a[]=v``, ``a[0][b]=v``.
+
+    The de-facto encoding of nested values understood by Rack/Rails, PHP,
+    Express (``qs``) and Stripe-style APIs (OpenAPI ``deepObject``).
+    """
+    if depth > _MAX_WALK_DEPTH:
+        return [(prefix, to_text(value))]
+    if isinstance(value, dict):
+        pairs: list[tuple[str, str]] = []
+        for key, item in value.items():
+            pairs.extend(_bracket_pairs(f"{prefix}[{key}]", item, depth + 1))
+        return pairs
+    if isinstance(value, list):
+        if all(not isinstance(item, (dict, list)) for item in value):
+            return [(f"{prefix}[]", to_text(item)) for item in value]
+        pairs = []
+        for index, item in enumerate(value):
+            pairs.extend(_bracket_pairs(f"{prefix}[{index}]", item, depth + 1))
+        return pairs
+    return [(prefix, to_text(value))]
+
+
 def _serialize_query(param: Parameter, value: Any) -> list[tuple[str, str]]:
     schema = param.json_schema
+    name = param.name
+    content_type = schema.get(PARAM_CONTENT_TYPE_KEY)
+    if isinstance(content_type, str):
+        return [(name, _content_text(value, content_type))]
     style = schema.get("x-style", "form")
     explode = schema.get("x-explode", style == "form")
     collection = schema.get("x-collection-format")
@@ -136,28 +186,73 @@ def _serialize_query(param: Parameter, value: Any) -> list[tuple[str, str]]:
         style = {"ssv": "spaceDelimited", "pipes": "pipeDelimited", "tsv": "tabDelimited"}.get(
             str(collection), "form"
         )
-    name = param.name
+    if style == "deepObject" and isinstance(value, (dict, list)):
+        return _bracket_pairs(name, value)
     if isinstance(value, list):
         if explode:
             return [(name, to_text(v)) for v in value]
         sep = {"spaceDelimited": " ", "pipeDelimited": "|", "tabDelimited": "\t"}.get(str(style), ",")
         return [(name, sep.join(to_text(v) for v in value))]
     if isinstance(value, dict):
-        if style == "deepObject":
-            return [(f"{name}[{k}]", to_text(v)) for k, v in value.items()]
         if explode:
             return [(str(k), to_text(v)) for k, v in value.items()]
         return [(name, ",".join(f"{k},{to_text(v)}" for k, v in value.items()))]
     return [(name, to_text(value))]
 
 
-def _simple_text(value: Any) -> str:
-    """OpenAPI ``simple`` style (path and header parameters)."""
+def _simple_text(value: Any, schema: Mapping[str, Any] | None = None) -> str:
+    """OpenAPI ``simple`` style (header and cookie parameters)."""
+    content_type = schema.get(PARAM_CONTENT_TYPE_KEY) if schema else None
+    if isinstance(content_type, str):
+        return _content_text(value, content_type)
+    explode = bool(schema and schema.get("x-explode") is True)
     if isinstance(value, list):
         return ",".join(to_text(v) for v in value)
     if isinstance(value, dict):
+        if explode:
+            return ",".join(f"{k}={to_text(v)}" for k, v in value.items())
         return ",".join(f"{k},{to_text(v)}" for k, v in value.items())
     return to_text(value)
+
+
+def _path_parts(param: Parameter, value: Any) -> tuple[str, str]:
+    """``(template prefix, value)`` of a path parameter in its OpenAPI style.
+
+    ``simple`` / ``label`` (``.5``) / ``matrix`` (``;id=5``) with ``explode``,
+    as RFC 6570 defines them. The executor percent-encodes path values, which
+    would escape the style's own delimiters, so everything but the last
+    scalar goes into the path template, already encoded (``;color=blue;color=``)
+    and the last scalar stays the (injectable) parameter value.
+    """
+    schema = param.json_schema
+    content_type = schema.get(PARAM_CONTENT_TYPE_KEY)
+    if isinstance(content_type, str):
+        return "", _content_text(value, content_type)
+    style = schema.get("x-style", "simple")
+    explode = schema.get("x-explode") is True
+    name = _pct(param.name)
+    lead = {"matrix": f";{name}=", "label": "."}.get(str(style), "")
+    if isinstance(value, list) and value:
+        items = [to_text(v) for v in value]
+        if style == "matrix" and explode:
+            prefix = "".join(f";{name}={_pct(i)}" for i in items[:-1]) + f";{name}="
+        else:
+            sep = "." if style == "label" and explode else ","
+            prefix = lead + "".join(_pct(i) + sep for i in items[:-1])
+        return prefix, items[-1]
+    if isinstance(value, dict) and value:
+        pairs = [(str(k), to_text(v)) for k, v in value.items()]
+        last_key, last_value = pairs[-1]
+        if explode:
+            sep = {"matrix": ";", "label": "."}.get(str(style), ",")
+            head = sep if style in ("matrix", "label") else ""
+            done = "".join(f"{_pct(k)}={_pct(v)}{sep}" for k, v in pairs[:-1])
+            return f"{head}{done}{_pct(last_key)}=", last_value
+        flat = [part for pair in pairs for part in pair]
+        return lead + "".join(_pct(part) + "," for part in flat[:-1]), last_value
+    if isinstance(value, (list, dict)):
+        return lead, ""
+    return lead, to_text(value)
 
 
 # --------------------------------------------------------------------------- bodies
@@ -191,20 +286,96 @@ def body_example(request_body: RequestBody) -> Any:
     return generated
 
 
-def _form_fields(value: Any) -> list[tuple[str, str]]:
+def _encodings(schema: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    raw = schema.get(BODY_ENCODING_KEY)
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _form_pairs(name: str, value: Any, encoding: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """One urlencoded property, per its Encoding Object (OpenAPI defaults otherwise)."""
+    if _is_json_media(encoding.get("contentType")):
+        return [(name, _content_text(value, "application/json"))]
+    style = encoding.get("style")
+    explode = encoding.get("explode", style in (None, "form"))
+    if isinstance(value, dict):
+        if style == "form":  # explicit form style: flattened / comma-joined members
+            if explode:
+                return [(str(k), to_text(v)) for k, v in value.items()]
+            return [(name, ",".join(f"{k},{to_text(v)}" for k, v in value.items()))]
+        # deepObject, and the de-facto default for nested values (never JSON text).
+        return _bracket_pairs(name, value)
+    if isinstance(value, list):
+        if style == "deepObject" or any(isinstance(v, (dict, list)) for v in value):
+            return _bracket_pairs(name, value)
+        if explode:
+            return [(name, to_text(v)) for v in value]
+        sep = {"spaceDelimited": " ", "pipeDelimited": "|"}.get(str(style), ",")
+        return [(name, sep.join(to_text(v) for v in value))]
+    return [(name, to_text(value))]
+
+
+def _form_fields(value: Any, schema: Mapping[str, Any] | None = None) -> list[tuple[str, str]]:
+    """``application/x-www-form-urlencoded`` fields of a body value.
+
+    Scalars and arrays of scalars follow the OpenAPI default (``form``,
+    exploded: ``tag=a&tag=b``); nested objects use bracket notation
+    (``address[city]=…``), as do ``deepObject`` properties; properties with
+    a JSON ``contentType`` are sent as JSON text.
+    """
     if not isinstance(value, dict):
         return []
+    encodings = _encodings(schema or {})
     fields: list[tuple[str, str]] = []
     for key, item in value.items():
-        if isinstance(item, list):
-            fields.extend((str(key), to_text(v)) for v in item)
-        else:
-            fields.append((str(key), to_text(item)))
+        fields.extend(_form_pairs(str(key), item, encodings.get(str(key), {})))
     return fields
+
+
+# Minimal valid files for declared part types, so upload handlers that sniff
+# magic bytes accept the baseline. Text is latin-1 round-tripped by the executor.
+_PNG: Final = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000b4944415478da636000020000050001e9fadcd80000000049454e44ae426082"
+).decode("latin-1")
+_GIF: Final = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00"
+    b"\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+).decode("latin-1")
+_PDF: Final = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+_FILE_SAMPLES: Final[dict[str, tuple[str, str]]] = {
+    "image/png": ("kitten.png", _PNG),
+    "image/gif": ("kitten.gif", _GIF),
+    "application/pdf": ("kitten.pdf", _PDF),
+    "application/json": ("kitten.json", '{"kitten": true}'),
+    "text/csv": ("kitten.csv", "name\nkitten\n"),
+    "application/xml": ("kitten.xml", "<kitten/>"),
+    "text/xml": ("kitten.xml", "<kitten/>"),
+    "text/plain": ("kitten.txt", _FILE_CONTENT),
+}
+_WILDCARD_SAMPLES: Final[dict[str, str]] = {"image": "image/png", "text": "text/plain"}
+
+
+def _file_part(field: str, prop: Mapping[str, Any], encoding: Mapping[str, Any]) -> FilePart:
+    """A file part honouring the declared part type (``encoding.contentType``,
+    else the schema's ``contentMediaType``); ``text/plain`` when undeclared."""
+    declared = encoding.get("contentType") or prop.get("contentMediaType")
+    media = "text/plain"
+    if isinstance(declared, str) and declared.strip():
+        first = declared.split(",", 1)[0].split(";", 1)[0].strip().lower()
+        major, _, minor = first.partition("/")
+        if minor == "*":
+            media = _WILDCARD_SAMPLES.get(major, "application/octet-stream")
+        elif first and first != "*/*":
+            media = first
+    filename, content = _FILE_SAMPLES.get(media, ("kitten.bin", _FILE_CONTENT))
+    return FilePart(field=field, filename=filename, content=content, content_type=media)
 
 
 def _multipart(value: Any, schema: dict[str, Any]) -> MultipartBody:
     props = object_properties(schema)
+    encodings = _encodings(schema)
     fields: list[tuple[str, str]] = []
     files: list[FilePart] = []
     if not isinstance(value, dict):
@@ -213,10 +384,9 @@ def _multipart(value: Any, schema: dict[str, Any]) -> MultipartBody:
     for key, item in value.items():
         prop = props.get(str(key), {})
         items_schema = prop.get("items") if isinstance(prop.get("items"), dict) else {}
+        encoding = encodings.get(str(key), {})
         if is_binary(prop) or is_binary(items_schema):
-            files.append(
-                FilePart(field=str(key), filename="kitten.txt", content=_FILE_CONTENT, content_type="text/plain")
-            )
+            files.append(_file_part(str(key), items_schema if is_binary(items_schema) else prop, encoding))
         elif isinstance(item, list):
             fields.extend((str(key), to_text(v)) for v in item)
         else:
@@ -277,7 +447,7 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
         custom = media if media not in ("application/json", *_JSON_ALIASES) else None
         return JsonBody(value=value), custom
     if body.is_form:
-        return FormBody(fields=_form_fields(value)), None
+        return FormBody(fields=_form_fields(value, body.json_schema)), None
     if body.is_multipart:
         return _multipart(value, body.json_schema), None
     if body.is_xml:
@@ -293,33 +463,130 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
 
 # --------------------------------------------------------------------------- safety
 
+# Verbs whose operations destroy, revoke or disrupt state. Matched as whole
+# tokens of operation names (camelCase, snake_case, kebab-case, ``a.b``,
+# AIP ``:verb``), so ``productDelete``, ``bulkDeleteUsers``,
+# ``/users/{id}/delete-account``, ``documents:batchDelete`` and
+# ``VirtualMachines_PowerOff`` are caught while ``/deleted-items`` is not.
 _DESTRUCTIVE_VERBS: Final = frozenset(
-    {"delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate"}
+    {
+        "delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate",
+        "obliterate", "nuke", "prune", "discard", "trash", "evict", "flush", "clear",
+        "empty", "revoke", "invalidate", "expire", "cancel", "void", "refund",
+        "terminate", "kill", "abort", "halt", "stop", "shutdown", "poweroff", "reboot",
+        "restart", "close", "deactivate", "disable", "suspend", "ban", "archive",
+        "unpublish", "uninstall", "unsubscribe", "unregister", "deregister", "unenroll",
+        "unlink", "detach", "disconnect", "decommission", "deprovision", "reset",
+        "rollback", "revert", "restore", "logout", "logoff", "signout",
+    }
 )
+# Two-token spellings of the same verbs (``PowerOff``, ``log-out``).
+_DESTRUCTIVE_BIGRAMS: Final = frozenset(
+    {("power", "off"), ("shut", "down"), ("log", "out"), ("log", "off"), ("sign", "out"), ("tear", "down")}
+)
+# Safe methods are only checked where the *verb* of the name sits (first
+# token of the operationId or last path segment, ``:verb`` suffixes), with
+# unambiguous verbs: ``GET /users/{id}/delete`` and ``GET /logout`` are
+# destructive, ``GET /users/{id}/archive`` and ``GET /deleted-items`` are not.
+_SAFE_METHOD_VERBS: Final = frozenset(
+    {
+        "delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate",
+        "revoke", "cancel", "terminate", "kill", "uninstall", "unsubscribe", "unregister",
+        "deregister", "deactivate", "disable", "shutdown", "poweroff", "reboot",
+        "logout", "logoff", "signout",
+    }
+)
+_SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+_DESTRUCTIVE_METHODS: Final = frozenset({"DELETE", "PURGE"})
+_HTTP_VERB_TOKENS: Final = frozenset({"get", "post", "put", "patch", "head", "options", "http"})
+_WORD: Final = re.compile(r"[A-Za-z0-9]+")
+_CAMEL_BOUNDARY: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_MAX_NAME: Final = 512
+
+
+def _verb_tokens(text: str | None) -> list[str]:
+    """Lower-case word tokens of an operation name (``DELETEUser`` -> delete, user)."""
+    if not text:
+        return []
+    tokens: list[str] = []
+    for word in _WORD.findall(text[:_MAX_NAME]):
+        tokens.extend(part.lower() for part in _CAMEL_BOUNDARY.split(word) if part)
+    return tokens
+
+
+def _has_destructive_verb(tokens: list[str], verbs: frozenset[str]) -> bool:
+    if any(token in verbs for token in tokens):
+        return True
+    return verbs is _DESTRUCTIVE_VERBS and any(
+        pair in _DESTRUCTIVE_BIGRAMS for pair in zip(tokens, tokens[1:], strict=False)
+    )
+
+
+def _name_parts(
+    endpoint: Endpoint,
+) -> tuple[list[list[str]], list[list[str]], list[list[str]]]:
+    """``(verb-position, RPC operation, all)`` name token lists of a REST operation."""
+    pure_path, _separator, discriminators = split_operation_path(endpoint.path)
+    literal: list[list[str]] = []
+    custom: list[list[str]] = []
+    for segment in pure_path.split("/"):
+        if not segment:
+            continue
+        if _TEMPLATE.search(segment):
+            # ``{name}:purge`` (Google AIP custom method): the text outside braces.
+            outside = _TEMPLATE.sub(" ", segment)
+            if ":" in outside:
+                custom.append(_verb_tokens(outside.split(":", 1)[1]))
+            continue
+        head, colon, verb = segment.partition(":")
+        literal.append(_verb_tokens(head))
+        if colon:
+            custom.append(_verb_tokens(verb))
+    op_tokens = _verb_tokens(endpoint.operation_id)
+    while op_tokens and op_tokens[0] in _HTTP_VERB_TOKENS:
+        op_tokens = op_tokens[1:]
+    rpc = [_verb_tokens(value) for _name, value in discriminators]
+    verb_slots = list(custom)
+    if op_tokens:
+        verb_slots.append(op_tokens[:1])
+    if literal and literal[-1]:
+        verb_slots.append(literal[-1][:1])
+    return verb_slots, rpc, [*literal, *custom, *rpc, op_tokens]
 
 
 def is_destructive(endpoint: Endpoint) -> bool:
-    """Whether sending even a benign request may destroy server state.
+    """Whether sending even a benign request may destroy or disrupt server state.
 
-    True for ``DELETE``, for GraphQL mutations named like ``deleteCat`` /
-    ``removeUser``, and for REST write operations whose ``operationId`` starts
-    with such a verb or whose last literal path segment is one
-    (``POST /users/{id}/delete``).
+    Safe mode relies on this for everything but ``DELETE`` (the executor
+    blocks only ``DELETE``/``PURGE`` and requests marked destructive), so it
+    errs on the side of caution:
+
+    * ``DELETE`` / ``PURGE``;
+    * GraphQL mutations whose field name contains a destructive verb anywhere
+      (``deleteUser``, ``productDelete``, ``bulkDeleteUsers``, ``orderCancel``);
+      queries are read-only by definition and never match;
+    * other methods: a destructive verb in any token of the operationId, of
+      any literal path segment, of an AIP ``:verb`` suffix or of an RPC
+      discriminator (``/#Action=TerminateInstances``): ``POST /api/deleteUser``,
+      ``POST /users/{id}/delete-account``, ``POST /v1/{name}:purge``;
+    * ``GET``/``HEAD``/``OPTIONS``/``TRACE``: RPC discriminators as above;
+      otherwise only the verb position with unambiguous verbs
+      (``GET /users/{id}/delete``, ``GET /logout``; not ``GET /deleted-items``).
     """
-    if endpoint.method == "DELETE":
+    if endpoint.method in _DESTRUCTIVE_METHODS:
         return True
     if endpoint.graphql is not None:
         if endpoint.graphql.operation_type != "mutation":
             return False
-        tokens = name_tokens(endpoint.graphql.field_name)
-        return bool(tokens) and tokens[0] in _DESTRUCTIVE_VERBS
-    if endpoint.method not in ("POST", "PUT", "PATCH"):
-        return False
-    op_tokens = name_tokens(endpoint.operation_id)
-    if op_tokens and op_tokens[0] in _DESTRUCTIVE_VERBS:
-        return True
-    literal = [seg for seg in endpoint.path.split("/") if seg and not _TEMPLATE.search(seg)]
-    return bool(literal) and literal[-1].lower() in _DESTRUCTIVE_VERBS
+        return _has_destructive_verb(_verb_tokens(endpoint.graphql.field_name), _DESTRUCTIVE_VERBS)
+    verb_slots, rpc_names, all_names = _name_parts(endpoint)
+    if endpoint.method in _SAFE_METHODS:
+        # An RPC discriminator names the operation whatever the HTTP method
+        # (AWS Query: ``GET /?Action=StopInstances`` stops instances).
+        return any(_has_destructive_verb(t, _DESTRUCTIVE_VERBS) for t in rpc_names) or any(
+            _has_destructive_verb(t, _SAFE_METHOD_VERBS) for t in verb_slots
+        )
+    return any(_has_destructive_verb(tokens, _DESTRUCTIVE_VERBS) for tokens in all_names)
 
 
 # --------------------------------------------------------------------------- baseline
@@ -343,20 +610,37 @@ def build_baseline_request(
       overlaid (``readOnly`` fields excluded); GraphQL endpoints get a
       :class:`GraphQLBody` with generated variables.
 
-    The path is ``endpoint.base_path + endpoint.path`` (relative to the target).
+    The path is ``endpoint.base_path + endpoint.path`` (relative to the
+    target), without an operation discriminator (``/#Action=X`` is sent as
+    ``/?Action=X``). Path parameters follow their ``style`` (``simple``,
+    ``label`` ``.5``, ``matrix`` ``;id=5``): style delimiters are written into
+    the path template so only the value itself is percent-encoded.
+    Parameters declared with ``content`` are serialized as that media type
+    (``filter={"a":1}``). Form bodies honour the Encoding Object (nested
+    values use ``a[b]=v`` notation, never JSON text) and multipart file parts
+    their declared ``contentType``.
     Requests for :func:`is_destructive` endpoints are marked ``destructive``
     (the executor blocks them unless destructive mode is on).
     """
     overrides = dict(path_values or {})
     auth = _auth_params(surface)
+    # ``/#Action=X`` / ``/rpc?action=y`` path keys: the discriminator is a
+    # (pinned) query parameter, never part of the request path.
+    template, _separator, discriminators = split_operation_path(endpoint.path)
 
     path_params: dict[str, str] = {}
     for param in endpoint.params_in(ParamLocation.PATH):
         if param.name in overrides:
-            path_params[param.name] = str(overrides[param.name])
+            prefix, text = _path_parts(param, None)
+            text = str(overrides[param.name])
         else:
-            path_params[param.name] = _simple_text(_param_value(param)) or "1"
-    for name in _TEMPLATE.findall(endpoint.path):
+            prefix, text = _path_parts(param, _param_value(param))
+            text = text or "1"
+        path_params[param.name] = text
+        if prefix:  # label / matrix / multi-valued styles: delimiters stay literal
+            placeholder = "{" + param.name + "}"
+            template = template.replace(placeholder, prefix + placeholder, 1)
+    for name in _TEMPLATE.findall(template):
         if name not in path_params:
             path_params[name] = str(overrides.get(name, "1"))
 
@@ -365,20 +649,26 @@ def build_baseline_request(
         if _is_auth_param(ParamLocation.QUERY, param.name, auth):
             continue
         query.extend(_serialize_query(param, _param_value(param)))
+    declared = {p.name for p in endpoint.parameters} | {
+        p.name.lower() for p in endpoint.params_in(ParamLocation.HEADER)
+    }
+    for name, value in discriminators:
+        if name not in declared and name.lower() not in declared:
+            query.append((name, value))
 
     headers: dict[str, str] = {}
     for param in endpoint.params_in(ParamLocation.HEADER):
         if _is_auth_param(ParamLocation.HEADER, param.name, auth):
             continue
         if param.required or _has_explicit_value(param):
-            headers[param.name] = _simple_text(_param_value(param))
+            headers[param.name] = _simple_text(_param_value(param), param.json_schema)
 
     cookies: dict[str, str] = {}
     for param in endpoint.params_in(ParamLocation.COOKIE):
         if _is_auth_param(ParamLocation.COOKIE, param.name, auth):
             continue
         if param.required or _has_explicit_value(param):
-            cookies[param.name] = _simple_text(_param_value(param))
+            cookies[param.name] = _simple_text(_param_value(param), param.json_schema)
 
     body, content_type = _build_body(endpoint)
     if content_type:
@@ -386,7 +676,7 @@ def build_baseline_request(
 
     return RequestSpec(
         method=endpoint.method,
-        path=(endpoint.base_path + endpoint.path) or "/",
+        path=(endpoint.base_path + template) or "/",
         path_params=path_params,
         query=query,
         headers=headers,
@@ -446,6 +736,18 @@ def _walk_json(
             yield from _walk_json(item, _child_schema(schema, token), [*tokens, token], depth + 1)
     else:
         yield tokens, _schema_type(schema, value)
+
+
+_BRACKETS: Final = re.compile(r"\[([^\[\]]*)\]")
+
+
+def _form_tokens(name: str) -> list[str]:
+    """Schema path of a form field name: ``address[city]`` -> address, city;
+    ``expand[]`` -> expand, 0 (array item)."""
+    head, bracket, _rest = name.partition("[")
+    if not bracket or not head or not name.endswith("]"):
+        return [name]
+    return [head, *(token or "0" for token in _BRACKETS.findall(name[len(head) :]))]
 
 
 def _leaf_type(schema: dict[str, Any] | None, tokens: list[str], leaf: Any) -> str:
@@ -550,7 +852,7 @@ def injection_points(
                 add(ParamLocation.BODY, join_pointer(tokens), json_type)
     elif isinstance(body, FormBody):
         for name, _value in body.fields:
-            add(ParamLocation.BODY, name, _leaf_type(schema, [name], _value))
+            add(ParamLocation.BODY, name, _leaf_type(schema, _form_tokens(name), _value))
     elif isinstance(body, MultipartBody):
         for name, _value in body.fields:
             add(ParamLocation.BODY, name, _leaf_type(schema, [name], _value))

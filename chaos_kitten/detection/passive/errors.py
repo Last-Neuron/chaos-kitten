@@ -12,23 +12,45 @@ import re
 from typing import Final
 
 from chaos_kitten.detection.base import CheckContext, PassiveCheck, make_finding
+from chaos_kitten.detection.signatures import (
+    DOTNET_FRAME,
+    NODE_FRAME,
+    PHP_ERROR,
+    Searcher,
+)
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange
 
-#: Strong, unambiguous stack-trace / debug-page signatures (label, pattern).
-_STRONG: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+#: Strong, unambiguous stack-trace / debug-page signatures (label, matcher).
+#: Every matcher is linear-time on hostile bodies: repeats are bounded, no
+#: repeated class spans a newline, and frame signatures with a long variable
+#: head are only evaluated around their rare tail (:class:`AnchoredPattern`).
+_STRONG: Final[tuple[tuple[str, Searcher], ...]] = (
     ("Python traceback", re.compile(r"Traceback \(most recent call last\):")),
-    ("Python traceback", re.compile(r"File \"[^\"]+\", line \d+, in ")),
-    ("Java stack trace", re.compile(r"\bat [\w.$]+\([\w.$]+\.java:\d+\)")),
-    ("PHP error", re.compile(r"(?:Fatal error|Parse error|Warning):.{0,80}? in .{0,120}?\.php on line \d+")),
-    ("PHP stack trace", re.compile(r"Stack trace:\s*#0 ")),
-    ("Node.js stack trace", re.compile(r"\n\s+at [\w.$<> ]+\([^)]*:\d+:\d+\)")),
-    (".NET stack trace", re.compile(r"\bat [\w.<>]+\(.*?\) in .+?:line \d+")),
-    ("Ruby stack trace", re.compile(r"\.rb:\d+:in `")),
-    ("Go panic", re.compile(r"^panic: .+\n\s*goroutine \d+", re.MULTILINE)),
+    ("Python traceback", re.compile(r"File \\?\"[^\"\n]{1,400}\", line \d{1,7}, in ")),
+    ("Java stack trace", re.compile(r"\bat [\w.$]{1,300}\([\w.$]{1,200}\.java:\d{1,7}\)")),
+    ("PHP error", PHP_ERROR),
+    ("PHP stack trace", re.compile(r"Stack trace:(?:\s|\\n){0,20}#0 ")),
+    ("Node.js stack trace", NODE_FRAME),
+    (".NET stack trace", DOTNET_FRAME),
+    ("Ruby stack trace", re.compile(r"\.rb:\d{1,7}:in `")),
+    ("Go panic", re.compile(r"^panic: [^\n]{1,500}\n(?:[ \t]*\n){0,3}[ \t]*goroutine \d{1,7}", re.MULTILINE)),
     ("Werkzeug debugger", re.compile(r"Werkzeug Debugger|werkzeug\.debug")),
 )
+
+#: The body is scanned up to this many characters from its head plus
+#: :data:`_SCAN_TAIL` from its tail (error pages put the trace first; debug
+#: pages sometimes repeat it at the end). Defence in depth on top of the
+#: linear-time matchers.
+_SCAN_HEAD: Final = 512 * 1024
+_SCAN_TAIL: Final = 64 * 1024
+
+
+def _scan_window(body: str) -> str:
+    if len(body) <= _SCAN_HEAD + _SCAN_TAIL:
+        return body
+    return body[:_SCAN_HEAD] + "\n" + body[-_SCAN_TAIL:]
 
 
 class VerboseErrorsCheck(PassiveCheck):
@@ -39,7 +61,7 @@ class VerboseErrorsCheck(PassiveCheck):
         response = exchange.response
         if response is None or not response.body:
             return []
-        body = response.body
+        body = _scan_window(response.body)
         for label, pattern in _STRONG:
             match = pattern.search(body)
             if match is None:

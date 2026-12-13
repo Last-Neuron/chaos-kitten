@@ -33,10 +33,14 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import unquote
 
 from chaos_kitten.ingest.errors import SpecError
-from chaos_kitten.ingest.refs import RefResolver, is_marker
+from chaos_kitten.ingest.jsonpointer import escape_token, unescape_token
+from chaos_kitten.ingest.refs import DISCRIMINATOR_VALUE_KEY, RefResolver, is_marker
 from chaos_kitten.ingest.schemas import (
+    BODY_ENCODING_KEY,
+    PARAM_CONTENT_TYPE_KEY,
     NormalizeCache,
     normalize_schema,
     swagger_param_schema,
@@ -75,6 +79,11 @@ _MAX_TEXT: Final = 4_096
 _MAX_TAGS: Final = 32
 _MAX_WARNINGS: Final = 500
 _XML_TYPES: Final = frozenset({"application/xml", "text/xml"})
+_MAX_NAMED_SCHEMAS: Final = 10_000
+_MAX_DISCRIMINATORS: Final = 20
+_MAX_ENCODINGS: Final = 500
+_FORM: Final = "application/x-www-form-urlencoded"
+_MAX_INHERITANCE_DEPTH: Final = 8
 
 
 # --------------------------------------------------------------------------- helpers
@@ -212,6 +221,7 @@ class _OpenAPIParser:
 
     def parse(self) -> ApiSurface:
         info = self.resolve_dict(self.doc.get("info")) or {}
+        self._annotate_discriminators()
         self.schemes = self._security_schemes()
         global_security = self._security(self.doc.get("security"), "global security")
         doc_servers = self._doc_servers()
@@ -231,6 +241,88 @@ class _OpenAPIParser:
             global_security=global_security[0] if global_security else None,
             warnings=self.warnings,
         )
+
+    def _annotate_discriminators(self) -> None:
+        """Record the discriminator value of every named schema of an ``allOf`` hierarchy.
+
+        A ``discriminator`` on a base schema (OpenAPI 3 object form or the
+        Swagger 2.0 string) selects the subtype by name, but ``$ref`` inlining
+        loses schema names. Each named subtype is annotated with its
+        ``mapping`` key (else its name); a base referenced directly gets its
+        own mapping key, else the first mapping key, else its first subtype's
+        value (the base itself is often abstract). Bases that use
+        ``oneOf``/``anyOf`` are annotated per branch by the resolver instead.
+        """
+        prefix = "#/definitions/" if self.swagger else "#/components/schemas/"
+        container = (
+            self.doc.get("definitions")
+            if self.swagger
+            else (self.resolve_dict(self.doc.get("components")) or {}).get("schemas")
+        )
+        if not isinstance(container, dict):
+            return
+        schemas: dict[str, dict[str, Any]] = {}
+        for name, raw in list(container.items())[:_MAX_NAMED_SCHEMAS]:
+            node = self.resolve_dict(raw)
+            if node is not None:
+                schemas[str(name)] = node
+        parents: dict[str, list[str]] = {}
+        children: dict[str, list[str]] = {}
+        for name, node in schemas.items():
+            all_of = node.get("allOf")
+            for part in all_of if isinstance(all_of, list) else []:
+                ref = part.get("$ref") if isinstance(part, dict) else None
+                parent = _named_ref(ref, prefix)
+                if parent in schemas and parent != name:
+                    parents.setdefault(name, []).append(parent)
+                    children.setdefault(parent, []).append(name)
+
+        def own_discriminator(name: str) -> dict[str, str] | None:
+            """``{schema name: mapping key}`` of a usable discriminator base, else None."""
+            node = schemas[name]
+            raw = node.get("discriminator")
+            if not raw or "oneOf" in node or "anyOf" in node:
+                return None
+            mapping: dict[str, str] = {}
+            raw_mapping = raw.get("mapping") if isinstance(raw, dict) else None
+            for key, target in (raw_mapping.items() if isinstance(raw_mapping, dict) else ()):
+                target_name = (
+                    target if isinstance(target, str) and "/" not in target and "#" not in target
+                    else _named_ref(target, prefix)
+                )
+                if target_name is not None:
+                    mapping.setdefault(target_name, str(key))
+            return mapping
+
+        annotations: dict[str, str] = {}
+        for name in schemas:
+            base, mapping = None, None
+            frontier, seen = [name], {name}
+            for _ in range(_MAX_INHERITANCE_DEPTH):  # nearest ancestor with a discriminator
+                next_frontier: list[str] = []
+                for candidate in frontier:
+                    found = own_discriminator(candidate)
+                    if found is not None:
+                        base, mapping = candidate, found
+                        break
+                    for parent in parents.get(candidate, []):
+                        if parent not in seen:
+                            seen.add(parent)
+                            next_frontier.append(parent)
+                if base is not None or not next_frontier:
+                    break
+                frontier = next_frontier
+            if base is None or mapping is None:
+                continue
+            if name != base or name in mapping:
+                annotations[name] = mapping.get(name, name)
+            elif mapping:
+                annotations[name] = next(iter(mapping.values()))
+            else:
+                subtype = next(iter(children.get(name, [])), None)
+                annotations[name] = subtype if subtype is not None else name
+        for name, value in annotations.items():
+            self.resolver.annotate(prefix + escape_token(name), {DISCRIMINATOR_VALUE_KEY: value})
 
     def _doc_servers(self) -> list[str]:
         if self.swagger:
@@ -372,23 +464,36 @@ class _OpenAPIParser:
                     log.debug("skipping %s", label, exc_info=True)
                     self.warn(f"{label}: skipped ({type(exc).__name__}: {str(exc)[:200]})")
                     continue
-                if endpoint is None or endpoint.key in seen:
+                if endpoint is None:
+                    continue
+                if endpoint.key in seen:
+                    self.warn(
+                        f"{label}: same method and path as an earlier operation; "
+                        "this operation was skipped"
+                    )
                     continue
                 seen.add(endpoint.key)
                 endpoints.append(endpoint)
         return endpoints
 
     def _clean_path(self, raw: str) -> str | None:
+        """Validate a path key; a ``?k=v`` / ``#k=v`` operation discriminator is kept.
+
+        RPC-style and AWS (APIs.guru) specs share one path between operations
+        and tell them apart with a query or fragment (``/#Action=RunInstances``,
+        ``/rpc?action=getUser``). It stays in the path key, so every operation
+        keeps its own endpoint key, and becomes a pinned query parameter (see
+        :func:`split_operation_path` and :meth:`_pin_discriminators`).
+        """
         path = raw.strip()
         if not path or _BAD_PATH_CHARS.search(path):
             self.warn(f"ignoring path with invalid characters: {raw[:80]!r}")
             return None
-        if "?" in path or "#" in path:
-            self.warn(f"path {raw[:80]!r} contains a query or fragment; it was stripped")
-            path = re.split(r"[?#]", path, maxsplit=1)[0]
-        if not path.startswith("/"):
-            path = "/" + path
-        return path
+        index = next((i for i, char in enumerate(path) if char in "?#"), len(path))
+        pure, rest = path[:index], path[index:]
+        if not pure.startswith("/"):
+            pure = "/" + pure
+        return pure + (rest if len(rest) > 1 else "")
 
     def _endpoint(
         self,
@@ -406,7 +511,10 @@ class _OpenAPIParser:
         params, body_param, form_params = self._parameters(
             item.get("parameters"), op.get("parameters"), label
         )
-        params = self._reconcile_path_params(path, params, label)
+        pure_path, _separator, discriminators = split_operation_path(path)
+        params = self._reconcile_path_params(pure_path, params, label)
+        if discriminators:
+            params = self._pin_discriminators(params, discriminators)
         if self.swagger:
             request_body = self._swagger_body(body_param, form_params, op, label)
         else:
@@ -482,13 +590,20 @@ class _OpenAPIParser:
         return params, body_param, form_params
 
     def _parameter(self, name: str, location: ParamLocation, p: dict[str, Any]) -> Parameter:
+        example = self._example(p)
         if self.swagger:
             schema = self.schema(swagger_param_schema(p))
         elif isinstance(p.get("schema"), dict):
             schema = self.schema(p["schema"])
         elif isinstance(p.get("content"), dict) and p["content"]:
-            media = self.resolve_dict(next(iter(p["content"].values()))) or {}
+            # ``content`` instead of ``schema``: the value is serialized as that
+            # media type (``filter={"a":1}``), never exploded into style pairs.
+            media_type = str(next(iter(p["content"])))
+            media = self.resolve_dict(p["content"][media_type]) or {}
             schema = self.schema(media.get("schema"))
+            schema[PARAM_CONTENT_TYPE_KEY] = normalize_media_type(media_type)
+            if example is None:
+                example = self._example(media)
         else:
             schema = {}
         for key in ("style", "explode", "allowReserved"):
@@ -499,7 +614,7 @@ class _OpenAPIParser:
             location=location,
             required=location == ParamLocation.PATH or p.get("required") is True,
             schema=schema,
-            example=self._example(p),
+            example=example,
             description=_text(p.get("description"), 1000),
         )
 
@@ -540,6 +655,39 @@ class _OpenAPIParser:
                 declared.add(name)
         return result
 
+    @staticmethod
+    def _pin_discriminators(
+        params: list[Parameter], pairs: list[tuple[str, str]]
+    ) -> list[Parameter]:
+        """Pin the parameters a path-key discriminator (``#Action=X``) fixes.
+
+        A declared query/header/cookie parameter of that name gets the value
+        as its (required) example; otherwise a required query parameter
+        restricted to that value is added.
+        """
+        result = list(params)
+        for name, value in pairs:
+            for index, param in enumerate(result):
+                same_name = (
+                    param.name.lower() == name.lower()
+                    if param.location == ParamLocation.HEADER
+                    else param.name == name
+                )
+                if param.location != ParamLocation.PATH and same_name:
+                    result[index] = param.model_copy(update={"required": True, "example": value})
+                    break
+            else:
+                result.append(
+                    Parameter(
+                        name=name,
+                        location=ParamLocation.QUERY,
+                        required=True,
+                        schema={"type": "string", "enum": [value]},
+                        example=value,
+                    )
+                )
+        return result
+
     # -- request bodies ---------------------------------------------------------
 
     def _request_body(self, raw: Any, label: str) -> RequestBody | None:
@@ -556,15 +704,45 @@ class _OpenAPIParser:
         preferred = prefer_media(media_types)
         media = self.resolve_dict(content[preferred]) or {}
         normalized = normalize_media_type(preferred)
+        schema = self.schema(media.get("schema"))
+        encoding = self._encoding(media.get("encoding"))
+        if encoding and (normalized.startswith("multipart/") or normalized == _FORM):
+            schema[BODY_ENCODING_KEY] = encoding
         return RequestBody(
             media_type=normalized,
-            schema=self.schema(media.get("schema")),
+            schema=schema,
             required=body.get("required") is True,
             example=self._example(media),
             alternative_media_types=_unique(
                 normalize_media_type(mt) for mt in media_types if mt != preferred
             ),
         )
+
+    def _encoding(self, raw: Any) -> dict[str, dict[str, Any]]:
+        """The Encoding Object map of a form/multipart body, sanitized.
+
+        Kept per property: ``style`` / ``explode`` / ``allowReserved`` (how a
+        urlencoded value is serialized, e.g. Stripe's ``deepObject``) and
+        ``contentType`` (multipart part type, or JSON text for a form field).
+        """
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for name, entry in list(raw.items())[:_MAX_ENCODINGS]:
+            entry = self.resolve_dict(entry)
+            if entry is None:
+                continue
+            kept: dict[str, Any] = {}
+            if isinstance(entry.get("style"), str):
+                kept["style"] = entry["style"]
+            for flag in ("explode", "allowReserved"):
+                if isinstance(entry.get(flag), bool):
+                    kept[flag] = entry[flag]
+            if isinstance(entry.get("contentType"), str) and entry["contentType"].strip():
+                kept["contentType"] = entry["contentType"].strip()[:200]
+            if kept:
+                out[str(name)] = kept
+        return out
 
     def _consumes(self, op: dict[str, Any]) -> list[str]:
         raw = op.get("consumes") if isinstance(op.get("consumes"), list) else self.doc.get("consumes")
@@ -625,6 +803,34 @@ class _OpenAPIParser:
         )
 
 
+def split_operation_path(path: str) -> tuple[str, str, list[tuple[str, str]]]:
+    """Split a path key into ``(path, "?" | "#" | "", discriminator pairs)``.
+
+    ``/#Action=RunInstances`` gives ``("/", "#", [("Action", "RunInstances")])``
+    and ``/rpc?action=get&v=2`` gives ``("/rpc", "?", [("action", "get"), ("v", "2")])``.
+    Pairs without ``=`` or with an empty name are ignored (a bare ``#section``
+    still distinguishes the key but pins nothing).
+    """
+    index = min((i for i in (path.find("?"), path.find("#")) if i >= 0), default=-1)
+    if index < 0:
+        return path, "", []
+    pairs: list[tuple[str, str]] = []
+    for chunk in path[index + 1 :].replace("#", "&").split("&")[:_MAX_DISCRIMINATORS]:
+        name, sep, value = chunk.partition("=")
+        name, value = unquote(name).strip(), unquote(value)
+        if sep and name and not _TEMPLATE_PARAM.search(chunk):
+            pairs.append((name, value))
+    return path[:index], path[index], pairs
+
+
+def _named_ref(ref: Any, prefix: str) -> str | None:
+    """``Cat`` for ``#/components/schemas/Cat`` (``prefix`` = the named-schema container)."""
+    if not isinstance(ref, str) or not ref.startswith(prefix):
+        return None
+    rest = unquote(ref[len(prefix) :])
+    return unescape_token(rest) if rest and "/" not in rest else None
+
+
 def _unique(values: Any) -> list[str]:
     out: list[str] = []
     for value in values:
@@ -679,4 +885,5 @@ __all__ = [
     "normalize_media_type",
     "parse_openapi",
     "prefer_media",
+    "split_operation_path",
 ]

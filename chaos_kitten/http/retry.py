@@ -6,7 +6,11 @@ Design rules (each one fixes a bug in the pre-1.0 executor):
   valid HTTP-date are accepted (``inf``, ``nan``, ``-5``, ``1e9`` → ``None``).
 * A server may not stall the scanner: a ``Retry-After`` above
   ``max_retry_after`` is *not* slept; the request gives up (``RATE_LIMITED``
-  for 429) and the whole host is paused for ``max_retry_after`` instead.
+  for 429) and a pause of ``max_retry_after`` is suggested instead. The
+  executor applies a suggested pause to the whole host only while a short,
+  retried pause helps; a give-up or an endpoint that stays throttled only
+  holds back *that endpoint* (``HttpExecutor._apply_throttle``), so one
+  locked-out login cannot stall the scan of every other endpoint.
 * Backoff uses *full jitter* clamped **after** jitter, so it never exceeds
   ``max_backoff``.
 * 429 and 503 are retried for any method (the server did not process the
@@ -80,7 +84,8 @@ class RetryDecision:
 
     retry: bool
     delay: float = 0.0
-    #: Pause the whole host for this many seconds (429/503), whether or not we retry.
+    #: Suggested pause in seconds (429/503), whether or not we retry. The
+    #: executor decides whether it applies to the whole host or one endpoint.
     pause_host: float = 0.0
     #: Error kind to report when giving up on a retryable status (429 → RATE_LIMITED).
     give_up: ErrorKind | None = None

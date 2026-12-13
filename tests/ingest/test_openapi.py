@@ -658,8 +658,12 @@ class TestEndpoints:
         )
         surface = parse_openapi(doc)
         keys = [e.key for e in surface.endpoints]
-        assert keys == ["GET /ok", "GET /q", "GET /noslash"]
+        # A query in a path key is an operation discriminator: kept in the key
+        # and pinned as a required query parameter.
+        assert keys == ["GET /ok", "GET /q?x=1", "GET /noslash"]
         assert any("invalid characters" in w for w in surface.warnings)
+        pinned = surface.endpoints[1].parameters
+        assert [(p.name, p.location, p.required, p.example) for p in pinned] == [("x", ParamLocation.QUERY, True, "1")]
 
     def test_integer_keys_and_non_dict_items(self) -> None:
         doc = safe_load_document(
@@ -731,3 +735,219 @@ class TestEndpoints:
         assert body is not None
         assert "SECRET" not in str(body.json_schema)
         assert any("outside the spec directory" in w for w in surface.warnings)
+
+
+# --------------------------------------------------------------------------- review regressions
+
+
+class TestOperationDiscriminators:
+    """Path keys with ``?k=v`` / ``#k=v`` (AWS on APIs.guru, RPC gateways) stay distinct."""
+
+    ACTIONS = ("DescribeInstances", "StartInstances", "StopInstances")
+
+    def aws(self) -> ApiSurface:
+        paths = {
+            f"/#Action={a}": {
+                "get": op(
+                    operationId=f"GET_{a}",
+                    parameters=[
+                        {"name": "Action", "in": "query", "required": True, "schema": {"type": "string", "enum": [a]}},
+                        {"name": "InstanceId", "in": "query", "required": True, "schema": {"type": "string"}},
+                    ],
+                ),
+                "post": op(operationId=f"POST_{a}"),
+            }
+            for a in self.ACTIONS
+        }
+        paths["/rpc?action=listUsers"] = {"get": op(operationId="listUsers")}
+        paths["/rpc?action=getUser"] = {
+            "get": op(operationId="getUser", parameters=[{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}])
+        }
+        return parse_openapi(spec(paths))
+
+    def test_every_operation_is_kept(self) -> None:
+        surface = self.aws()
+        assert len(surface.endpoints) == 2 * len(self.ACTIONS) + 2
+        assert len({e.key for e in surface.endpoints}) == len(surface.endpoints)
+        assert "GET /#Action=StopInstances" in [e.key for e in surface.endpoints]
+        assert [e.operation_id for e in surface.endpoints if e.path.startswith("/rpc")] == ["listUsers", "getUser"]
+        assert not surface.warnings
+
+    def test_declared_parameter_is_pinned(self) -> None:
+        get = endpoint(self.aws(), "GET", "/#Action=StartInstances")
+        action = param(get, "Action", ParamLocation.QUERY)
+        assert action.required is True and action.example == "StartInstances"
+
+    def test_undeclared_discriminator_becomes_a_pinned_query_parameter(self) -> None:
+        post = endpoint(self.aws(), "POST", "/#Action=StopInstances")
+        action = param(post, "Action", ParamLocation.QUERY)
+        assert action.required is True
+        assert action.example == "StopInstances"
+        assert action.json_schema == {"type": "string", "enum": ["StopInstances"]}
+        rpc = endpoint(self.aws(), "GET", "/rpc?action=getUser")
+        assert [(p.name, p.location) for p in rpc.parameters] == [("id", ParamLocation.QUERY), ("action", ParamLocation.QUERY)]
+
+    def test_header_discriminator_matches_declared_header(self) -> None:
+        doc = spec({"/#X-Amz-Target=Svc.Op": {"post": op(parameters=[{"name": "x-amz-target", "in": "header", "schema": {"type": "string"}}])}})
+        post = parse_openapi(doc).endpoints[0]
+        assert [(p.name, p.location, p.required, p.example) for p in post.parameters] == [
+            ("x-amz-target", ParamLocation.HEADER, True, "Svc.Op")
+        ]
+
+    def test_path_template_with_discriminator(self) -> None:
+        doc = spec({"/c/{id}?op=get": {"get": op(parameters=[{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}])}})
+        ep = parse_openapi(doc).endpoints[0]
+        assert ep.key == "GET /c/{id}?op=get"
+        assert [(p.name, p.location) for p in ep.parameters] == [("id", ParamLocation.PATH), ("op", ParamLocation.QUERY)]
+
+    def test_true_duplicates_warn_instead_of_silently_dropping(self) -> None:
+        surface = parse_openapi(spec({"/a": {"get": op(operationId="first")}, "/a?": {"get": op(operationId="second")}}))
+        assert [(e.key, e.operation_id) for e in surface.endpoints] == [("GET /a", "first")]
+        assert any("same method and path" in w for w in surface.warnings)
+
+    def test_plain_paths_are_unaffected(self) -> None:
+        surface = parse_openapi(spec({"/a": {"get": op()}, "/b": {"get": op()}}))
+        assert [e.key for e in surface.endpoints] == ["GET /a", "GET /b"]
+        assert not surface.warnings
+        assert all(not e.parameters for e in surface.endpoints)
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("/a", ("/a", "", [])),
+            ("/a?x=1&y=2", ("/a", "?", [("x", "1"), ("y", "2")])),
+            ("/#Action=X", ("/", "#", [("Action", "X")])),
+            ("/a?x=1#y=2", ("/a", "?", [("x", "1"), ("y", "2")])),
+            ("/a?flag", ("/a", "?", [])),
+            ("/a?=1", ("/a", "?", [])),
+            ("/a?x=%2F", ("/a", "?", [("x", "/")])),
+            ("/a?x={v}", ("/a", "?", [])),
+        ],
+    )
+    def test_split_operation_path(self, raw: str, expected: tuple[str, str, list[tuple[str, str]]]) -> None:
+        from chaos_kitten.ingest.openapi import split_operation_path
+
+        assert split_operation_path(raw) == expected
+
+
+class TestContentParameters:
+    """``content``-encoded parameters keep their name and example (OAS 3 ``content`` map)."""
+
+    FILTER_SCHEMA = {"type": "object", "properties": {"type": {"type": "string"}, "color": {"type": "string"}}}
+
+    def test_json_query_parameter(self) -> None:
+        media = {"schema": self.FILTER_SCHEMA, "example": {"type": "t-shirt", "color": "blue"}}
+        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "content": {"application/json": media}}])}})
+        filt = param(parse_openapi(doc).endpoints[0], "filter", ParamLocation.QUERY)
+        assert filt.json_schema["x-content-type"] == "application/json"
+        assert filt.example == {"type": "t-shirt", "color": "blue"}
+
+    def test_example_from_media_examples(self) -> None:
+        media = {"schema": self.FILTER_SCHEMA, "examples": {"one": {"value": {"type": "a", "color": "b"}}}}
+        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "content": {"application/json; charset=utf-8": media}}])}})
+        filt = param(parse_openapi(doc).endpoints[0], "filter")
+        assert filt.json_schema["x-content-type"] == "application/json"
+        assert filt.example == {"type": "a", "color": "b"}
+
+    def test_schema_parameters_have_no_content_type(self) -> None:
+        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "schema": self.FILTER_SCHEMA}])}})
+        assert "x-content-type" not in param(parse_openapi(doc).endpoints[0], "filter").json_schema
+
+
+class TestPolymorphism:
+    """Discriminated bodies use a mapping key or a schema name, never a placeholder."""
+
+    PET = {
+        "type": "object",
+        "required": ["petType", "name"],
+        "properties": {"petType": {"type": "string"}, "name": {"type": "string"}},
+    }
+
+    def components(self, **extra: Any) -> dict[str, Any]:
+        return {
+            "schemas": {
+                "Pet": self.PET,
+                "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"type": "object", "properties": {"hunts": {"type": "boolean"}}}]},
+                "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"type": "object", "properties": {"packSize": {"type": "integer"}}}]},
+                **extra,
+            }
+        }
+
+    def body_for(self, schema: dict[str, Any], **extra: Any) -> Any:
+        from chaos_kitten.planning import build_baseline_request
+
+        doc = spec(
+            {"/pets": {"post": op(requestBody={"content": {"application/json": {"schema": schema}}})}},
+            components=self.components(**extra),
+        )
+        surface = parse_openapi(doc)
+        request = build_baseline_request(surface.endpoints[0], surface=surface)
+        assert request.body is not None
+        return request.body.value
+
+    ONE_OF = [{"$ref": "#/components/schemas/Cat"}, {"$ref": "#/components/schemas/Dog"}]
+
+    def test_mapping_key(self) -> None:
+        mapping = {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}
+        body = self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": mapping}})
+        assert body["petType"] == "cat"
+        assert "hunts" in body
+
+    def test_bare_name_mapping(self) -> None:
+        body = self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": {"kitty": "Cat"}}})
+        assert body["petType"] == "kitty"
+
+    def test_schema_name_without_mapping(self) -> None:
+        assert self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType"}})["petType"] == "Cat"
+
+    def test_allof_inheritance_from_base_discriminator(self) -> None:
+        pet = {**self.PET, "discriminator": {"propertyName": "petType", "mapping": {"c": "#/components/schemas/Cat"}}}
+        doc = spec(
+            {"/cats": {"post": op(requestBody={"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Cat"}}}})}},
+            components={"schemas": {"Pet": pet, "Cat": self.components()["schemas"]["Cat"]}},
+        )
+        from chaos_kitten.planning import build_baseline_request
+
+        surface = parse_openapi(doc)
+        body = build_baseline_request(surface.endpoints[0], surface=surface).body
+        assert body is not None and body.value["petType"] == "c"
+
+    def test_swagger2_string_discriminator(self) -> None:
+        from chaos_kitten.planning import build_baseline_request
+
+        doc = {
+            "swagger": "2.0",
+            "info": {"title": "t", "version": "1"},
+            "paths": {
+                "/pets": {"post": {"parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Pet"}}], "responses": {"201": {"description": "ok"}}}},
+                "/cats": {"post": {"parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Cat"}}], "responses": {"201": {"description": "ok"}}}},
+            },
+            "definitions": {
+                "Pet": {**self.PET, "discriminator": "petType"},
+                "Cat": {"allOf": [{"$ref": "#/definitions/Pet"}, {"type": "object", "properties": {"hunts": {"type": "boolean"}}}]},
+            },
+        }
+        surface = parse_openapi(doc)
+        values = {e.path: build_baseline_request(e, surface=surface).body.value["petType"] for e in surface.endpoints}  # type: ignore[union-attr]
+        assert values == {"/pets": "Cat", "/cats": "Cat"}
+
+    def test_enum_pinned_property_is_respected(self) -> None:
+        cat = {"type": "object", "properties": {"petType": {"type": "string", "enum": ["feline"]}, "name": {"type": "string"}}}
+        body = self.body_for(
+            {"oneOf": [{"$ref": "#/components/schemas/Feline"}], "discriminator": {"propertyName": "petType"}},
+            Feline=cat,
+        )
+        assert body["petType"] == "feline"
+
+    def test_mapping_key_allowed_by_enum(self) -> None:
+        pet = {**self.PET, "properties": {**self.PET["properties"], "petType": {"type": "string", "enum": ["dog", "cat"]}}}
+        mapping = {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}
+        body = self.body_for(
+            {"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": mapping}},
+            Pet=pet,
+        )
+        assert body["petType"] == "cat"
+
+    def test_non_polymorphic_body_is_untouched(self) -> None:
+        body = self.body_for({"$ref": "#/components/schemas/Pet"})
+        assert body["petType"] != "Cat" and body["petType"] != "cat"

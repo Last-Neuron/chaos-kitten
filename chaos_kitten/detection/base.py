@@ -40,6 +40,8 @@ CheckScope = Literal["injection", "endpoint", "phase"]
 
 SendFn = Callable[[RequestSpec], Awaitable[Exchange]]
 BurstFn = Callable[[Sequence[RequestSpec]], Awaitable[list[Exchange]]]
+#: ``identity name -> the token value it currently sends`` (``None`` if unknown).
+CredentialLookup = Callable[[str], Awaitable["str | None"]]
 
 #: Payload budget per intensity (``ctx.max_payloads()``).
 _PAYLOAD_CAPS: Final[dict[str, int]] = {"low": 3, "medium": 10, "high": 10_000}
@@ -61,6 +63,10 @@ class CheckContext:
             means an unauthenticated scan.
         baselines: benign exchange per ``endpoint.key`` (default identity).
         log: a logger adapter for the scan.
+        credential_lookup: optional ``async (identity) -> token`` giving the
+            credential an identity *currently* sends, including tokens obtained
+            at runtime by ``login`` / ``oauth2_client_credentials`` identities
+            (see :meth:`identity_token`). ``None`` → static config values only.
     """
 
     config: ChaosKittenConfig
@@ -73,6 +79,33 @@ class CheckContext:
     log: logging.LoggerAdapter[logging.Logger] = field(
         default_factory=lambda: logging.LoggerAdapter(logger, {})
     )
+    credential_lookup: CredentialLookup | None = None
+
+    async def identity_token(self, identity: str = "default") -> str | None:
+        """The token value ``identity`` authenticates with, when it is observable.
+
+        Asks :attr:`credential_lookup` first (live runtime tokens); otherwise
+        falls back to the static configuration: a ``bearer`` token or a header
+        ``api_key`` value. Returns ``None`` for identities whose credential is
+        not a token or not known (e.g. a ``login`` identity when no lookup is
+        wired). Never raises.
+        """
+        if self.credential_lookup is not None:
+            try:
+                live = await self.credential_lookup(identity)
+            except Exception as exc:  # a broken hook must not break a check
+                self.log.debug("credential lookup for %r failed: %s", identity, exc)
+                live = None
+            if live:
+                return live
+        cfg = self.config.auth.identities.get(identity)
+        if cfg is None:
+            return None
+        if cfg.type == "bearer" and cfg.token is not None:
+            return cfg.token.get_secret_value().strip() or None
+        if cfg.type == "api_key" and cfg.value is not None and cfg.location == ParamLocation.HEADER:
+            return cfg.value.get_secret_value().strip() or None
+        return None
 
     def baseline(self, endpoint_key: str) -> Exchange | None:
         """The cached benign response for ``endpoint_key`` (default identity)."""
@@ -324,6 +357,7 @@ __all__ = [
     "BurstFn",
     "CheckContext",
     "CheckScope",
+    "CredentialLookup",
     "Intensity",
     "PassiveCheck",
     "SendFn",

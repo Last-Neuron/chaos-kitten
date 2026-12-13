@@ -484,3 +484,41 @@ class TestHelpers:
     def test_iter_postman_requests(self) -> None:
         names = [i["name"] for i in iter_postman_requests(load_fixture("postman-collection.json"))]
         assert names == ["GraphQL", "Login", "Get User", "Update User (apikey auth)", "Upload Avatar"]
+
+
+class TestVariableSyntaxPerformance:
+    HUGE = 2 * 1024 * 1024
+
+    def test_spaced_variable_names_resolve(self) -> None:
+        doc = collection(request(url="{{ host }}/x?q={{  term }}"), variable=[{"key": "host", "value": "https://h.example"}, {"key": "term", "value": "kittens"}])
+        surface = parse_postman(doc)
+        assert surface.servers == ["https://h.example"]
+        assert [(p.name, p.example) for p in surface.endpoints[0].parameters] == [("q", "kittens")]
+
+    def test_over_long_variable_name_is_not_a_variable(self) -> None:
+        name = "v" * 600
+        doc = collection(request(url="https://h.example/x?q={{" + name + "}}"), variable=[{"key": name, "value": "kittens"}])
+        surface = parse_postman(doc)
+        assert len(surface.endpoints) == 1
+
+    @pytest.mark.parametrize("filler", [" ", "{{ ", "{ ", "}}{{", "{{a", " }"])
+    def test_hostile_text_is_linear(self, filler: str) -> None:
+        import time
+
+        from chaos_kitten.ingest.postman import _VAR
+
+        text = "{{" + filler * (self.HUGE // len(filler))
+        started = time.perf_counter()
+        _VAR.search(text)
+        _VAR.sub("", text)
+        assert time.perf_counter() - started < 0.5
+
+    def test_hostile_collection_parses_quickly(self) -> None:
+        import time
+
+        doc = collection(
+            request(url="https://h.example/x?q={{" + " " * self.HUGE, header=[{"key": "X-A", "value": "{{" + " " * 100_000}]),
+        )
+        started = time.perf_counter()
+        parse_postman(doc)
+        assert time.perf_counter() - started < 0.5

@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from urllib.parse import quote
+from urllib.parse import quote, unquote_plus
 
 import httpx
 
@@ -105,6 +105,20 @@ class BuiltUrl:
             return self
         query = extra if not self.query else f"{self.query}&{extra}"
         return replace(self, query=query)
+
+    def without_query_params(self, names: Iterable[str]) -> BuiltUrl:
+        """Drop query parameters named ``names`` (case-insensitive, decoded)."""
+        wanted = {n.lower() for n in names if n}
+        if not self.query or not wanted:
+            return self
+        kept = [
+            part
+            for part in self.query.split("&")
+            if unquote_plus(part.split("=", 1)[0]).lower() not in wanted
+        ]
+        if len(kept) == len(self.query.split("&")):
+            return self
+        return replace(self, query="&".join(kept) if kept else None)
 
     def with_raw_query_suffix(self, suffix: str) -> str:
         """``display`` with an already-formatted query suffix appended (for records)."""

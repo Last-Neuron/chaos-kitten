@@ -16,6 +16,11 @@ kind                        severity  meaning
 ``param_added``             low/med.  new parameter (medium if debug/admin-like)
 ==========================  ========  =============================================
 
+Request fields are compared by path through nested objects, arrays and
+``oneOf``/``anyOf``/``allOf`` branches (``user.role``, GraphQL ``input.isAdmin``,
+``data.attributes.admin``); a new subtree is reported once, at its top, and
+is medium when any field inside it looks privileged.
+
 Everything else (removed endpoints, type changes, response codes...) is
 ``info``. Endpoints are matched by method + path template with parameter
 names ignored, so ``/u/{id}`` and ``/u/{userId}`` are the same endpoint. The
@@ -401,12 +406,81 @@ def _param_changes(old: Endpoint, new: Endpoint) -> list[Change]:
     return changes
 
 
-def _body_fields(endpoint: Endpoint) -> dict[str, Any]:
+_MAX_FIELD_DEPTH: Final = 8
+_MAX_FIELDS: Final = 2_000
+_BRANCH_KEYS: Final = ("oneOf", "anyOf", "allOf")
+
+
+class _Field:
+    """One request-body field: a property path inside the body schema."""
+
+    __slots__ = ("read_only", "required")
+
+    def __init__(self, required: bool, read_only: bool) -> None:
+        self.required = required
+        self.read_only = read_only
+
+
+def _field_name(path: tuple[str, ...]) -> str:
+    """``("user", "role")`` -> ``user.role``; array items are ``[]``."""
+    out = ""
+    for token in path:
+        out += "[]" if token == "[]" else (f".{token}" if out else token)
+    return out
+
+
+def _flatten_fields(
+    schema: Any, prefix: tuple[str, ...], out: dict[tuple[str, ...], _Field], depth: int
+) -> None:
+    """Collect every property path of ``schema`` (nested objects, array items,
+    every ``oneOf``/``anyOf``/``allOf`` branch), bounded in depth and count."""
+    if not isinstance(schema, dict) or depth > _MAX_FIELD_DEPTH or len(out) >= _MAX_FIELDS:
+        return
+    required = set(required_names(schema))
+    for name, prop in object_properties(schema).items():
+        if len(out) >= _MAX_FIELDS:
+            return
+        path = (*prefix, name)
+        existing = out.get(path)
+        field = _Field(name in required, prop.get("readOnly") is True)
+        if existing is not None:  # same field in several branches
+            field.required = field.required and existing.required
+            field.read_only = field.read_only and existing.read_only
+        out[path] = field
+        _flatten_fields(prop, path, out, depth + 1)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        _flatten_fields(items, (*prefix, "[]"), out, depth + 1)
+    additional = schema.get("additionalProperties")
+    if isinstance(additional, dict):
+        _flatten_fields(additional, (*prefix, "*"), out, depth + 1)
+    for key in _BRANCH_KEYS:
+        branches = schema.get(key)
+        for branch in branches if isinstance(branches, list) else []:
+            _flatten_fields(branch, prefix, out, depth + 1)
+
+
+def _body_fields(endpoint: Endpoint) -> dict[tuple[str, ...], _Field]:
+    """Every request field, top-level and nested (GraphQL ``input:`` objects,
+    ``{"user": {...}}`` wrappers, JSON:API ``data.attributes``, union branches)."""
     if endpoint.graphql is not None:
-        return object_properties(endpoint.graphql.variables_schema)
-    if endpoint.request_body is None:
+        schema: Any = endpoint.graphql.variables_schema
+    elif endpoint.request_body is not None:
+        schema = endpoint.request_body.json_schema
+    else:
         return {}
-    return object_properties(endpoint.request_body.json_schema)
+    out: dict[tuple[str, ...], _Field] = {}
+    _flatten_fields(schema, (), out, 0)
+    return out
+
+
+def _privileged_subtrees(added: set[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    """Paths that are, or contain, an added field with a privilege-like name."""
+    marked: set[tuple[str, ...]] = set()
+    for path in added:
+        if path[-1] not in ("[]", "*") and _privileged(path[-1]):
+            marked.update(path[:end] for end in range(1, len(path) + 1))
+    return marked
 
 
 def _body_changes(old: Endpoint, new: Endpoint) -> list[Change]:
@@ -427,19 +501,27 @@ def _body_changes(old: Endpoint, new: Endpoint) -> list[Change]:
             )
         )
     old_fields, new_fields = _body_fields(old), _body_fields(new)
-    required = set(required_names(new.request_body.json_schema)) if new.request_body else set()
-    for name in sorted(new_fields.keys() - old_fields.keys()):
-        if new_fields[name].get("readOnly") is True:
+    added = {path for path in new_fields.keys() - old_fields.keys() if not new_fields[path].read_only}
+    # Report the topmost new field of each new subtree; a privilege-like name
+    # anywhere inside it (``settings.isAdmin``) raises its severity.
+    privileged = _privileged_subtrees(added)
+    for path in sorted(added):
+        if path[:-1] in added:
             continue
+        name = _field_name(path)
         changes.append(
             Change(
                 kind=ChangeKind.BODY_FIELD_ADDED,
-                severity=Severity.MEDIUM if _privileged(name) else Severity.LOW,
-                detail=f"new request field {name!r}" + (" (required)" if name in required else ""),
+                severity=Severity.MEDIUM if path in privileged else Severity.LOW,
+                detail=f"new request field {name!r}" + (" (required)" if new_fields[path].required else ""),
                 name=name,
             )
         )
-    for name in sorted(old_fields.keys() - new_fields.keys()):
+    removed = old_fields.keys() - new_fields.keys()
+    for path in sorted(removed):
+        if path[:-1] in removed:
+            continue
+        name = _field_name(path)
         changes.append(
             Change(
                 kind=ChangeKind.BODY_FIELD_REMOVED,

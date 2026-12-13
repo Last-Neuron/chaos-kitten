@@ -8,10 +8,12 @@ confidence: firm
 description: >-
   Detects open (unvalidated) redirects where a user-supplied URL controls where
   the server sends the client. The open_redirect check targets URL-like fields,
-  sends a canary destination, follows no redirects, and raises a finding only
-  when the response's Location header points at the attacker-controlled canary
-  host. The canary is a reserved example host, so nothing is ever directed at a
-  real third party.
+  sends a canary destination, follows no redirects, resolves the response's
+  Location header the way a browser does, and raises a finding only when the
+  browser would land on the attacker-controlled canary host (a same-origin
+  redirect that merely mentions the canary, such as a login bounce, does not
+  count). The canary is a reserved example host, so nothing is ever directed
+  at a real third party.
 cwe:
   - CWE-601
 owasp:
@@ -20,20 +22,27 @@ owasp:
 targets:
   locations: [query, body]
   json_types: [string]
+  # Field names are matched against the snake_case form of the parameter
+  # (returnTo -> return_to, callbackUrl -> callback_url) and the raw name.
+  # Precise URL-ish names only: a broad glob such as "*to*" would also hit
+  # token, total or photo.
   fields:
     - "*redirect*"
-    - "*url*"
-    - "*uri*"
-    - "*next*"
-    - "*return*"
-    - "*returnurl*"
-    - "*dest*"
-    - "*destination*"
-    - "*continue*"
-    - "*target*"
-    - "*callback*"
-    - "*goto*"
-    - "*to*"
+    - "url"
+    - "*_url"
+    - "uri"
+    - "*_uri"
+    - "next"
+    - "return"
+    - "return_to"
+    - "continue"
+    - "goto"
+    - "go_to"
+    - "dest"
+    - "destination"
+    - "callback"
+    - "target"
+    - "to"
 # Canary host is the reserved example.com / .invalid space. The check compares
 # the resolved Location host against the canary; the forms below cover absolute
 # URLs, scheme-relative URLs and parser-confusion bypasses.

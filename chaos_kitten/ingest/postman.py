@@ -42,7 +42,10 @@ from chaos_kitten.models.surface import (
     SecurityScheme,
 )
 
-_VAR: Final = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+# Linear-time on hostile text: no quantifier competes with another (a lazy
+# body between ``\s*`` runs was cubic on ``{{`` + 4 KB of spaces); callers
+# strip the captured name.
+_VAR: Final = re.compile(r"\{\{([^{}]{1,512})\}\}")
 _SCHEME: Final = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 # Scheme (literal or templated) and authority of a raw URL: everything up to
 # the first "/", "?" or "#" that is not part of "://".

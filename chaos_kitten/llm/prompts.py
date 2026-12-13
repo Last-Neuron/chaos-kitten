@@ -71,6 +71,11 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),  # Google API key
     re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
 )
+# Long opaque tokens (API keys, session ids): hex strings of 32+ characters and
+# 40+ character mixed-case alphanumeric runs. The look-arounds make each run be
+# scanned once (linear time); the callback decides what looks random enough.
+_OPAQUE_RE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])")
+_HEX_RE = re.compile(r"[0-9a-fA-F]+")
 _SECRET_KV_RE = re.compile(
     r"(?i)([\"']?\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|"
     r"refresh[_-]?token|token|authorization|client[_-]?secret|private[_-]?key|"
@@ -89,10 +94,34 @@ def truncate(text: str, limit: int) -> str:
     return f"{text[:limit]}…[truncated {len(text) - limit} chars]"
 
 
+def _looks_opaque(token: str) -> bool:
+    has_digit = any(c.isdigit() for c in token)
+    has_lower = any(c.islower() for c in token)
+    if _HEX_RE.fullmatch(token):
+        return has_digit and any(c.isalpha() for c in token)
+    separators = token.count("-") + token.count("_")
+    return (
+        len(token) >= 40
+        and has_digit
+        and has_lower
+        and any(c.isupper() for c in token)
+        and separators * 10 <= len(token)
+    )
+
+
 def redact_secrets(text: str) -> str:
-    """Mask likely credentials so they are not sent to an LLM provider."""
+    """Mask likely credentials so they are not sent to an LLM provider.
+
+    Known token formats, ``password=…``-style pairs and long opaque tokens
+    (32+ hex characters, 40+ random-looking alphanumerics) are masked. The
+    scan's own configured secrets are masked separately, by value
+    (:class:`~chaos_kitten.llm.assistant.Assistant` ``secrets``).
+    """
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub("[REDACTED]", text)
+    text = _OPAQUE_RE.sub(
+        lambda m: "[REDACTED]" if _looks_opaque(m.group(0)) else m.group(0), text
+    )
     return _SECRET_KV_RE.sub(lambda m: f"{m.group(1)}[REDACTED]", text)
 
 

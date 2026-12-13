@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import time
 from typing import Any
 
 import pytest
@@ -123,7 +124,16 @@ class TestSdl:
         surface = parse_graphql_sdl("type Query { a: Int }", endpoint_path="api/gql")
         assert surface.endpoints[0].key == "POST /api/gql#query.a"
 
-    @pytest.mark.parametrize("sdl", ["type Query {", "type Query { a: Nope }", "schema { query: Missing }"])
+    @pytest.mark.parametrize(
+        "sdl",
+        [
+            "type Query {",
+            "schema { query: Missing }",
+            "type Query { a: Int } type Query { b: Int }",
+            "type Query { a: Int } extend type Query { a: Int }",
+            "type Query { a: [Int }",
+        ],
+    )
     def test_invalid_sdl(self, sdl: str) -> None:
         with pytest.raises(SpecError):
             parse_graphql_sdl(sdl)
@@ -274,3 +284,108 @@ def test_introspection_query_is_valid_graphql() -> None:
 )
 def test_looks_like_sdl(text: str, expected: bool) -> None:
     assert looks_like_sdl(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("  extend type Query { a: Int }", True),
+        ("\tinput I { a: Int }", True),
+        ("directive @key(fields: String) on OBJECT\ntype Q { a: Int }", True),
+        ("typeQuery { a: Int }", False),
+        ("  \n\t\n  {", False),
+    ],
+)
+def test_looks_like_sdl_variants(text: str, expected: bool) -> None:
+    assert looks_like_sdl(text) is expected
+
+
+@pytest.mark.parametrize("chunk", [" \n", " ", "\t \r\n", "extend ", "extend\t\n"])
+def test_looks_like_sdl_is_linear_on_hostile_input(chunk: str) -> None:
+    text = chunk * (2 * 1024 * 1024 // len(chunk)) + "{"
+    started = time.perf_counter()
+    looks_like_sdl(text)
+    assert time.perf_counter() - started < 0.5
+
+
+# --------------------------------------------------------------------------- SDL dialects
+
+FEDERATION_2 = """
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@shareable"])
+
+type Product @key(fields: "id") {
+  id: ID!
+  name: String @shareable
+}
+
+type Query { product(id: ID!): Product  topProducts(first: Int = 5): [Product] }
+type Mutation { updatePrice(id: ID!, price: Int!): Product }
+"""
+
+FEDERATION_1 = """
+extend type Query { me: User }
+type User @key(fields: "id") { id: ID! username: String }
+extend type Product @key(fields: "upc") { upc: String! @external reviews: [Review] }
+type Review { body: String author: User @provides(fields: "username") product: Product }
+extend type Mutation { addReview(upc: String!, body: String): Review }
+"""
+
+APPSYNC = """
+type Todo @aws_cognito_user_pools @aws_iam { id: ID! title: String! createdAt: AWSDateTime! meta: AWSJSON }
+type Query { getTodo(id: ID!): Todo @aws_iam  listTodos(limit: Int): [Todo] }
+type Mutation { createTodo(title: String!, dueAt: AWSDateTime, owner: AWSEmail): Todo @aws_cognito_user_pools }
+type Subscription { onCreateTodo: Todo @aws_subscribe(mutations: ["createTodo"]) }
+schema { query: Query mutation: Mutation subscription: Subscription }
+"""
+
+
+class TestSdlDialects:
+    def test_federation_2_subgraph(self) -> None:
+        surface = parse_graphql_sdl(FEDERATION_2)
+        assert [e.key for e in surface.endpoints] == [
+            "POST /graphql#query.product",
+            "POST /graphql#query.topProducts",
+            "POST /graphql#mutation.updatePrice",
+        ]
+        assert any("ignored undeclared directives" in w and "key" in w and "shareable" in w for w in surface.warnings)
+
+    def test_federation_1_subgraph(self) -> None:
+        surface = parse_graphql_sdl(FEDERATION_1)
+        assert [e.key for e in surface.endpoints] == ["POST /graphql#query.me", "POST /graphql#mutation.addReview"]
+        assert any("'extend' of undefined types" in w for w in surface.warnings)
+
+    def test_appsync(self) -> None:
+        surface = parse_graphql_sdl(APPSYNC)
+        keys = [e.key for e in surface.endpoints]
+        assert keys == ["POST /graphql#query.getTodo", "POST /graphql#query.listTodos", "POST /graphql#mutation.createTodo"]
+        assert any("custom scalars" in w and "AWSDateTime" in w for w in surface.warnings)
+        create = by_field(surface)["mutation.createTodo"].graphql
+        assert create is not None
+        assert "$dueAt: AWSDateTime" in create.document
+        assert "createdAt" in create.document  # custom scalar fields are selectable leaves
+
+    def test_dialect_documents_validate_against_the_real_schema(self) -> None:
+        """Generated documents must be valid for the server, which knows the directives/scalars."""
+        prelude = (
+            "scalar AWSDateTime scalar AWSJSON scalar AWSEmail "
+            "directive @aws_iam on OBJECT | FIELD_DEFINITION "
+            "directive @aws_cognito_user_pools on OBJECT | FIELD_DEFINITION "
+            "directive @aws_subscribe(mutations: [String]) on FIELD_DEFINITION "
+        )
+        schema = build_ast_schema(parse(prelude + APPSYNC))
+        for ep in parse_graphql_sdl(APPSYNC).endpoints:
+            assert ep.graphql is not None
+            assert validate(schema, parse(ep.graphql.document)) == []
+
+    def test_valid_sdl_has_no_dialect_warnings(self) -> None:
+        surface = parse_graphql_sdl("directive @key(fields: String) on OBJECT type T @key(fields: \"id\") { id: ID } type Query { t: T }")
+        assert not any("undeclared" in w or "'extend'" in w for w in surface.warnings)
+
+    def test_undeclared_type_becomes_scalar(self) -> None:
+        surface = parse_graphql_sdl("type Query { a: Nope }")
+        assert [e.key for e in surface.endpoints] == ["POST /graphql#query.a"]
+        assert any("custom scalars: Nope" in w for w in surface.warnings)
+
+    def test_union_and_interface_of_unknown_types_are_dropped(self) -> None:
+        surface = parse_graphql_sdl("type A implements Missing { a: Int } union U = A | Gone type Query { u: U a: A }")
+        assert {e.key for e in surface.endpoints} == {"POST /graphql#query.u", "POST /graphql#query.a"}

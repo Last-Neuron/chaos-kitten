@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from typing import Any, Final
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 _VAR = re.compile(r"\{([^{}]*)\}")
 _SLASHES = re.compile(r"/{2,}")
@@ -47,13 +47,24 @@ def substitute_variables(url: str, variables: Any, warn: Warn) -> str:
 
 
 def normalize_path(path: str) -> str:
-    """``""``, ``/``, ``v1/`` -> ``""``, ``""``, ``/v1`` (no trailing slash)."""
-    path = _SLASHES.sub("/", path.strip())
-    if not path or path == "/":
-        return ""
-    if not path.startswith("/"):
-        path = "/" + path
-    return path.rstrip("/")
+    """``""``, ``/``, ``v1/`` -> ``""``, ``""``, ``/v1`` (no trailing slash).
+
+    RFC 3986 dot segments are removed and ``..`` is clamped at the root, so
+    relative server URLs such as ``./``, ``./api/v2`` and ``../v1`` give
+    ``""``, ``/api/v2`` and ``/v1`` (the executor sends request targets
+    verbatim: a literal ``/./`` would reach, and confuse, the server).
+    """
+    segments: list[str] = []
+    for segment in _SLASHES.sub("/", path.strip()).split("/"):
+        decoded = unquote(segment)
+        if segment == "" or decoded == ".":
+            continue
+        if decoded == "..":
+            if segments:
+                segments.pop()
+            continue
+        segments.append(segment)
+    return "/" + "/".join(segments) if segments else ""
 
 
 def server_path(server_url: str) -> str:

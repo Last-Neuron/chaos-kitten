@@ -9,8 +9,11 @@
      percent-decoded, dot-segment-normalised path so ``/api/../LOG%4fUT``
      cannot sneak past ``/logout``.
    * Unless ``destructive_mode`` is on: ``DELETE`` (and ``PURGE``) requests,
-     specs flagged ``destructive=True`` and *method-override* tricks
-     (``X-HTTP-Method-Override: DELETE``, ``?_method=DELETE``) are blocked.
+     specs flagged ``destructive=True`` and *method-override* tricks are
+     blocked — in any carrier: override headers, the query (also one written
+     into the path), form/multipart fields and JSON/GraphQL bodies
+     (``X-HTTP-Method-Override: DELETE``, ``?_method=DELETE``,
+     ``{"_method": "DELETE"}``).
 
 2. *Is there budget left?* (:meth:`SafetyPolicy.try_reserve`) — the
    ``max_requests`` budget counts every request put on the wire (retries and
@@ -27,13 +30,23 @@ without sending them.
 from __future__ import annotations
 
 import fnmatch
+import json
+import re
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote, unquote_plus
 
 from chaos_kitten.config.schema import ChaosKittenConfig, SafetyConfig
-from chaos_kitten.models.http import ErrorKind, FormBody, RequestSpec
+from chaos_kitten.models.http import (
+    ErrorKind,
+    FormBody,
+    GraphQLBody,
+    JsonBody,
+    MultipartBody,
+    RawBody,
+    RequestSpec,
+)
 
 #: Methods that destroy data and are blocked unless destructive mode is on.
 DESTRUCTIVE_METHODS = frozenset({"DELETE", "PURGE"})
@@ -42,7 +55,17 @@ DESTRUCTIVE_METHODS = frozenset({"DELETE", "PURGE"})
 METHOD_OVERRIDE_HEADERS = frozenset(
     {"x-http-method-override", "x-http-method", "x-method-override"}
 )
-METHOD_OVERRIDE_PARAMS = frozenset({"_method"})
+METHOD_OVERRIDE_PARAMS = frozenset(
+    {
+        "_method",  # Rails, Laravel, Symfony, Express method-override
+        "_httpmethod",  # Salesforce
+        "x-http-method-override",  # Google APIs, ASP.NET handlers (as a parameter)
+        "x-http-method",
+        "x-method-override",
+    }
+)
+#: Raw bodies/queries larger than this are only inspected up to this size.
+_MAX_SCAN_CHARS = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -163,11 +186,14 @@ class SafetyPolicy:
         *,
         method: str | None = None,
         paths: Iterable[str] = (),
+        query: str | None = None,
     ) -> SafetyDecision:
         """Apply the exclude/destructive rules to ``spec``.
 
         ``paths`` are additional spellings of the request path (rendered path,
-        full URL path) checked against ``exclude_paths`` besides ``spec.path``.
+        full URL path) checked against ``exclude_paths`` besides ``spec.path``;
+        ``query`` is the raw query string of the final URL (inspected for
+        method overrides together with every other carrier).
         """
         decision = self.check_path([spec.path, *paths])
         if not decision.allowed:
@@ -187,7 +213,7 @@ class SafetyPolicy:
                 "request is marked destructive; blocked in non-destructive mode",
                 ErrorKind.SAFETY_BLOCKED,
             )
-        override = _method_override(spec)
+        override = _method_override(spec, query)
         if override in DESTRUCTIVE_METHODS:
             return SafetyDecision(
                 False,
@@ -272,24 +298,128 @@ class SafetyPolicy:
         )
 
 
-def _method_override(spec: RequestSpec) -> str | None:
+def _override_values(value: object) -> list[str]:
+    """Upper-cased method tokens of an override value.
+
+    ``"DELETE, GET"`` yields both tokens: Express ``method-override`` uses the
+    first comma-separated value, other frameworks the whole value.
+    """
+    if not isinstance(value, str):
+        return []
+    return value[:256].upper().replace(",", " ").split()
+
+
+_PART_NAME = re.compile(r"""(?:^|[;\s])name\s*=\s*["']?([^"';\s]*)""", re.IGNORECASE)
+
+
+def _multipart_pairs(text: str) -> list[tuple[str, str]]:
+    """``(name, first value line)`` of each part of a raw multipart body.
+
+    A single linear pass over the lines: a ``Content-Disposition`` line
+    names the part, the first line after the following blank line is its
+    value.
+    """
+    pairs: list[tuple[str, str]] = []
+    name: str | None = None
+    in_headers = False
+    for line in text[:_MAX_SCAN_CHARS].splitlines():
+        stripped = line.strip()
+        if in_headers:
+            in_headers = bool(stripped)  # a blank line ends the part headers
+            continue
+        if name is not None:
+            pairs.append((name, stripped))
+            name = None
+            continue
+        if stripped[:20].lower() == "content-disposition:":
+            match = _PART_NAME.search(stripped, 20)
+            if match:
+                name, in_headers = match.group(1), True
+    return pairs
+
+
+def _form_pairs(text: str) -> list[tuple[str, str]]:
+    try:
+        return parse_qsl(text[:_MAX_SCAN_CHARS], keep_blank_values=True)
+    except ValueError:  # pragma: no cover - parse_qsl is lenient
+        return []
+
+
+def _json_keys(value: object) -> list[tuple[str, object]]:
+    """Top-level (and one nested level of) object members: frameworks merge them."""
+    pairs: list[tuple[str, object]] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            pairs.append((str(key), item))
+            if isinstance(item, dict):
+                pairs.extend((str(k), v) for k, v in item.items())
+    return pairs
+
+
+def method_overrides(spec: RequestSpec, *, query: str | None = None) -> list[str]:
+    """Every method-override value carried by ``spec`` (upper-cased).
+
+    Looks at all override headers, the query (``spec.query``, a query string
+    inside ``spec.path`` and the final URL's raw ``query``), form, multipart,
+    JSON and GraphQL-variable bodies, and raw form/JSON bodies — the carriers
+    Rails (``Rack::MethodOverride``), Laravel, Symfony, Express
+    ``method-override`` and ASP.NET honour.
+    """
+    found: list[str] = []
     for name, value in spec.headers.items():
         if name.strip().lower() in METHOD_OVERRIDE_HEADERS:
-            return value.strip().upper()
-    for name, value in spec.query:
-        if name.strip().lower() in METHOD_OVERRIDE_PARAMS:
-            return value.strip().upper()
-    if isinstance(spec.body, FormBody):
-        for name, value in spec.body.fields:
-            if name.strip().lower() in METHOD_OVERRIDE_PARAMS:
-                return value.strip().upper()
-    return None
+            found += _override_values(value)
+    pairs: list[tuple[str, object]] = list(spec.query)
+    _path, sep, path_query = spec.path.partition("?")
+    if sep:
+        pairs += _form_pairs(path_query.split("#", 1)[0])
+    if query:
+        pairs += _form_pairs(query)
+    body = spec.body
+    if isinstance(body, (FormBody, MultipartBody)):
+        pairs += body.fields
+    elif isinstance(body, JsonBody):
+        pairs += _json_keys(body.value)
+    elif isinstance(body, GraphQLBody):
+        pairs += _json_keys(body.variables)
+    elif isinstance(body, RawBody):
+        # Whatever the declared media type (servers configured with a
+        # catch-all body parser read any of these): fail closed.
+        content = body.content[:_MAX_SCAN_CHARS]
+        if content.lstrip()[:1] == "{":
+            try:
+                pairs += _json_keys(json.loads(content))
+            except (ValueError, RecursionError):
+                pass
+        if "content-disposition" in content.lower():
+            pairs += _multipart_pairs(content)
+        pairs += _form_pairs(content)
+    for key, item in pairs:
+        name = str(key).strip().lower()
+        if (
+            name in METHOD_OVERRIDE_PARAMS
+            or unquote_plus(name).strip() in METHOD_OVERRIDE_PARAMS
+        ):
+            found += _override_values(item)
+    return found
+
+
+def _method_override(spec: RequestSpec, query: str | None = None) -> str | None:
+    """The first destructive override, else the first override (or ``None``)."""
+    found = method_overrides(spec, query=query)
+    for value in found:
+        if value in DESTRUCTIVE_METHODS:
+            return value
+    return found[0] if found else None
 
 
 __all__ = [
     "DESTRUCTIVE_METHODS",
+    "METHOD_OVERRIDE_HEADERS",
+    "METHOD_OVERRIDE_PARAMS",
     "SafetyDecision",
     "SafetyPolicy",
+    "method_overrides",
     "path_candidates",
     "remove_dot_segments",
 ]

@@ -38,7 +38,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 from urllib.request import url2pathname
 
 from chaos_kitten.ingest.errors import SpecError
-from chaos_kitten.ingest.jsonpointer import resolve_pointer, split_pointer
+from chaos_kitten.ingest.jsonpointer import escape_token, resolve_pointer, split_pointer
 from chaos_kitten.ingest.loader import (
     DEFAULT_MAX_BYTES,
     load_document_any,
@@ -50,6 +50,9 @@ log = logging.getLogger(__name__)
 CIRCULAR_KEY: Final = "x-circular-ref"
 TRUNCATED_KEY: Final = "x-truncated"
 UNRESOLVED_KEY: Final = "x-unresolved-ref"
+DISCRIMINATOR_VALUE_KEY: Final = "x-discriminator-value"
+"""Annotation put on polymorphic variants: the value their discriminator
+property must carry (the ``mapping`` key, else the schema name)."""
 
 DEFAULT_MAX_DEPTH: Final = 100
 DEFAULT_MAX_SCHEMA_NODES: Final = 10_000
@@ -303,6 +306,7 @@ class RefResolver:
         self._total_budget = max_total_nodes
         # (canonical ref, nesting level, depth) -> (expansion, expanded size)
         self._memo: dict[tuple[str, int, int], tuple[Any, int]] = {}
+        self._annotations: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
         self.warnings: list[str] = []
         self._warned: set[str] = set()
 
@@ -314,6 +318,71 @@ class RefResolver:
         self._warned.add(key)
         self.warnings.append(message)
         log.debug("ref resolver: %s", message)
+
+    # -- annotations ------------------------------------------------------------
+
+    def _annotation_key(self, ref: str) -> tuple[str, tuple[str, ...]] | None:
+        try:
+            uri, fragment = self._store.split(ref)
+            return uri or "", tuple(split_pointer(fragment, url_fragment=True))
+        except (_RefFailure, ValueError):
+            return None
+
+    def annotate(self, ref: str, values: Mapping[str, Any]) -> None:
+        """Lay ``values`` (``x-`` keys) over every expansion of ``ref``.
+
+        Used by the parsers to keep facts that inlining would lose, such as
+        the discriminator value of a named subtype schema.
+        """
+        key = self._annotation_key(ref)
+        if key is not None:
+            self._annotations.setdefault(key, {}).update(
+                {k: v for k, v in values.items() if k.startswith("x-")}
+            )
+
+    def _annotated(self, ref: str, resolved: Any) -> Any:
+        if not self._annotations or not isinstance(resolved, dict) or is_marker(resolved):
+            return resolved
+        key = self._annotation_key(ref)
+        extra = self._annotations.get(key) if key is not None else None
+        return {**resolved, **extra} if extra else resolved
+
+    def _annotate_branches(self, node: dict[str, Any], out: dict[str, Any]) -> None:
+        """Record the discriminator value of each ``oneOf``/``anyOf`` ``$ref`` branch.
+
+        Inlining loses the branch names the discriminator relies on: the
+        value of a branch is its ``mapping`` key, else its schema name.
+        """
+        discriminator = node.get("discriminator")
+        if not isinstance(discriminator, dict):
+            return
+        mapping = discriminator.get("mapping")
+        by_target: dict[tuple[str, tuple[str, ...]], str] = {}
+        if isinstance(mapping, dict):
+            for value, target in mapping.items():
+                if not isinstance(target, str) or not target:
+                    continue
+                if "/" not in target and "#" not in target:  # bare schema name
+                    target = "#/components/schemas/" + escape_token(target)
+                key = self._annotation_key(target)
+                if key is not None:
+                    by_target.setdefault(key, str(value))
+        for keyword in ("oneOf", "anyOf"):
+            raw_branches, branches = node.get(keyword), out.get(keyword)
+            if not (isinstance(raw_branches, list) and isinstance(branches, list)):
+                continue
+            for index, (raw, branch) in enumerate(zip(raw_branches, branches, strict=False)):
+                if not (isinstance(raw, dict) and isinstance(raw.get("$ref"), str)):
+                    continue
+                if not isinstance(branch, dict) or is_marker(branch):
+                    continue
+                ref: str = raw["$ref"]
+                key = self._annotation_key(ref)
+                value = by_target.get(key) if key is not None else None
+                if value is None and key is not None and key[1]:
+                    value = key[1][-1]  # implicit mapping: the schema name
+                if value:
+                    branches[index] = {**branch, DISCRIMINATOR_VALUE_KEY: value}
 
     # -- lookup -----------------------------------------------------------------
 
@@ -430,6 +499,8 @@ class RefResolver:
                     state,
                     schema_map=not schema_map and key in _SCHEMA_MAP_KEYS,
                 )
+        if not schema_map and "discriminator" in node:
+            self._annotate_branches(node, out)
         return out
 
     def _deref_ref(
@@ -448,7 +519,7 @@ class RefResolver:
             )
             resolved = self._truncated(state, contextual=False)
         else:
-            resolved = self._expand(ref, key, depth, stack, state)
+            resolved = self._annotated(ref, self._expand(ref, key, depth, stack, state))
         if siblings and isinstance(resolved, dict):
             extra = self._deref(siblings, depth + 1, stack, state, schema_map=False)
             if isinstance(extra, dict) and not is_marker(extra):
@@ -562,6 +633,7 @@ async def fetch_remote_documents(
 
 __all__ = [
     "CIRCULAR_KEY",
+    "DISCRIMINATOR_VALUE_KEY",
     "TRUNCATED_KEY",
     "UNRESOLVED_KEY",
     "RefResolver",

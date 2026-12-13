@@ -38,8 +38,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import importlib
+import ipaddress
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -117,6 +119,8 @@ class Credentials:
     jar: httpx.Cookies | None = field(default=None, compare=False)
     generation: int = 0
     refreshable: bool = False
+    #: URL of the login response that set the jar's cookies.
+    jar_origin: str | None = None
 
     @property
     def empty(self) -> bool:
@@ -128,16 +132,44 @@ class Credentials:
         )
 
     def jar_cookies_for(self, url: str) -> list[tuple[str, str]]:
-        """Cookies from the session jar that apply to ``url``."""
+        """Cookies from the session jar that apply to ``url``.
+
+        Domain, path and expiry are honoured. ``Secure`` cookies are also sent
+        to plain-http ``url`` when that cannot downgrade them: loopback hosts
+        (browsers treat ``http://localhost`` as secure) and the very host that
+        set them over plain http (an app behind a TLS-terminating proxy,
+        scanned on its internal port) — never to another host.
+        """
         if self.jar is None or not len(self.jar):
             return []
         try:
             probe = httpx.Request("GET", url)
         except (httpx.InvalidURL, ValueError):
             return []
+        if probe.url.scheme == "http" and _secure_ok(probe.url, self.jar_origin):
+            probe = httpx.Request("GET", probe.url.copy_with(scheme="https"))
         self.jar.set_cookie_header(probe)
         header = probe.headers.get("cookie")
         return parse_cookie_header(header) if header else []
+
+
+def _secure_ok(url: httpx.URL, jar_origin: str | None) -> bool:
+    """May ``Secure`` cookies go to plain-http ``url``? (see ``jar_cookies_for``)"""
+    host = url.host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return True
+    except ValueError:
+        pass
+    if jar_origin is None:
+        return False
+    try:
+        origin = httpx.URL(jar_origin)
+    except (httpx.InvalidURL, ValueError):
+        return False
+    return origin.scheme == "http" and origin.host.lower().rstrip(".") == host
 
 
 NO_CREDENTIALS = Credentials()
@@ -173,6 +205,24 @@ def extract_path(data: Any, path: str) -> Any:
         else:
             return None
     return current
+
+
+#: Auth schemes a login API may put in front of the token (``"Bearer eyJ…"``).
+TOKEN_SCHEMES = ("bearer", "token", "jwt")
+_SCHEMED_TOKEN = re.compile(r"\s*([A-Za-z]{3,6})[ \t]+(\S+)\s*")
+
+
+def split_token_scheme(value: Any) -> tuple[str | None, Any]:
+    """``"Bearer abc"`` → ``("Bearer", "abc")``; anything else → ``(None, value)``.
+
+    Only a known scheme word followed by exactly one token is split; the
+    token is validated separately (:func:`validate_token`).
+    """
+    if isinstance(value, str) and len(value) <= MAX_TOKEN_LENGTH + 16:
+        match = _SCHEMED_TOKEN.fullmatch(value)
+        if match and match.group(1).lower() in TOKEN_SCHEMES:
+            return match.group(1), match.group(2)
+    return None, value
 
 
 def validate_token(value: Any, what: str) -> str:
@@ -214,6 +264,23 @@ def _cookies_from(resp: AuthResponse) -> httpx.Cookies:
     except (httpx.InvalidURL, ValueError):  # pragma: no cover - defensive
         pass
     return jar
+
+
+def _jar_usable(jar: httpx.Cookies, url: str) -> bool:
+    """Whether at least one captured cookie would be sent back to ``url``'s host."""
+    try:
+        base = httpx.URL(url)
+    except (httpx.InvalidURL, ValueError):  # pragma: no cover - defensive
+        return True
+    creds = Credentials(jar=jar, jar_origin=url)
+    candidates = {url, str(base.copy_with(raw_path=b"/"))}
+    for cookie in jar.jar:
+        path = (cookie.path or "/").encode("ascii", "ignore") or b"/"
+        try:
+            candidates.add(str(base.copy_with(raw_path=path)))
+        except (httpx.InvalidURL, ValueError):  # pragma: no cover - defensive
+            continue
+    return any(creds.jar_cookies_for(c) for c in candidates)
 
 
 # ------------------------------------------------------------------ identities
@@ -453,7 +520,9 @@ class LoginIdentity(_RefreshingIdentity):
             self.login.header_prefix, f"login header prefix of identity {name!r}"
         )
         self._token: str | None = None
+        self._scheme: str | None = None
         self._jar: httpx.Cookies | None = None
+        self._jar_origin: str | None = None
         self.logins = 0
 
     def secrets(self) -> list[str]:
@@ -500,6 +569,7 @@ class LoginIdentity(_RefreshingIdentity):
             )
         jar = _cookies_from(resp)
         token: str | None = None
+        scheme: str | None = None
         if 200 <= resp.status < 300 and resp.body.strip():
             try:
                 data = json.loads(resp.body.decode("utf-8", "replace"))
@@ -507,32 +577,48 @@ class LoginIdentity(_RefreshingIdentity):
                 data = None
             raw = extract_path(data, login.token_path) if data is not None else None
             if raw is not None:
+                scheme, raw = split_token_scheme(raw)
                 token = validate_token(raw, f"{what}: token at {login.token_path!r}")
         if token is None and not len(jar):
             raise AuthError(
                 f"{what} returned no token at {login.token_path!r} and set no session cookie",
                 hint="Set auth.identities.<name>.login.token_path to the token's location in the JSON response.",
             )
-        self._token = token
-        self._jar = jar
-        if token:
-            self._remember(token)
         for cookie in jar.jar:
             if cookie.value:
                 self._remember(cookie.value)
+        if token is None and not _jar_usable(jar, resp.url):
+            raise AuthError(
+                f"{what} set session cookies that would never be sent back to "
+                f"{resp.url} (Domain/Path/Secure attributes do not match)",
+                hint="Scan the origin the login cookie is issued for (e.g. https://…).",
+            )
+        self._token = token
+        self._scheme = scheme if token is not None else None
+        self._jar = jar
+        self._jar_origin = resp.url
+        if token:
+            self._remember(token)
+
+    def header_value(self, token: str) -> str:
+        """``header_prefix + token``; a scheme the API returned with the token
+        (``"Bearer eyJ…"``) is kept when ``header_prefix`` is empty."""
+        prefix = self.login.header_prefix
+        if not prefix.strip() and self._scheme:
+            prefix = f"{self._scheme} "
+        return f"{prefix}{token}"
 
     async def credentials(self, send: AuthRequester) -> Credentials:
         headers: tuple[tuple[str, str], ...] = ()
         if self._token:
-            headers = (
-                (self.login.header_name, f"{self.login.header_prefix}{self._token}"),
-            )
+            headers = ((self.login.header_name, self.header_value(self._token)),)
         return Credentials(
             identity=self.name,
             headers=headers,
             jar=self._jar,
             generation=self._generation,
             refreshable=self._token is not None or self._jar is not None,
+            jar_origin=self._jar_origin,
         )
 
 
@@ -630,5 +716,6 @@ __all__ = [
     "StaticIdentity",
     "extract_path",
     "import_pyotp",
+    "split_token_scheme",
     "validate_token",
 ]

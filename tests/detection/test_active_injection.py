@@ -29,6 +29,7 @@ from conftest import (
 
 from chaos_kitten.detection.active.file_read import PathTraversalCheck, XxeCheck
 from chaos_kitten.detection.active.injection_markers import (
+    _SSTI_SYNTAXES,
     CommandInjectionCheck,
     SstiCheck,
     _operands,
@@ -273,7 +274,7 @@ class TestSsti:
         # Bake every candidate product into the baseline: the product is not new,
         # so it cannot be attributed to evaluation.
         case = SimpleNamespace(id="case-test")
-        products = {str(_operands(case, i)[2]) for i in range(5)}
+        products = {str(_operands(case, i)[2]) for i in range(len(_SSTI_SYNTAXES))}
         baked = "<p>totals: " + " ".join(sorted(products)) + "</p>"
 
         def handler(request: httpx.Request) -> httpx.Response:

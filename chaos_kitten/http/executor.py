@@ -9,15 +9,24 @@ For each :class:`~chaos_kitten.models.http.RequestSpec` the executor
    request (a modified request is checked again);
 3. takes a global and a per-host concurrency slot, waits for any host pause
    and a rate-limit token, and charges the request budget;
-4. attaches the identity's credentials (``identity=None`` strips them all),
-   sends with a total deadline, reads at most ``max_response_bytes``;
+4. attaches the identity's credentials (``identity=None`` strips them all;
+   credential-bearing ``target.headers`` are dropped then, and
+   ``Authorization``/``Cookie`` from ``target.headers`` are only sent for the
+   ``default`` identity), sends with a total deadline and reads at most
+   ``max_response_bytes`` *decoded* bytes (bounded decompression; a body cut
+   off mid-way is kept with ``ErrorKind.PROTOCOL`` and never retried);
 5. follows redirects manually when asked (scope + exclude check per hop,
    credentials stripped on cross-origin hops), retries per
-   :class:`.RetryPolicy` (429/503 pause the whole host), re-authenticates once
-   on 401 for login/OAuth2 identities;
-6. returns an :class:`~chaos_kitten.models.http.Exchange` with a redacted
-   request record, the response, an :class:`~chaos_kitten.models.http.ErrorKind`
-   and timings, updates :attr:`HttpExecutor.stats` and writes an audit entry.
+   :class:`.RetryPolicy` (a short 429/503 pause holds the host; an endpoint
+   that stays throttled is held back on its own, see
+   :meth:`HttpExecutor._apply_throttle`), re-authenticates once on 401 for
+   login/OAuth2 identities;
+6. returns an :class:`~chaos_kitten.models.http.Exchange` with redacted
+   request *and* response records (the scan's own secrets and credential
+   query parameters are masked wherever the target reflects them: body,
+   headers, ``Location``, ``final_url``, redirect chain), an
+   :class:`~chaos_kitten.models.http.ErrorKind` and timings, updates
+   :attr:`HttpExecutor.stats` and writes an audit entry.
 
 ``send`` never raises for network, scope, safety or budget problems — they
 are reported through ``Exchange.error_kind``. Programming errors (and
@@ -40,8 +49,7 @@ import random
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from time import perf_counter
 from types import TracebackType
@@ -71,11 +79,11 @@ from chaos_kitten.http.errors import ClassifiedError, classify_exception, timeou
 from chaos_kitten.http.ratelimit import Clock, HostLimiter, RateLimiter, Sleep
 from chaos_kitten.http.redaction import (
     REDACTED,
+    USER_CREDENTIAL_HEADERS,
     Redactor,
-    config_secrets,
     is_sensitive_header,
 )
-from chaos_kitten.http.retry import RetryPolicy
+from chaos_kitten.http.retry import RetryDecision, RetryPolicy
 from chaos_kitten.http.safety import SafetyPolicy
 from chaos_kitten.http.scope import ScopePolicy, is_metadata_host, same_origin
 from chaos_kitten.http.stats import ExecutorStats, StatsRecorder
@@ -92,7 +100,8 @@ from chaos_kitten.http.wire import (
     cookie_pair,
     decode_text,
     encode_header,
-    read_capped,
+    parse_cookie_header,
+    read_body,
     validate_cookie,
     validate_method,
 )
@@ -117,6 +126,9 @@ RECORD_BODY_CAP = 64 * 1024
 FETCH_MAX_BYTES = 16 * 1024 * 1024
 AUTH_MAX_BYTES = 1024 * 1024
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+#: Host-wide pauses one endpoint may cause before its throttling is treated as
+#: endpoint-local (reset whenever the endpoint answers normally again).
+MAX_HOST_PAUSES_PER_ENDPOINT = 2
 
 _TRANSPORT_KINDS = frozenset(
     {
@@ -138,6 +150,15 @@ def _decode_header(raw: bytes) -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw.decode("latin-1")
+
+
+def _raw_header(response: httpx.Response, name: str) -> str | None:
+    """First value of header ``name`` as received (before any redaction)."""
+    lname = name.lower().encode("ascii")
+    for key, value in response.headers.raw:
+        if key.lower() == lname:
+            return _decode_header(value)
+    return None
 
 
 class _RejectAllCookies(http.cookiejar.DefaultCookiePolicy):
@@ -193,6 +214,16 @@ class _Raw:
     truncated: bool
     size: int
     ttfb_ms: float
+    #: The body read failed after the status line and headers arrived.
+    error: ClassifiedError | None = None
+
+
+@dataclass
+class _Throttle:
+    """What the server told us about one endpoint (429/503 memory)."""
+
+    until: float = 0.0  # refuse to send before this (monotonic)
+    host_pauses: int = 0  # consecutive host-wide pauses caused without relief
 
 
 @dataclass
@@ -246,7 +277,7 @@ class HttpExecutor:
         self.config = config
         self.scope = ScopePolicy.from_config(config)
         self.safety = SafetyPolicy.from_config(config, clock=clock)
-        self.redactor = Redactor(config_secrets(config))
+        self.redactor = Redactor.from_config(config)
         self._auth = AuthManager.from_config(
             config.auth, clock=clock, on_secret=self.redactor.add_secret
         )
@@ -274,6 +305,7 @@ class HttpExecutor:
         self._stats = StatsRecorder()
         self._seq = 0
         self._audit_warned = False
+        self._throttles: dict[str, _Throttle] = {}
 
     # ------------------------------------------------------------- public API
 
@@ -593,7 +625,9 @@ class HttpExecutor:
                 url,
                 method,
             )
-        safety = self.safety.check(spec, method=method, paths=self._path_spellings(url))
+        safety = self.safety.check(
+            spec, method=method, paths=self._path_spellings(url), query=url.query
+        )
         if not safety.allowed:
             return self._refused(
                 spec,
@@ -641,6 +675,15 @@ class HttpExecutor:
     # ------------------------------------------------------------ execution
 
     async def _execute(self, p: _Prepared, host: HostLimiter) -> Exchange:
+        wait = self._throttled_for(p)
+        if wait > 0:
+            return self._refused(
+                p.spec,
+                ErrorKind.RATE_LIMITED,
+                f"not sent: the server throttles this endpoint (retry in {wait:.0f}s)",
+                p.url,
+                p.method,
+            )
         attempt = 0
         tries = 0
         reauthed = False
@@ -699,8 +742,7 @@ class HttpExecutor:
                     allowed=p.spec.retry,
                     rng=self._rng,
                 )
-                if decision.pause_host > 0:
-                    host.pause(decision.pause_host)
+                decision = self._apply_throttle(p, host, decision, response.status)
                 if decision.retry:
                     attempt += 1
                     self._stats.raw.retries += 1
@@ -713,7 +755,7 @@ class HttpExecutor:
                         decision.reason,
                     )
                 return self._to_exchange(p, outcome, tries)
-            if outcome.error_kind in _TRANSPORT_KINDS:
+            if outcome.error_kind in _TRANSPORT_KINDS and response is None:
                 err_decision = self._retry.on_error(
                     method=p.method,
                     kind=outcome.error_kind,
@@ -728,6 +770,57 @@ class HttpExecutor:
                     await self._sleep(err_decision.delay)
                     continue
             return self._to_exchange(p, outcome, tries)
+
+    # ------------------------------------------------------------ throttling
+
+    def _endpoint_key(self, p: _Prepared) -> str:
+        endpoint = p.spec.tags.get("endpoint")
+        if endpoint:
+            return f"{p.url.origin} {endpoint}"
+        return f"{p.url.origin} {p.method} {p.spec.path.split('?', 1)[0]}"
+
+    def _throttled_for(self, p: _Prepared) -> float:
+        """Seconds the server asked us to leave this endpoint alone (0 = none)."""
+        state = self._throttles.get(self._endpoint_key(p))
+        if state is None:
+            return 0.0
+        return max(0.0, state.until - self._clock())
+
+    def _apply_throttle(
+        self, p: _Prepared, host: HostLimiter, decision: RetryDecision, status: int
+    ) -> RetryDecision:
+        """Decide whether a 429/503 pauses the whole host or only this endpoint.
+
+        A short, honoured ``Retry-After`` (or backoff) pauses the host — the
+        polite reaction to a host-wide rate limit — but only while pausing
+        helps: an endpoint that is still throttled after
+        :data:`MAX_HOST_PAUSES_PER_ENDPOINT` host pauses (a login lockout, a
+        disabled endpoint), an over-long ``Retry-After`` and give-ups only
+        put *that endpoint* on hold, so one throttled endpoint cannot stall
+        the scan of every other one.
+        """
+        key = self._endpoint_key(p)
+        if decision.pause_host <= 0:
+            state = self._throttles.get(key)
+            if state is not None and status not in (429, 503):
+                state.host_pauses = 0  # the server answers normally again
+            return decision
+        state = self._throttles.setdefault(key, _Throttle())
+        if decision.retry and state.host_pauses < MAX_HOST_PAUSES_PER_ENDPOINT:
+            state.host_pauses += 1
+            host.pause(decision.pause_host)
+            return decision
+        state.until = max(state.until, self._clock() + decision.pause_host)
+        if decision.retry:
+            return RetryDecision(
+                False,
+                give_up=ErrorKind.RATE_LIMITED if status == 429 else None,
+                reason=(
+                    f"HTTP {status}: this endpoint stays throttled; requests to it "
+                    f"are held for {decision.pause_host:g}s"
+                ),
+            )
+        return replace(decision, pause_host=0.0)
 
     def _can_reauth(self, spec: RequestSpec, creds: Credentials) -> bool:
         """Only when the request used the identity's own, unmodified credentials."""
@@ -782,9 +875,17 @@ class HttpExecutor:
                 return out.fail(classified)
             response = self._response_record(raw, url, chain)
             out.response, out.error_kind, out.error = response, ErrorKind.NONE, None
+            if raw.error is not None:
+                # The status line and headers arrived but the body broke off
+                # (a crashing handler, bad compression): keep what we got —
+                # a 500 traceback is evidence — and never re-send.
+                out.error_kind = raw.error.kind
+                out.error = f"response body incomplete: {raw.error.message}"
+                out.maybe_delivered = True
+                return out
             if not p.follow or raw.response.status_code not in REDIRECT_STATUSES:
                 return out
-            location = response.header("location")
+            location = _raw_header(raw.response, "location")
             if not location:
                 return out
             if hops >= self.config.executor.max_redirects:
@@ -814,6 +915,11 @@ class HttpExecutor:
                     f"redirect not followed: {exc}",
                 )
                 return out
+            if creds.query:
+                # A server that echoes the API key into Location must not make
+                # us carry it to another origin, or send it twice on this one
+                # (it is re-attached below for same-origin hops).
+                next_url = next_url.without_query_params(k for k, _ in creds.query)
             safety = self.safety.check_path(self._path_spellings(next_url))
             if not safety.allowed:
                 out.error_kind = safety.kind or ErrorKind.SAFETY_BLOCKED
@@ -840,10 +946,15 @@ class HttpExecutor:
             response = await client.send(request, stream=True, follow_redirects=False)
             ttfb = (perf_counter() - start) * 1000.0
             try:
-                body, truncated, size = await read_capped(response, max_bytes)
+                read = await read_body(response, max_bytes)
             finally:
                 await response.aclose()
-            return _Raw(response, body, truncated, size, ttfb)
+            error: ClassifiedError | None = None
+            if read.error is not None:
+                error = classify_exception(read.error) or ClassifiedError(
+                    ErrorKind.PROTOCOL, f"protocol error: {read.error}", True
+                )
+            return _Raw(response, read.body, read.truncated, read.size, ttfb, error)
 
         return await asyncio.wait_for(run(), timeout=deadline)
 
@@ -861,9 +972,18 @@ class HttpExecutor:
         """Assemble headers/cookies/credentials and the redacted record.
 
         Precedence (later wins): defaults < ``target.headers`` < identity
-        credentials < body content type < ``spec.headers``. With
-        ``identity=None`` or on a cross-origin redirect (``strip``) every
-        credential-carrying header and cookie is dropped.
+        credentials < body content type < ``spec.headers``. Cookies merge by
+        name with the same precedence: a ``Cookie`` in ``target.headers`` <
+        identity cookies and session jar < ``spec.cookies``; only an explicit
+        ``Cookie`` in ``spec.headers`` replaces the whole set.
+
+        Credential-carrying ``target.headers`` are dropped with
+        ``identity=None`` and on cross-origin redirects (``strip``). The
+        user credentials among them (``Authorization``, ``Cookie``) belong to
+        the ``default`` identity: another identity that brings credentials of
+        its own (``user_b``) never carries them, so a cross-user request is
+        never silently authenticated as the main user. Other credential
+        headers (API-gateway keys) go with every identity.
         """
         entries: dict[str, tuple[str, str, bool]] = {}
 
@@ -874,9 +994,21 @@ class HttpExecutor:
         put("Accept", "*/*", False)
         put("Accept-Encoding", "gzip, deflate", False)
         no_creds = strip or spec.identity is None
+        other_user = (
+            creds.identity is not None
+            and creds.identity != "default"
+            and not creds.empty
+        )
+        target_cookies: list[tuple[str, str]] = []
         for name, value in self.config.target.headers.items():
             sensitive = is_sensitive_header(name)
             if sensitive and no_creds:
+                continue
+            lname = name.strip().lower()
+            if other_user and lname in USER_CREDENTIAL_HEADERS:
+                continue
+            if lname == "cookie":
+                target_cookies.extend(parse_cookie_header(value))
                 continue
             put(name, value, sensitive)
         for name, value in creds.headers:
@@ -890,6 +1022,8 @@ class HttpExecutor:
 
         cookies: dict[str, tuple[str, bool]] = {}
         if not strip:
+            for name, value in target_cookies:
+                cookies[name] = (value, True)
             for name, value in creds.cookies:
                 cookies[name] = (value, True)
             for name, value in creds.jar_cookies_for(url.display):
@@ -949,9 +1083,16 @@ class HttpExecutor:
     def _response_record(
         self, raw: _Raw, url: BuiltUrl, chain: list[str]
     ) -> ResponseRecord:
+        """The response as recorded: the scan's own secrets are masked.
+
+        A target may reflect credentials (verbose error pages dumping request
+        headers, ``Location: /items/?api_key=…``); everything downstream —
+        checks, findings, reports, the run store, LLM prompts, the audit log —
+        only ever sees this redacted record.
+        """
         response = raw.response
         content_type = response.headers.get("content-type")
-        return ResponseRecord(
+        record = ResponseRecord(
             status=response.status_code,
             reason=response.reason_phrase or "",
             http_version=response.http_version or "HTTP/1.1",
@@ -965,6 +1106,7 @@ class HttpExecutor:
             redirect_chain=list(chain),
             elapsed_ms=round(raw.ttfb_ms, 3),
         )
+        return self.redactor.redact_response(record)
 
     async def _dry_run(self, p: _Prepared) -> Exchange:
         try:
@@ -989,14 +1131,9 @@ class HttpExecutor:
         for _, p in ready:
             counts[p.url.origin] = counts.get(p.url.origin, 0) + 1
         results: list[tuple[int, Exchange]] = []
-        async with AsyncExitStack() as stack:
-            hosts: dict[str, HostLimiter] = {}
-            for origin in sorted(
-                counts
-            ):  # fixed order: no lock-order deadlock between bursts
-                hosts[origin] = await stack.enter_async_context(
-                    limiter.burst_slot(origin, counts[origin])
-                )
+        # One global permit for the whole burst, then the per-host permits in a
+        # fixed order (a permit per origin would deadlock at max_concurrency=1).
+        async with limiter.burst_slots(counts):
             staged: list[tuple[int, _Prepared, httpx.Request, RequestRecord]] = []
             for i, p in ready:
                 try:
@@ -1055,6 +1192,10 @@ class HttpExecutor:
                     out.fail(classified)
                 else:
                     out.response = self._response_record(raw, p.url, [])
+                    if raw.error is not None:
+                        out.error_kind = raw.error.kind
+                        out.error = f"response body incomplete: {raw.error.message}"
+                        return i, self._to_exchange(p, out, 1)
                     decision = self._retry.on_status(
                         method=p.method,
                         status=raw.response.status_code,
@@ -1063,7 +1204,14 @@ class HttpExecutor:
                         allowed=False,
                     )
                     if decision.pause_host > 0:
-                        hosts[p.url.origin].pause(decision.pause_host)
+                        # A burst is a deliberate rate-limit probe: a 429 it
+                        # provokes holds this endpoint only, never the host.
+                        state = self._throttles.setdefault(
+                            self._endpoint_key(p), _Throttle()
+                        )
+                        state.until = max(
+                            state.until, self._clock() + decision.pause_host
+                        )
                     if decision.give_up is not None:
                         out.error_kind, out.error = decision.give_up, decision.reason
                 return i, self._to_exchange(p, out, 1)
@@ -1148,6 +1296,8 @@ class HttpExecutor:
             error = classify_exception(exc)
             if error is None:
                 raise
+        if raw is not None and raw.error is not None:
+            error = raw.error  # an incomplete login answer is a failed login
         shown = self.redactor.redact_text(url.display)
         await self._audit_record(
             AuditEntry(
@@ -1174,7 +1324,7 @@ class HttpExecutor:
                 truncated=raw.truncated if raw is not None else False,
             )
         )
-        if raw is None:
+        if raw is None or error is not None:
             assert error is not None
             raise AuthError(
                 f"authentication request to {shown} failed: {self.redactor.redact_text(error.message)}"

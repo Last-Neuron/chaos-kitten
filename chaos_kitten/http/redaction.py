@@ -14,7 +14,14 @@ field must survive, while the configured password must not.
   mangling unrelated text;
 * *high-confidence secret shapes*: the signature of a JWT (header and claims
   stay readable, the token can no longer be replayed), AWS access key ids and
-  PEM private keys.
+  PEM private keys (request records and messages only).
+
+**Responses** (:meth:`Redactor.redact_response`) are redacted too, because a
+target may reflect a credential (a verbose error page dumping request
+headers, a redirect that keeps ``?api_key=``): every known secret value is
+masked in the body, headers, ``final_url`` and redirect chain, and credential
+query parameters are masked by name in URLs. Secret *shapes* in response
+bodies are kept — they are what the passive secrets check reports.
 
 Credentials attached by the executor itself (identity headers, cookies,
 query keys) are masked by *provenance* in the executor; the name helpers here
@@ -27,7 +34,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, unquote_plus
 
 from chaos_kitten.models.http import (
     FormBody,
@@ -37,6 +44,7 @@ from chaos_kitten.models.http import (
     RawBody,
     RequestRecord,
     RequestSpec,
+    ResponseRecord,
 )
 
 if TYPE_CHECKING:
@@ -44,7 +52,7 @@ if TYPE_CHECKING:
 
 REDACTED = "[REDACTED]"
 
-#: Header names whose values are credentials.
+#: Header names whose values are credentials (normalised: no ``-``/``_``).
 SENSITIVE_HEADERS = frozenset(
     {
         "authorization",
@@ -59,6 +67,16 @@ SENSITIVE_HEADERS = frozenset(
         "xxsrftoken",
         "xamzsecuritytoken",
         "xgoogapikey",
+        # API gateways / PaaS keys that carry no hint word
+        "ocpapimsubscriptionkey",  # Azure API Management
+        "xfunctionskey",  # Azure Functions
+        "privatetoken",  # GitLab
+        "xvaulttoken",
+        "xsessiontoken",
+        "xrapidapikey",
+        "xapisecret",
+        "xclientsecret",
+        "xsignature",
     }
 )
 _SENSITIVE_HEADER_PARTS = (
@@ -70,7 +88,28 @@ _SENSITIVE_HEADER_PARTS = (
     "session",
     "auth",
     "credential",
+    "signature",
+    "subscriptionkey",
 )
+#: Header names ending like this carry keys (``X-Functions-Key``, ``X-Partner-Key``).
+_SENSITIVE_HEADER_SUFFIXES = ("key", "sig")
+#: Hint words occur in these, but they never carry a credential.
+_NON_SECRET_HEADERS = frozenset(
+    {
+        "author",
+        "authority",
+        "wwwauthenticate",
+        "proxyauthenticate",
+        "authenticationinfo",
+    }
+)
+_NON_SECRET_HEADER_PREFIXES = ("accesscontrol",)
+_NON_SECRET_HEADER_SUFFIXES = ("idempotencykey", "websocketkey")
+
+#: Target headers that authenticate a *user*: they belong to the ``default``
+#: identity and are not sent with other identities that bring their own
+#: credentials (see :class:`~chaos_kitten.http.executor.HttpExecutor`).
+USER_CREDENTIAL_HEADERS = frozenset({"authorization", "cookie"})
 
 #: Parameter / JSON key names whose values are credentials.
 SENSITIVE_KEYS = frozenset(
@@ -112,10 +151,17 @@ _SENSITIVE_KEY_SUFFIXES = (
 
 _JWT = re.compile(r"\b(eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.)([A-Za-z0-9_-]{8,})")
 _AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+# The body may not contain "-----", so each BEGIN line scans only up to the next
+# marker: linear on hostile input (``.*?`` rescanned the whole text for every
+# unterminated BEGIN line).
 _PRIVATE_KEY = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
-    re.S,
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:[^-]|-(?!----))*"
+    r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----"
 )
+#: ``?name=value`` / ``&name=value`` / ``#name=value`` / ``;name=value`` in a URL.
+_URL_PARAM = re.compile(r"([?&#;])([^=&#;?\s]{1,256})=([^&#;\s]*)")
+#: Response headers whose value is (or contains) a URL.
+_URL_HEADERS = frozenset({"location", "content-location", "refresh", "link"})
 
 _MIN_SUBSTRING_SECRET = 8
 _MIN_SECRET = 3
@@ -127,14 +173,26 @@ def normalize_key(name: str) -> str:
 
 
 def is_sensitive_header(name: str) -> bool:
-    """Whether a header carries credentials (``Authorization``, ``X-Auth-Token``, …)."""
+    """Whether a header carries credentials.
+
+    ``Authorization``, ``Cookie``, ``X-Auth-Token``, ``X-API-Key``, gateway
+    keys such as ``Ocp-Apim-Subscription-Key`` / ``X-Functions-Key`` and any
+    header whose name contains a hint word (token, secret, session, auth,
+    signature, …) or ends in ``key``. Challenge and CORS headers
+    (``WWW-Authenticate``, ``Access-Control-*``) are not credentials.
+    """
     key = normalize_key(name)
     if key in SENSITIVE_HEADERS:
         return True
-    return any(part in key for part in _SENSITIVE_HEADER_PARTS) and key not in {
-        "author",
-        "authority",
-    }
+    if (
+        key in _NON_SECRET_HEADERS
+        or key.startswith(_NON_SECRET_HEADER_PREFIXES)
+        or key.endswith(_NON_SECRET_HEADER_SUFFIXES)
+    ):
+        return False
+    return any(part in key for part in _SENSITIVE_HEADER_PARTS) or key.endswith(
+        _SENSITIVE_HEADER_SUFFIXES
+    )
 
 
 def is_sensitive_key(name: str) -> bool:
@@ -150,17 +208,27 @@ def is_sensitive_key(name: str) -> bool:
 class Redactor:
     """Masks known secrets and secret-shaped values in text and records."""
 
-    def __init__(self, secrets: Iterable[str | None] = ()) -> None:
+    def __init__(
+        self,
+        secrets: Iterable[str | None] = (),
+        *,
+        credential_params: Iterable[str] = (),
+    ) -> None:
         self._exact: set[str] = set()
         self._substrings: set[str] = set()
         self._pattern: re.Pattern[str] | None = None
+        self._params: set[str] = set()
         for s in secrets:
             self.add_secret(s)
+        for name in credential_params:
+            self.add_credential_param(name)
 
     @classmethod
     def from_config(cls, config: ChaosKittenConfig) -> Redactor:
         """A redactor primed with every secret found in ``config``."""
-        return cls(config_secrets(config))
+        return cls(
+            config_secrets(config), credential_params=config_credential_params(config)
+        )
 
     # ---------------------------------------------------------------- secrets
 
@@ -210,6 +278,77 @@ class Redactor:
         if value in self._exact or value.strip() in self._exact:
             return REDACTED
         return self.redact_text(value)
+
+    def redact_known(self, text: str) -> str:
+        """Replace only *known* secret values (no shape patterns).
+
+        Used for response data: detection oracles look for secret *shapes*
+        (an AWS key or a private key served by the target is a finding), so
+        only the scan's own configured/obtained secrets are masked there.
+        A fast substring pre-check keeps this cheap on large bodies.
+        """
+        if not text:
+            return text
+        if text in self._exact or text.strip() in self._exact:
+            return REDACTED
+        if self._pattern is None or not any(s in text for s in self._substrings):
+            return text
+        return self._pattern.sub(REDACTED, text)
+
+    def add_credential_param(self, name: str) -> None:
+        """Mask the value of query parameter ``name`` in recorded URLs."""
+        key = normalize_key(name)
+        if key:
+            self._params.add(key)
+
+    def is_credential_param(self, name: str) -> bool:
+        """A query parameter whose value is a credential (by name)."""
+        return is_sensitive_key(name) or normalize_key(name) in self._params
+
+    def redact_url(self, url: str) -> str:
+        """Mask credential query/fragment parameters and known secrets in ``url``.
+
+        ``https://h/cb?access_token=abc&x=1`` → ``…?access_token=[REDACTED]&x=1``.
+        Parameters are matched by name (:func:`is_sensitive_key` plus names
+        registered with :meth:`add_credential_param`); the rest of the URL is
+        kept byte-for-byte.
+        """
+        if not url:
+            return url
+        out = url
+        if "?" in out or "#" in out:
+            out = _URL_PARAM.sub(self._mask_param, out)
+        return self.redact_known(out)
+
+    def _mask_param(self, match: re.Match[str]) -> str:
+        if match.group(3) and self.is_credential_param(unquote_plus(match.group(2))):
+            return f"{match.group(1)}{match.group(2)}={REDACTED}"
+        return match.group(0)
+
+    def redact_response(self, record: ResponseRecord) -> ResponseRecord:
+        """Mask the scan's own secrets wherever a response reflects them.
+
+        Applied to the body, every header value, ``final_url`` and the
+        redirect chain (credential query parameters are masked by name in the
+        URLs and in ``Location``/``Content-Location``/``Refresh`` headers).
+        Secret *shapes* in bodies (JWTs, AWS keys) are kept: they are what the
+        passive secrets check reports, and they are not the scan's credentials.
+        """
+        headers: list[tuple[str, str]] = []
+        for name, value in record.headers:
+            if name.lower() in _URL_HEADERS:
+                headers.append((name, self.redact_url(value)))
+            else:
+                headers.append((name, self.redact_known(value)))
+        update: dict[str, Any] = {
+            "headers": headers,
+            "body": self.redact_known(record.body),
+            "final_url": self.redact_url(record.final_url),
+            "redirect_chain": [self.redact_url(u) for u in record.redirect_chain],
+        }
+        if all(getattr(record, k) == v for k, v in update.items()):
+            return record
+        return record.model_copy(update=update)
 
     def redact_header(self, name: str, value: str, *, credential: bool = False) -> str:
         """Redact a header value; ``credential=True`` masks it entirely.
@@ -302,6 +441,8 @@ def config_secrets(config: ChaosKittenConfig) -> list[str]:
             _scheme, sep, rest = value.partition(" ")
             if sep and rest.strip():
                 out.append(rest.strip())
+            if normalize_key(name) == "cookie":
+                out.extend(v for _k, v in _cookie_pairs(value))
     for ident in config.auth.identities.values():
         for secret in (
             ident.token,
@@ -316,6 +457,28 @@ def config_secrets(config: ChaosKittenConfig) -> list[str]:
         if ident.login is not None:
             out.extend(_sensitive_values(ident.login.body))
     return [s for s in out if s]
+
+
+def config_credential_params(config: ChaosKittenConfig) -> list[str]:
+    """Query parameter names that carry an identity's API key."""
+    names: list[str] = []
+    for ident in config.auth.identities.values():
+        if (
+            ident.type == "api_key"
+            and ident.name
+            and getattr(ident.location, "value", ident.location) == "query"
+        ):
+            names.append(ident.name)
+    return names
+
+
+def _cookie_pairs(header: str) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    for part in header.split(";"):
+        name, sep, value = part.strip().partition("=")
+        if name and sep and value.strip():
+            pairs.append((name.strip(), value.strip()))
+    return pairs
 
 
 def _sensitive_values(data: Any, key: str | None = None) -> list[str]:
@@ -341,7 +504,9 @@ __all__ = [
     "REDACTED",
     "SENSITIVE_HEADERS",
     "SENSITIVE_KEYS",
+    "USER_CREDENTIAL_HEADERS",
     "Redactor",
+    "config_credential_params",
     "config_secrets",
     "is_sensitive_header",
     "is_sensitive_key",

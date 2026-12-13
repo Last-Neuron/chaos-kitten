@@ -1,18 +1,20 @@
 schema_version: 2
 id: xss
-name: Reflected Cross-Site Scripting
+name: Cross-Site Scripting
 category: xss
 check: xss
 severity: high
 confidence: firm
 description: >-
-  Detects reflected cross-site scripting where user input is echoed into an
-  HTML response without encoding. The xss check sends a unique canary inside
-  active-markup payloads, and raises a finding only when the canary is
-  reflected unencoded into an HTML response (content-type text/html). Input
-  reflected into JSON or plain text is reported at most as an informational
-  "reflected input" signal, never as XSS. No payloads exfiltrate data to any
-  external host.
+  Detects reflected and stored cross-site scripting where user input is echoed
+  into an HTML response without encoding. The xss check sends a unique canary
+  inside active-markup payloads, and raises a finding only when the canary
+  comes back unencoded in an HTML response (content-type text/html): in the
+  response to the injecting request (reflected), or - for accepted
+  POST/PUT/PATCH writes - in the pages that display the stored data (the
+  Location of the created object and the sibling GET endpoints of the same
+  resource; stored). Input reflected into JSON or plain text is never reported
+  as XSS. No payloads exfiltrate data to any external host.
 cwe:
   - CWE-79
 owasp:

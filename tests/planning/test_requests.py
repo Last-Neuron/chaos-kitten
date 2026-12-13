@@ -301,7 +301,9 @@ class TestDestructive:
             (ep("POST", "/users/{id}/purge-cache", operation_id="purgeCache"), True),
             (ep("PUT", "/users", operation_id="removeUsers"), True),
             (ep("POST", "/users"), False),
-            (ep("GET", "/delete"), False),
+            # A GET whose path names a destructive verb is treated as destructive: many
+            # real APIs mutate on GET, and non-destructive mode must fail closed.
+            (ep("GET", "/delete"), True),
             (ep("POST", "/deleted-items"), False),
             (ep("POST", "/users/{delete}"), False),
             (ep("PATCH", "/u", operation_id="updateUser"), False),
@@ -685,3 +687,331 @@ class TestHelpers:
             ("path", "itemId", "integer"),
             ("body", "/email", "string"),
         ]
+
+
+# --------------------------------------------------------------------------- review regressions
+
+
+def _spec(paths: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    return {"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": paths, **extra}
+
+
+def _op(**fields: Any) -> dict[str, Any]:
+    return {"responses": {"200": {"description": "ok"}}, **fields}
+
+
+def _target(request: RequestSpec) -> str:
+    """The request-target the executor would put on the wire (percent-decoded)."""
+    from urllib.parse import unquote
+
+    from chaos_kitten.http.urls import build_url
+
+    url = build_url("http://api.test", request.path, request.path_params, request.query)
+    return unquote(url.target.decode())
+
+
+class TestDestructiveNaming:
+    """Non-destructive mode is a hard promise: every common delete naming is caught."""
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            ep("POST", "/graphql-ish", operation_id="productDelete"),
+            ep("POST", "/users/bulk", operation_id="bulkDeleteUsers"),
+            ep("POST", "/orders/{id}", operation_id="orderCancel"),
+            ep("POST", "/users", operation_id="Users_Delete"),
+            ep("POST", "/users", operation_id="RemoveUser"),
+            ep("POST", "/api/deleteUser"),
+            ep("POST", "/api/delete-account"),
+            ep("POST", "/api/user/remove"),
+            ep("POST", "/users.delete"),
+            ep("POST", "/RemoveUser"),
+            ep("POST", "/drop_table"),
+            ep("POST", "/emptyTrash"),
+            ep("GET", "/users/{id}/delete"),
+            ep("GET", "/api/users/delete-me"),
+            ep("POST", "/v1/{name}:purge"),
+            ep("POST", "/v1/documents:batchDelete"),
+            ep("POST", "/vms/{id}/PowerOff"),
+            ep("POST", "/vms/{id}/power-off"),
+            ep("POST", "/subscriptions/{id}/cancel"),
+            ep("POST", "/sessions/logout"),
+            ep("POST", "/tokens/{id}/revoke"),
+            ep("POST", "/accounts/{id}/terminate"),
+            ep("GET", "/#Action=StopInstances"),
+            ep("POST", "/?Action=TerminateInstances"),
+            ep("GET", "/rpc?action=users.delete"),
+            ep("PURGE", "/cache"),
+            ep("DELETE", "/anything"),
+        ],
+        ids=lambda e: f"{e.method} {e.path} {e.operation_id or ''}".strip(),
+    )
+    def test_destructive(self, endpoint: Endpoint) -> None:
+        assert is_destructive(endpoint) is True
+        assert build_baseline_request(endpoint).destructive is True
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            ep("GET", "/deleted-items"),
+            ep("POST", "/deleted-items"),
+            ep("POST", "/users/{delete}"),
+            ep("PATCH", "/u", operation_id="updateUser"),
+            ep("GET", "/stops"),
+            ep("GET", "/bus/stops/{id}"),
+            ep("GET", "/users", operation_id="listDeletedUsers"),
+            ep("GET", "/reports/cancellations"),
+            ep("GET", "/users", operation_id="getUser"),
+            ep("GET", "/history/archived"),
+            ep("GET", "/#Action=DescribeInstances"),
+            ep("GET", "/v1/projects/{p}:undelete"),
+            ep("POST", "/search"),
+            ep("POST", "/users"),
+            ep("PUT", "/users/{id}", operation_id="replaceUser"),
+        ],
+        ids=lambda e: f"{e.method} {e.path} {e.operation_id or ''}".strip(),
+    )
+    def test_not_destructive(self, endpoint: Endpoint) -> None:
+        assert is_destructive(endpoint) is False
+
+    def test_graphql_mutations_any_position(self) -> None:
+        surface = parse_graphql_sdl(
+            "type Query { deleteLog: Int stopwatch: Int } "
+            "type Mutation { productDelete(id: ID!): Int productCreate: Int customerRemove: Int "
+            "bulkDeleteUsers: Int updateUser: Int orderCancel: Int }"
+        )
+        flags = {e.graphql.field_name: is_destructive(e) for e in surface.endpoints}  # type: ignore[union-attr]
+        assert flags == {
+            "deleteLog": False,
+            "stopwatch": False,
+            "productDelete": True,
+            "productCreate": False,
+            "customerRemove": True,
+            "bulkDeleteUsers": True,
+            "updateUser": False,
+            "orderCancel": True,
+        }
+
+
+class TestOperationDiscriminatorRequests:
+    def test_aws_query_action_is_sent(self) -> None:
+        doc = _spec(
+            {
+                "/#Action=StartInstances": {"post": _op()},
+                "/#Action=DescribeInstances": {
+                    "get": _op(parameters=[{"name": "Action", "in": "query", "required": True, "schema": {"type": "string"}}])
+                },
+            }
+        )
+        surface = parse_openapi(doc)
+        targets = {e.key: _target(build_baseline_request(e, surface=surface)) for e in surface.endpoints}
+        assert targets == {
+            "POST /#Action=StartInstances": "/?Action=StartInstances",
+            "GET /#Action=DescribeInstances": "/?Action=DescribeInstances",
+        }
+
+    def test_rpc_query_discriminator_with_other_params(self) -> None:
+        doc = _spec({"/rpc?action=getUser": {"get": _op(parameters=[{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}])}})
+        endpoint = parse_openapi(doc).endpoints[0]
+        request = build_baseline_request(endpoint)
+        assert request.query == [("id", "1"), ("action", "getUser")]
+        assert request.path == "/rpc"
+        assert _target(request) == "/rpc?id=1&action=getUser"
+
+    def test_hand_built_endpoint_with_discriminator(self) -> None:
+        request = build_baseline_request(ep("GET", "/api?op=list"))
+        assert request.path == "/api"
+        assert request.query == [("op", "list")]
+
+    def test_plain_path_has_no_extra_query(self) -> None:
+        assert build_baseline_request(ep("GET", "/api")).query == []
+
+
+class TestContentParameterRequests:
+    def test_json_query_parameter_is_one_pair(self) -> None:
+        media = {
+            "schema": {"type": "object", "properties": {"type": {"type": "string"}, "color": {"type": "string"}}},
+            "example": {"type": "t-shirt", "color": "blue"},
+        }
+        doc = _spec({"/q": {"get": _op(parameters=[{"name": "filter", "in": "query", "required": True, "content": {"application/json": media}}])}})
+        request = build_baseline_request(parse_openapi(doc).endpoints[0])
+        assert request.query == [("filter", '{"type":"t-shirt","color":"blue"}')]
+
+    def test_json_query_parameter_without_example(self) -> None:
+        schema = {"type": "object", "properties": {"lat": {"type": "number"}, "long": {"type": "number"}}}
+        doc = _spec({"/q": {"get": _op(parameters=[{"name": "coords", "in": "query", "required": True, "content": {"application/json": {"schema": schema}}}])}})
+        [(name, value)] = build_baseline_request(parse_openapi(doc).endpoints[0]).query
+        import json
+
+        assert name == "coords"
+        assert set(json.loads(value)) == {"lat", "long"}
+
+    def test_json_header_parameter(self) -> None:
+        media = {"schema": {"type": "object", "properties": {"a": {"type": "integer"}}}, "example": {"a": 1}}
+        doc = _spec({"/q": {"get": _op(parameters=[{"name": "X-Filter", "in": "header", "required": True, "content": {"application/json": media}}])}})
+        assert build_baseline_request(parse_openapi(doc).endpoints[0]).headers["X-Filter"] == '{"a":1}'
+
+    def test_injection_point_targets_the_parameter(self) -> None:
+        media = {"schema": {"type": "object", "properties": {"a": {"type": "string"}}}}
+        doc = _spec({"/q": {"get": _op(parameters=[{"name": "filter", "in": "query", "required": True, "content": {"application/json": media}}])}})
+        endpoint = parse_openapi(doc).endpoints[0]
+        points = injection_points(endpoint, build_baseline_request(endpoint))
+        assert any(p.location == P.QUERY and p.name == "filter" for p in points)
+
+
+class TestFormEncoding:
+    """Stripe-style form bodies: nested objects/arrays use bracket notation."""
+
+    ADDRESS = {"type": "object", "properties": {"city": {"type": "string"}, "line1": {"type": "string"}}}
+
+    def form_endpoint(self, props: dict[str, Any], encoding: dict[str, Any] | None = None) -> Endpoint:
+        media: dict[str, Any] = {"schema": {"type": "object", "properties": props}}
+        if encoding is not None:
+            media["encoding"] = encoding
+        doc = _spec({"/v1/customers": {"post": _op(requestBody={"content": {"application/x-www-form-urlencoded": media}})}})
+        return parse_openapi(doc).endpoints[0]
+
+    def test_deep_object_fields(self) -> None:
+        props = {
+            "name": {"type": "string"},
+            "address": self.ADDRESS,
+            "shipping": {"type": "object", "properties": {"address": self.ADDRESS, "name": {"type": "string"}}},
+            "expand": {"type": "array", "items": {"type": "string"}},
+            "metadata": {"type": "object", "additionalProperties": {"type": "string"}},
+        }
+        encoding = {k: {"style": "deepObject", "explode": True} for k in ("address", "shipping", "expand", "metadata")}
+        request = build_baseline_request(self.form_endpoint(props, encoding))
+        assert isinstance(request.body, FormBody)
+        names = [k for k, _ in request.body.fields]
+        assert names == [
+            "name",
+            "address[city]",
+            "address[line1]",
+            "shipping[address][city]",
+            "shipping[address][line1]",
+            "shipping[name]",
+            "expand[]",
+            "metadata[key]",
+        ]
+        assert not any(v.startswith("{") for _, v in request.body.fields)
+
+    def test_nested_object_defaults_to_brackets_without_encoding(self) -> None:
+        request = build_baseline_request(self.form_endpoint({"address": self.ADDRESS}))
+        assert isinstance(request.body, FormBody)
+        assert [k for k, _ in request.body.fields] == ["address[city]", "address[line1]"]
+
+    def test_json_content_type_field(self) -> None:
+        request = build_baseline_request(self.form_endpoint({"address": self.ADDRESS}, {"address": {"contentType": "application/json"}}))
+        assert isinstance(request.body, FormBody)
+        [(name, value)] = request.body.fields
+        assert name == "address" and value.startswith("{") and '"city"' in value
+
+    def test_form_style_object_without_explode(self) -> None:
+        request = build_baseline_request(self.form_endpoint({"address": self.ADDRESS}, {"address": {"style": "form", "explode": False}}))
+        assert isinstance(request.body, FormBody)
+        [(name, value)] = request.body.fields
+        assert name == "address" and value.startswith("city,")
+
+    def test_scalar_arrays_stay_repeated_keys(self) -> None:
+        props = {"roles": {"type": "array", "minItems": 2, "items": {"type": "string"}}}
+        request = build_baseline_request(self.form_endpoint(props))
+        assert isinstance(request.body, FormBody)
+        assert [k for k, _ in request.body.fields] == ["roles", "roles"]
+
+    def test_nested_fields_are_injectable(self) -> None:
+        props = {"address": self.ADDRESS, "expand": {"type": "array", "items": {"type": "string"}}}
+        endpoint = self.form_endpoint(props, {"expand": {"style": "deepObject", "explode": True}})
+        request = build_baseline_request(endpoint)
+        points = [p.name for p in injection_points(endpoint, request) if p.location == P.BODY]
+        assert "address[city]" in points and "expand[]" in points
+        injected = inject(request, InjectionPoint(location=P.BODY, name="address[city]", json_type="string"), "'")
+        assert isinstance(injected.body, FormBody)
+        assert ("address[city]", "'") in injected.body.fields
+        assert ("address[line1]", dict(request.body.fields)["address[line1]"]) in injected.body.fields  # type: ignore[union-attr]
+
+    def test_deep_object_query_array(self) -> None:
+        params = [{"name": "expand", "in": "query", "required": True, "style": "deepObject", "explode": True, "schema": {"type": "array", "items": {"type": "string"}}}]
+        doc = _spec({"/v1/customers": {"get": _op(parameters=params)}})
+        assert build_baseline_request(parse_openapi(doc).endpoints[0]).query == [("expand[]", "test")]
+
+    def test_multipart_file_part_uses_encoding_content_type(self) -> None:
+        media = {
+            "schema": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}, "doc": {"type": "string", "format": "binary"}, "meta": self.ADDRESS}},
+            "encoding": {"file": {"contentType": "image/png"}, "doc": {"contentType": "application/pdf"}, "meta": {"contentType": "application/json"}},
+        }
+        doc = _spec({"/upload": {"post": _op(requestBody={"content": {"multipart/form-data": media}})}})
+        request = build_baseline_request(parse_openapi(doc).endpoints[0])
+        assert isinstance(request.body, MultipartBody)
+        files = {f.field: f for f in request.body.files}
+        assert files["file"].content_type == "image/png"
+        assert files["file"].filename.endswith(".png")
+        assert files["file"].content.encode("latin-1").startswith(b"\x89PNG\r\n\x1a\n")
+        assert files["doc"].content_type == "application/pdf"
+        assert files["doc"].content.startswith("%PDF-")
+        meta = dict(request.body.fields)["meta"]
+        assert meta.startswith("{") and '"city"' in meta
+
+    def test_multipart_file_without_encoding_is_text(self) -> None:
+        media = {"schema": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}}}
+        doc = _spec({"/upload": {"post": _op(requestBody={"content": {"multipart/form-data": media}})}})
+        request = build_baseline_request(parse_openapi(doc).endpoints[0])
+        assert isinstance(request.body, MultipartBody)
+        assert request.body.files[0].content_type in ("text/plain", "application/octet-stream")
+
+
+class TestPathStyles:
+    ARR = ["blue", "black", "brown"]
+    OBJ = {"R": 100, "G": 200, "B": 150}
+
+    @staticmethod
+    def endpoint(name: str, style: str | None, explode: bool | None, example: Any, schema: dict[str, Any]) -> Endpoint:
+        param_def: dict[str, Any] = {"name": name, "in": "path", "required": True, "example": example, "schema": schema}
+        if style is not None:
+            param_def["style"] = style
+        if explode is not None:
+            param_def["explode"] = explode
+        return parse_openapi(_spec({f"/p/{{{name}}}": {"get": _op(parameters=[param_def])}})).endpoints[0]
+
+    ARRAY = {"type": "array", "items": {"type": "string"}}
+    OBJECT = {"type": "object", "properties": {"R": {"type": "integer"}, "G": {"type": "integer"}, "B": {"type": "integer"}}}
+
+    @pytest.mark.parametrize(
+        ("name", "style", "explode", "example", "schema", "expected"),
+        [
+            ("id", "matrix", False, 5, {"type": "integer"}, "/p/;id=5"),
+            ("color", "matrix", False, ARR, ARRAY, "/p/;color=blue,black,brown"),
+            ("color", "matrix", True, ARR, ARRAY, "/p/;color=blue;color=black;color=brown"),
+            ("color", "matrix", False, OBJ, OBJECT, "/p/;color=R,100,G,200,B,150"),
+            ("color", "matrix", True, OBJ, OBJECT, "/p/;R=100;G=200;B=150"),
+            ("id", "label", False, 5, {"type": "integer"}, "/p/.5"),
+            # RFC 6570 / OAS 3.0.4+: {.list} is ".blue,black,brown"; {.list*} is ".blue.black.brown".
+            ("color", "label", False, ARR, ARRAY, "/p/.blue,black,brown"),
+            ("color", "label", True, ARR, ARRAY, "/p/.blue.black.brown"),
+            ("color", "label", True, OBJ, OBJECT, "/p/.R=100.G=200.B=150"),
+            ("id", None, None, 5, {"type": "integer"}, "/p/5"),
+            ("color", "simple", False, ARR, ARRAY, "/p/blue,black,brown"),
+            ("color", "simple", False, OBJ, OBJECT, "/p/R,100,G,200,B,150"),
+            ("color", "simple", True, OBJ, OBJECT, "/p/R=100,G=200,B=150"),
+        ],
+    )
+    def test_style(self, name: str, style: str | None, explode: bool | None, example: Any, schema: dict[str, Any], expected: str) -> None:
+        request = build_baseline_request(self.endpoint(name, style, explode, example, schema))
+        assert _target(request) == expected
+
+    def test_injected_value_keeps_the_style_prefix(self) -> None:
+        endpoint = self.endpoint("id", "matrix", False, 5, {"type": "integer"})
+        request = build_baseline_request(endpoint)
+        injected = inject(request, InjectionPoint(location=P.PATH, name="id", json_type="integer"), "1 OR 1=1")
+        assert _target(injected) == "/p/;id=1 OR 1=1"
+
+    def test_path_values_override_with_style(self) -> None:
+        endpoint = self.endpoint("id", "label", False, 5, {"type": "integer"})
+        assert _target(build_baseline_request(endpoint, path_values={"id": "42"})) == "/p/.42"
+
+    def test_reserved_characters_in_values_are_encoded(self) -> None:
+        from chaos_kitten.http.urls import build_url
+
+        endpoint = self.endpoint("color", "matrix", True, ["a;b", "c/d"], self.ARRAY)
+        request = build_baseline_request(endpoint)
+        raw = build_url("http://api.test", request.path, request.path_params, request.query).target.decode()
+        assert raw == "/p/;color=a%3Bb;color=c%2Fd"

@@ -122,6 +122,7 @@ What was tested on one endpoint.
 | `attack_cases` | integer | no | Attack cases run against it. |
 | `findings` | integer | no | Findings on it. |
 | `skipped_reason` | string \| null | no | Why it was not tested, if it was skipped. |
+| `notes` | list of string | no | Short notes from the optional phases (fuzz, stateful, race): what was tested and why a test was skipped. |
 
 ### `Finding`
 

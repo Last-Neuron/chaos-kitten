@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from chaos_kitten.exceptions import ConfigError, ScopeError
@@ -12,8 +13,6 @@ from chaos_kitten.http.scope import (
     parse_scope_entry,
     same_origin,
 )
-
-import httpx
 
 
 @pytest.fixture

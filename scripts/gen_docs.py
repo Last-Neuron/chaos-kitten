@@ -1498,6 +1498,10 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "attack_cases": "Attack cases run against it.",
             "findings": "Findings on it.",
             "skipped_reason": "Why it was not tested, if it was skipped.",
+            "notes": (
+                "Short notes from the optional phases (fuzz, stateful, race): "
+                "what was tested and why a test was skipped."
+            ),
         },
     ),
     "Finding": (
