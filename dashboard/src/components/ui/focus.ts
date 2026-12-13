@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE =
   'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -14,6 +14,12 @@ let lockCount = 0;
  * to close, body scroll lock and focus restoration on close.
  */
 export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onClose: () => void): void {
+  // Keep the latest callback without re-running the effect: callers often
+  // pass inline arrows, and re-running would steal focus on every render.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   useEffect(() => {
     if (!open) return;
     const root = ref.current;
@@ -29,7 +35,7 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onCl
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -57,5 +63,5 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onCl
       if (lockCount === 0) document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus({ preventScroll: true });
     };
-  }, [ref, open, onClose]);
+  }, [ref, open]);
 }

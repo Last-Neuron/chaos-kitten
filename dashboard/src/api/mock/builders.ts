@@ -16,7 +16,7 @@ import type {
 } from "../types";
 
 export const TOOL_VERSION = "1.0.0";
-export const USER_AGENT = `chaos-kitten/${TOOL_VERSION} (+https://github.com/mdhaarishussain/chaos-kitten)`;
+export const USER_AGENT = `chaos-kitten/${TOOL_VERSION} (+https://github.com/Last-Neuron/chaos-kitten)`;
 
 /** FNV-1a based deterministic hex id (stand-in for the server's sha256 fingerprints). */
 export function hexId(seed: string, length = 16): string {

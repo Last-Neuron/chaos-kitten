@@ -60,7 +60,7 @@ function sarif(r: ScanResult): string {
           driver: {
             name: "Chaos Kitten",
             version: r.tool_version || "1.0.0",
-            informationUri: "https://github.com/mdhaarishussain/chaos-kitten",
+            informationUri: "https://github.com/Last-Neuron/chaos-kitten",
             rules: [...rules.values()].map((f) => ({
               id: f.rule_id,
               shortDescription: { text: f.title },
