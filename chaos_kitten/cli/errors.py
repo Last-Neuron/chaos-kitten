@@ -87,7 +87,9 @@ def print_internal_error(state: CliState, exc: BaseException) -> None:
 def _is_context(value: object) -> bool:
     """A click/typer context (typer passes its vendored click ``Context``)."""
     return isinstance(value, typer.Context) or (
-        hasattr(value, "find_root") and hasattr(value, "obj") and hasattr(value, "command")
+        hasattr(value, "find_root")
+        and hasattr(value, "obj")
+        and hasattr(value, "command")
     )
 
 

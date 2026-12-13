@@ -94,14 +94,18 @@ def test_cli_exit_codes(
     args: list[str],
     code: int,
 ) -> None:
-    fake_engine(make_result(status=status, findings=[make_finding(s) for s in findings]))
+    fake_engine(
+        make_result(status=status, findings=[make_finding(s) for s in findings])
+    )
     result = _scan(cli, *args)
     assert result.exit_code == code, result.stderr
 
 
 def test_setup_failure_exits_2(cli: Cli, fake_engine: Callable[..., Any]) -> None:
     fake_engine(
-        make_result(status=ScanStatus.FAILED, errors=["authentication failed: bad password"])
+        make_result(
+            status=ScanStatus.FAILED, errors=["authentication failed: bad password"]
+        )
     )
     result = _scan(cli)
     assert result.exit_code == 2
@@ -118,7 +122,9 @@ def test_fail_on_from_config_and_cli_none_overrides(
         encoding="utf-8",
     )
     assert cli("scan", "-c", str(config), "--no-llm").exit_code == 1
-    assert cli("scan", "-c", str(config), "--no-llm", "--fail-on", "none").exit_code == 0
+    assert (
+        cli("scan", "-c", str(config), "--no-llm", "--fail-on", "none").exit_code == 0
+    )
 
 
 def test_engine_interrupt_without_result_exits_130(
@@ -149,9 +155,17 @@ def test_engine_interrupt_with_partial_result_writes_reports(
 # ------------------------------------------------------------------ JSON output
 
 
-def test_json_output_is_one_line_on_stdout(cli: Cli, fake_engine: Callable[..., Any]) -> None:
-    fake_engine(make_result(findings=[make_finding(Severity.CRITICAL), make_finding(Severity.LOW)]))
-    result = _scan(cli, "--json-output", "--fail-on", "high", "-o", "reports", "-f", "json,sarif")
+def test_json_output_is_one_line_on_stdout(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
+    fake_engine(
+        make_result(
+            findings=[make_finding(Severity.CRITICAL), make_finding(Severity.LOW)]
+        )
+    )
+    result = _scan(
+        cli, "--json-output", "--fail-on", "high", "-o", "reports", "-f", "json,sarif"
+    )
     assert result.exit_code == 1
     lines = result.stdout.strip().splitlines()
     assert len(lines) == 1, result.stdout
@@ -190,7 +204,9 @@ def test_quiet_prints_one_line(cli: Cli, fake_engine: Callable[..., Any]) -> Non
     assert "/\\_/\\" not in result.stderr  # no banner
 
 
-def test_default_output_reports_and_summary(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_default_output_reports_and_summary(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine(make_result(findings=[make_finding()]))
     result = _scan(cli)
     assert result.exit_code == 0
@@ -201,8 +217,12 @@ def test_default_output_reports_and_summary(cli: Cli, fake_engine: Callable[...,
     assert "Chaos Kitten" in result.stderr  # banner + progress on stderr
 
 
-def test_progress_shows_phases_and_findings(cli: Cli, fake_engine: Callable[..., Any]) -> None:
-    fake_engine(make_result(findings=[make_finding(title="Reflected XSS", parameter="name")]))
+def test_progress_shows_phases_and_findings(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
+    fake_engine(
+        make_result(findings=[make_finding(title="Reflected XSS", parameter="name")])
+    )
     result = _scan(cli)
     assert f"Scanning {TARGET} with 2 attack profile(s)" in result.stderr
     assert "sniffing out endpoints" in result.stderr
@@ -214,7 +234,9 @@ def test_progress_shows_phases_and_findings(cli: Cli, fake_engine: Callable[...,
 # ------------------------------------------------------------------ preflight
 
 
-def test_invalid_format_fails_before_engine(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_invalid_format_fails_before_engine(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     recorder = fake_engine()
     result = _scan(cli, "-f", "docx")
     assert result.exit_code == 2
@@ -235,7 +257,9 @@ def test_pdf_without_extra_fails_before_engine(
     assert recorder.configs == []
 
 
-def test_missing_local_spec_fails_fast(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_missing_local_spec_fails_fast(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     recorder = fake_engine()
     result = _scan(cli, "--spec", "missing.yaml")
     assert result.exit_code == 2
@@ -243,13 +267,17 @@ def test_missing_local_spec_fails_fast(cli: Cli, fake_engine: Callable[..., Any]
     assert recorder.configs == []
 
 
-def test_invalid_header_is_a_usage_error(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_invalid_header_is_a_usage_error(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine()
     assert _scan(cli, "--header", "no-colon").exit_code == 2
     assert _scan(cli, "--header", "Bad Name: x").exit_code == 2
 
 
-def test_interactive_needs_a_terminal(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_interactive_needs_a_terminal(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     recorder = fake_engine()
     result = _scan(cli, "--interactive")
     assert result.exit_code == 2
@@ -267,13 +295,17 @@ def test_unwritable_output_dir(cli: Cli, fake_engine: Callable[..., Any]) -> Non
 
 def test_invalid_config_file(cli: Cli, fake_engine: Callable[..., Any]) -> None:
     fake_engine()
-    Path("chaos-kitten.yaml").write_text("version: 1\ntarget: {base_url: x}\nbogus: 1\n", encoding="utf-8")
+    Path("chaos-kitten.yaml").write_text(
+        "version: 1\ntarget: {base_url: x}\nbogus: 1\n", encoding="utf-8"
+    )
     result = cli("scan", "--no-llm")
     assert result.exit_code == 2
     assert "Invalid configuration" in result.stderr
 
 
-def test_unset_env_reference_is_explained(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_unset_env_reference_is_explained(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine()
     Path("chaos-kitten.yaml").write_text(
         "version: 1\ntarget: {base_url: http://127.0.0.1:9}\n"
@@ -309,7 +341,9 @@ def test_demo_lab_not_running(
 def test_demo_uses_bundled_config(
     cli: Cli, fake_engine: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(net, "PROBE", lambda url, **_: net.ProbeResult(True, url, status=200))
+    monkeypatch.setattr(
+        net, "PROBE", lambda url, **_: net.ProbeResult(True, url, status=200)
+    )
     recorder = fake_engine()
     result = cli("scan", "--demo", "--max-requests", "50")
     assert result.exit_code == 0, result.stderr
@@ -320,10 +354,14 @@ def test_demo_uses_bundled_config(
     assert config.llm.provider == "none"
 
 
-def test_demo_refuses_remote_target_and_config(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_demo_refuses_remote_target_and_config(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine()
     assert cli("scan", "--demo", "--target", "https://example.com").exit_code == 2
-    Path("c.yaml").write_text("version: 1\ntarget: {base_url: http://127.0.0.1:9}\n", encoding="utf-8")
+    Path("c.yaml").write_text(
+        "version: 1\ntarget: {base_url: http://127.0.0.1:9}\n", encoding="utf-8"
+    )
     result = cli("scan", "--demo", "-c", "c.yaml")
     assert result.exit_code == 2
     assert "--demo cannot be combined with --config" in result.stderr
@@ -345,7 +383,9 @@ def test_engine_receives_store_events_and_profiles(
     assert Path(kwargs["store"].root) == home.resolve()
 
 
-def test_data_dir_flag(cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path) -> None:
+def test_data_dir_flag(
+    cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path
+) -> None:
     recorder = fake_engine()
     target_dir = tmp_path / "elsewhere"
     assert _scan(cli, "--data-dir", str(target_dir), "--json-output").exit_code == 0
@@ -368,7 +408,9 @@ def test_explicit_llm_provider_unavailable_warns(
     assert "AI assistant off" in result.stderr
 
 
-def test_dangerous_settings_are_announced(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_dangerous_settings_are_announced(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine()
     result = _scan(cli, "--allow-destructive", "--insecure")
     assert "destructive mode is ON" in result.stderr
@@ -389,7 +431,9 @@ def test_unexpected_engine_error_is_internal_exit_3(
     assert json.loads(result.stdout)["exit_code"] == 3
 
 
-def test_unexpected_error_traceback_with_verbose(cli: Cli, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unexpected_error_traceback_with_verbose(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def broken_factory(config: Any, **kwargs: Any) -> Any:
         raise RuntimeError("boom")
 
@@ -411,8 +455,12 @@ def test_target_controlled_text_cannot_inject_escapes(
     assert "[bold red]markup[/bold red]" in combined  # shown literally, not interpreted
 
 
-def test_scan_result_json_report_round_trips(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_scan_result_json_report_round_trips(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine(make_result(findings=[make_finding()]))
     assert _scan(cli, "-f", "json", "-o", "r").exit_code == 0
-    loaded = ScanResult.model_validate_json(Path("r/chaos-kitten-report.json").read_text("utf-8"))
+    loaded = ScanResult.model_validate_json(
+        Path("r/chaos-kitten-report.json").read_text("utf-8")
+    )
     assert loaded.findings[0].rule_id == "sqli.error"

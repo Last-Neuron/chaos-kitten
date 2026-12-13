@@ -96,7 +96,10 @@ def test_env_overrides_file(
     assert cli("scan", "--no-llm", env=env).exit_code == 0
     config = recorder.config
     assert config.target.base_url == "http://from-env.test"
-    assert config.reporting.fail_on is not None and config.reporting.fail_on.value == "critical"
+    assert (
+        config.reporting.fail_on is not None
+        and config.reporting.fail_on.value == "critical"
+    )
     token = config.auth.identities["default"].token
     assert token is not None and token.get_secret_value() == "env-token"
     assert config.scan.intensity == "low"  # untouched keys keep the file's value
@@ -106,7 +109,10 @@ def test_flags_override_env_and_file(
     cli: Cli, fake_engine: Callable[..., Any], config_file: Path
 ) -> None:
     recorder = fake_engine()
-    env = {"CHAOS_KITTEN_TARGET": "http://from-env.test", "CHAOS_KITTEN_FAIL_ON": "critical"}
+    env = {
+        "CHAOS_KITTEN_TARGET": "http://from-env.test",
+        "CHAOS_KITTEN_FAIL_ON": "critical",
+    }
     result = cli(
         "scan",
         "--no-llm",
@@ -178,12 +184,18 @@ def test_explicit_config_path_via_env(
 ) -> None:
     recorder = fake_engine()
     other = tmp_path / "other.yaml"
-    other.write_text("version: 1\ntarget:\n  base_url: http://other.test\n", encoding="utf-8")
-    assert cli("scan", "--no-llm", env={"CHAOS_KITTEN_CONFIG": str(other)}).exit_code == 0
+    other.write_text(
+        "version: 1\ntarget:\n  base_url: http://other.test\n", encoding="utf-8"
+    )
+    assert (
+        cli("scan", "--no-llm", env={"CHAOS_KITTEN_CONFIG": str(other)}).exit_code == 0
+    )
     assert recorder.config.target.base_url == "http://other.test"
 
 
-def test_missing_config_file_is_exit_2(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_missing_config_file_is_exit_2(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine()
     result = cli("scan", "-c", "nope.yaml", "--no-llm")
     assert result.exit_code == 2
@@ -195,7 +207,9 @@ def test_cli_values_are_not_env_expanded(
 ) -> None:
     monkeypatch.setenv("CK_SECRET", "leak")
     recorder = fake_engine()
-    assert cli("scan", "-t", TARGET, "--no-llm", "--goal", "${CK_SECRET}").exit_code == 0
+    assert (
+        cli("scan", "-t", TARGET, "--no-llm", "--goal", "${CK_SECRET}").exit_code == 0
+    )
     assert recorder.config.scan.goal == "${CK_SECRET}"
 
 
@@ -218,8 +232,18 @@ def test_legacy_config_keys_are_migrated_with_notes(
 
 def test_parse_header() -> None:
     assert parse_header("X-Api-Key: abc: def") == ("X-Api-Key", "abc: def")
-    assert parse_header("  Accept :  application/json ") == ("Accept", "application/json")
-    for bad in ("nocolon", ": value", "Bad Name: x", "X-Ok: a\r\nInjected: 1", "X: a\nb", "X: \x00"):
+    assert parse_header("  Accept :  application/json ") == (
+        "Accept",
+        "application/json",
+    )
+    for bad in (
+        "nocolon",
+        ": value",
+        "Bad Name: x",
+        "X-Ok: a\r\nInjected: 1",
+        "X: a\nb",
+        "X: \x00",
+    ):
         with pytest.raises(UsageError):
             parse_header(bad)
 
@@ -259,8 +283,16 @@ def test_preflight_checks(tmp_path: Path) -> None:
     ok = resolve_scan_config(ScanOptions(target=TARGET))
     preflight(ok)
     with pytest.raises(SpecError):
-        preflight(resolve_scan_config(ScanOptions(target=TARGET, spec=str(tmp_path / "x.yaml"))))
-    preflight(resolve_scan_config(ScanOptions(target=TARGET, spec="https://example.com/openapi.json")))
+        preflight(
+            resolve_scan_config(
+                ScanOptions(target=TARGET, spec=str(tmp_path / "x.yaml"))
+            )
+        )
+    preflight(
+        resolve_scan_config(
+            ScanOptions(target=TARGET, spec="https://example.com/openapi.json")
+        )
+    )
     bad_dir = Path("chaos-kitten.yaml")
     bad_dir.write_text(
         f"version: 1\ntarget: {{base_url: {TARGET}}}\nscan: {{profile_dirs: [./nope]}}\n",

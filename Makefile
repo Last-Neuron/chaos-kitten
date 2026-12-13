@@ -46,6 +46,7 @@ test-e2e: ## Scan the demo lab and score it against expected_findings.yaml
 
 check: lint typecheck test ## lint + typecheck + test (run before opening a PR)
 	$(PYTHON) scripts/gen_schema.py --check
+	$(PYTHON) scripts/gen_docs.py --check
 	$(PYTHON) scripts/check_benchmark.py --self-test
 
 schema: ## Regenerate schemas/chaos-kitten.schema.json

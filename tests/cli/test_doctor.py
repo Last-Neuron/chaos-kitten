@@ -67,7 +67,9 @@ def test_doctor_target(cli: Cli, probes: list[str]) -> None:
     assert _checks(bad)["network:target"]["status"] == "warn"
 
 
-def test_missing_extra_is_information(cli: Cli, probes: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_extra_is_information(
+    cli: Cli, probes: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     real = doctor_module.import_version
 
     def fake(distribution: str, module: str) -> str:
@@ -82,7 +84,9 @@ def test_missing_extra_is_information(cli: Cli, probes: list[str], monkeypatch: 
     assert demo["status"] == "info" and "chaos-kitten[demo]" in demo["detail"]
 
 
-def test_broken_core_dependency_exits_2(cli: Cli, probes: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_broken_core_dependency_exits_2(
+    cli: Cli, probes: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     real = doctor_module.import_version
 
     def fake(distribution: str, module: str) -> str:
@@ -97,7 +101,9 @@ def test_broken_core_dependency_exits_2(cli: Cli, probes: list[str], monkeypatch
     assert json.loads(cli("doctor", "--json", "--no-network").stdout)["ok"] is False
 
 
-def test_unwritable_data_dir_is_a_warning(cli: Cli, probes: list[str], tmp_path: Path) -> None:
+def test_unwritable_data_dir_is_a_warning(
+    cli: Cli, probes: list[str], tmp_path: Path
+) -> None:
     blocker = tmp_path / "file"
     blocker.write_text("x", encoding="utf-8")
     result = cli("doctor", "--json", "--no-network", "--data-dir", str(blocker / "sub"))
@@ -127,6 +133,8 @@ def test_probe_with_mock_transport() -> None:
     def slow(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow", request=request)
 
-    timed_out = net.probe("http://api.test/health", timeout=0.5, transport=httpx.MockTransport(slow))
+    timed_out = net.probe(
+        "http://api.test/health", timeout=0.5, transport=httpx.MockTransport(slow)
+    )
     assert not timed_out.ok and "timed out" in timed_out.describe()
     assert not net.probe("not a url").ok

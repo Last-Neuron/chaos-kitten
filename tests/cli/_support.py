@@ -25,7 +25,12 @@ SPEC: dict[str, Any] = {
             "get": {
                 "security": [{"bearer": []}],
                 "parameters": [
-                    {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "integer"},
+                    }
                 ],
                 "responses": {"200": {"description": "ok"}},
             }
@@ -33,7 +38,12 @@ SPEC: dict[str, Any] = {
         "/search": {
             "get": {
                 "parameters": [
-                    {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
                 ],
                 "responses": {"200": {"description": "ok"}},
             }
@@ -155,9 +165,14 @@ class FakeEngine:
             },
         )
         await bus.emit("phase.started", {"phase": "discovery"})
-        await bus.emit("phase.finished", {"phase": "discovery", "duration_s": 0.1, "endpoints": 3})
+        await bus.emit(
+            "phase.finished", {"phase": "discovery", "duration_s": 0.1, "endpoints": 3}
+        )
         await bus.emit("phase.started", {"phase": "active", "total": 12})
-        await bus.emit("phase.progress", {"phase": "active", "done": 6, "total": 12, "requests": 20})
+        await bus.emit(
+            "phase.progress",
+            {"phase": "active", "done": 6, "total": 12, "requests": 20},
+        )
         for finding in self._result.findings:
             await bus.emit("finding", finding.model_dump(mode="json"))
         await bus.emit("log", {"level": "info", "message": "halfway there"})
@@ -168,7 +183,10 @@ class FakeEngine:
         await bus.emit("phase.finished", {"phase": "active", "duration_s": 1.0})
         await bus.emit(
             "scan.finished",
-            {"status": self._result.status.value, "stats": self._result.stats.model_dump()},
+            {
+                "status": self._result.status.value,
+                "stats": self._result.stats.model_dump(),
+            },
         )
         self.result = self._result
         return self._result

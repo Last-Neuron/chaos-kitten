@@ -68,8 +68,12 @@ def cli() -> Callable[..., Result]:
     """``cli("scan", "--target", ...)`` → typer Result (stdout/stderr separate)."""
     runner = CliRunner()
 
-    def invoke(*args: str, input: str | None = None, env: dict[str, str] | None = None) -> Result:
-        return runner.invoke(app, list(args), input=input, env=env, catch_exceptions=False)
+    def invoke(
+        *args: str, input: str | None = None, env: dict[str, str] | None = None
+    ) -> Result:
+        return runner.invoke(
+            app, list(args), input=input, env=env, catch_exceptions=False
+        )
 
     return invoke
 
@@ -78,7 +82,9 @@ def cli() -> Callable[..., Result]:
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeEngineRecorder]:
     """Install a fake engine returning ``result``; returns the recorder."""
 
-    def install(result: ScanResult | None = None, **engine_kwargs: Any) -> FakeEngineRecorder:
+    def install(
+        result: ScanResult | None = None, **engine_kwargs: Any
+    ) -> FakeEngineRecorder:
         recorder = FakeEngineRecorder()
         monkeypatch.setattr(
             runner_module,

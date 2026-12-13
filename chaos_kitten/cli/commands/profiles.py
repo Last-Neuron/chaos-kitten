@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Annotated, Any, get_args
@@ -14,9 +15,10 @@ from rich.text import Text
 from chaos_kitten.cli._text import clean
 from chaos_kitten.cli.errors import UsageError, handle_errors
 from chaos_kitten.cli.exit_codes import ExitCode
-from chaos_kitten.cli.state import get_state
+from chaos_kitten.cli.state import CliState, get_state
 from chaos_kitten.cli.ui import severity_text
-from chaos_kitten.exceptions import ProfileError
+from chaos_kitten.config.loader import DEFAULT_CONFIG_FILE, expand_env, load_config_dict
+from chaos_kitten.exceptions import ConfigError, ProfileError
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.profile import AttackProfile, ProfileCategory
 from chaos_kitten.profiles import load_profile_file, load_profiles, validate_profile_dir
@@ -40,12 +42,71 @@ DirOption = Annotated[
     ),
 ]
 
+ConfigOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--config",
+        "-c",
+        dir_okay=False,
+        help="Config file whose scan.profile_dirs are loaded too. "
+        "Default: $CHAOS_KITTEN_CONFIG, else ./chaos-kitten.yaml when it exists.",
+        show_default=False,
+    ),
+]
+
 
 def all_profiles(extra_dirs: list[Path] | None = None) -> list[AttackProfile]:
     """Every profile (built-in, then ``extra_dirs``), enabled by default or not."""
     return load_profiles(
         extra_dirs=list(extra_dirs or []), include=CATEGORIES, strict=True
     )
+
+
+def config_profile_dirs(path: Path) -> list[Path]:
+    """``scan.profile_dirs`` of the config file at ``path`` (``${VAR}`` expanded).
+
+    Only that key is read, so a config whose other values cannot be resolved
+    here (for example an unset token variable) still works.
+    """
+    raw = load_config_dict(path)
+    scan = raw.get("scan")
+    value = scan.get("profile_dirs") if isinstance(scan, dict) else None
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ConfigError(
+            f"{path}: scan.profile_dirs must be a list of directory paths"
+        )
+    expanded = expand_env(value)
+    return [Path(v) for v in expanded if str(v).strip()]
+
+
+def scan_profile_dirs(
+    state: CliState, config: Path | None, dirs: list[Path] | None
+) -> list[Path]:
+    """The directories a scan with this config would load, then ``--dir`` ones.
+
+    An explicit ``--config`` must be readable; the implicit default config is
+    skipped with a warning when it cannot be read.
+    """
+    implicit = config is None
+    path = config or Path(os.environ.get("CHAOS_KITTEN_CONFIG") or DEFAULT_CONFIG_FILE)
+    from_config: list[Path] = []
+    if not implicit or path.is_file():
+        try:
+            from_config = config_profile_dirs(path)
+        except ConfigError as exc:
+            if not implicit:
+                raise
+            state.warn(f"ignoring scan.profile_dirs: {clean(exc.message, 300)}")
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for directory in [*from_config, *(dirs or [])]:
+        key = directory.expanduser().resolve()
+        if key not in seen:
+            seen.add(key)
+            out.append(directory.expanduser())
+    return out
 
 
 def profile_summary(profile: AttackProfile) -> dict[str, Any]:
@@ -76,18 +137,22 @@ def list_profiles(
         ),
     ] = None,
     dirs: DirOption = None,
+    config: ConfigOption = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print JSON instead of a table.")
     ] = False,
 ) -> None:
-    """List attack profiles (built-in and from --dir). 'on' marks those a scan runs by default."""
+    """List the attack profiles a scan would load (built-in, scan.profile_dirs, --dir).
+
+    'on' marks those a scan runs by default.
+    """
     state = get_state(ctx)
     if category is not None and category not in CATEGORIES:
         raise UsageError(
             f"unknown category {category!r}",
             hint=f"Choose one of: {', '.join(CATEGORIES)}.",
         )
-    profiles = all_profiles(dirs)
+    profiles = all_profiles(scan_profile_dirs(state, config, dirs))
     if category is not None:
         profiles = [p for p in profiles if p.category == category]
     if as_json:
@@ -134,13 +199,14 @@ def show_profile(
     ctx: typer.Context,
     profile_id: Annotated[str, typer.Argument(metavar="ID", help="Profile id.")],
     dirs: DirOption = None,
+    config: ConfigOption = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print the full profile as JSON.")
     ] = False,
 ) -> None:
     """Show one profile, with its defaults filled in."""
     state = get_state(ctx)
-    profiles = {p.id: p for p in all_profiles(dirs)}
+    profiles = {p.id: p for p in all_profiles(scan_profile_dirs(state, config, dirs))}
     profile = profiles.get(profile_id.strip())
     if profile is None:
         close = [pid for pid in profiles if profile_id.strip().lower() in pid]
@@ -400,4 +466,11 @@ def new_profile(
     state.out.print(f"  chaos-kitten scan --profile {profile_id} --dry-run")
 
 
-__all__ = ["CATEGORIES", "all_profiles", "app", "profile_summary"]
+__all__ = [
+    "CATEGORIES",
+    "all_profiles",
+    "app",
+    "config_profile_dirs",
+    "profile_summary",
+    "scan_profile_dirs",
+]

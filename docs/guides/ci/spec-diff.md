@@ -56,7 +56,19 @@ route is really gone from the server, not only from the spec.
 
 ## Gate a pull request on regressions
 
-The diff is also available as a Python API, which makes a precise CI gate:
+The simplest gate is a flag: with `--fail-on-breaking-security`, `diff` exits
+`1` when there is at least one security regression. `--json` prints the
+change list as one JSON document for scripts.
+
+```bash
+chaos-kitten diff openapi.old.yaml openapi.yaml --fail-on-breaking-security
+```
+
+With `--scan`, the scan's exit code is combined with the diff's: a scan
+problem (`2`, `3`, `130`) wins, otherwise the job fails (`1`) if either the
+scan found something at or above `--fail-on` or the diff found a regression.
+
+The diff is also available as a Python API, for a gate with your own rules:
 
 ```python
 # scripts/api_diff_gate.py

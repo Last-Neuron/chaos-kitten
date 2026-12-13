@@ -24,9 +24,13 @@ Cli = Callable[..., Result]
 def _new_spec() -> dict[str, Any]:
     spec = copy.deepcopy(SPEC)
     spec["paths"]["/users/{id}"]["get"]["security"] = []  # auth removed
-    spec["paths"]["/users/{id}"]["get"]["parameters"][0]["name"] = "userId"  # renamed: same endpoint
+    spec["paths"]["/users/{id}"]["get"]["parameters"][0]["name"] = (
+        "userId"  # renamed: same endpoint
+    )
     spec["paths"]["/users/{userId}"] = spec["paths"].pop("/users/{id}")
-    spec["paths"]["/orders"] = {"post": {"responses": {"201": {"description": "created"}}}}
+    spec["paths"]["/orders"] = {
+        "post": {"responses": {"201": {"description": "created"}}}
+    }
     return spec
 
 
@@ -79,7 +83,9 @@ def test_diff_bad_spec(cli: Cli, specs: tuple[Path, Path]) -> None:
     assert cli("diff", str(old), "garbage.yaml").exit_code == 2
 
 
-def test_diff_from_url(cli: Cli, specs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_diff_from_url(
+    cli: Cli, specs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     old, new = specs
     body = new.read_text(encoding="utf-8")
     requested: list[str] = []
@@ -103,11 +109,16 @@ def test_diff_scan_only_scans_the_delta(
 ) -> None:
     old, new = specs
     recorder = fake_engine(make_result())
-    result = cli("diff", str(old), str(new), "--scan", "-t", TARGET, "--no-llm", "--quiet")
+    result = cli(
+        "diff", str(old), str(new), "--scan", "-t", TARGET, "--no-llm", "--quiet"
+    )
     assert result.exit_code == 0, result.stderr
     config = recorder.config
     assert config.target.spec == str(new)
-    assert sorted(config.scan.include_endpoints) == ["GET /users/{userId}", "POST /orders"]
+    assert sorted(config.scan.include_endpoints) == [
+        "GET /users/{userId}",
+        "POST /orders",
+    ]
     assert "Scanning 2 new or changed endpoint(s)" in result.stderr
 
 
@@ -120,15 +131,28 @@ def test_diff_scan_with_config_and_gate(
         encoding="utf-8",
     )
     recorder = fake_engine(make_result())
-    result = cli("diff", str(old), str(new), "--scan", "-c", "chaos-kitten.yaml", "--fail-on-breaking-security", "-q")
+    result = cli(
+        "diff",
+        str(old),
+        str(new),
+        "--scan",
+        "-c",
+        "chaos-kitten.yaml",
+        "--fail-on-breaking-security",
+        "-q",
+    )
     assert result.exit_code == 1  # the scan passed, the diff gate did not
     assert recorder.config.target.spec == str(new)
 
 
-def test_diff_scan_json(cli: Cli, specs: tuple[Path, Path], fake_engine: Callable[..., Any]) -> None:
+def test_diff_scan_json(
+    cli: Cli, specs: tuple[Path, Path], fake_engine: Callable[..., Any]
+) -> None:
     old, new = specs
     fake_engine(make_result())
-    result = cli("diff", str(old), str(new), "--scan", "-t", TARGET, "--no-llm", "--json", "-q")
+    result = cli(
+        "diff", str(old), str(new), "--scan", "-t", TARGET, "--no-llm", "--json", "-q"
+    )
     assert result.exit_code == 0
     lines = result.stdout.strip().splitlines()
     assert len(lines) == 1
@@ -183,10 +207,17 @@ async def test_fetch_text_limits_size_and_status() -> None:
             return httpx.Response(200, content=b"x" * 2048)
         if request.url.path == "/missing":
             return httpx.Response(404)
-        return httpx.Response(200, text="openapi: 3.0.3", headers={"Content-Type": "text/yaml; charset=bogus"})
+        return httpx.Response(
+            200,
+            text="openapi: 3.0.3",
+            headers={"Content-Type": "text/yaml; charset=bogus"},
+        )
 
     transport = httpx.MockTransport(handler)
-    assert await net.fetch_text("https://s.test/ok", transport=transport) == "openapi: 3.0.3"
+    assert (
+        await net.fetch_text("https://s.test/ok", transport=transport)
+        == "openapi: 3.0.3"
+    )
     with pytest.raises(SpecError, match="larger than"):
         await net.fetch_text("https://s.test/big", transport=transport, max_bytes=1024)
     with pytest.raises(SpecError, match="HTTP 404"):

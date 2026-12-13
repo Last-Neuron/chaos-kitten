@@ -36,7 +36,7 @@ Scopes:
 | `sqli` | SQL Injection | injection | `sqli.error`, `sqli.boolean`, `sqli.time` | `sqli` |
 | `ssrf` | Server-Side Request Forgery | injection | `ssrf.metadata` | `ssrf` |
 | `ssti` | Server-Side Template Injection | injection | `ssti.evaluated` | `ssti` |
-| `xss` | Reflected Cross-Site Scripting | injection | `xss.reflected` | `xss` |
+| `xss` | Cross-Site Scripting | injection | `xss.reflected` | `xss` |
 | `xxe` | XML External Entity Injection | injection | `xxe.file`, `xxe.error` | `xxe` |
 | `auth_missing` | Missing Authentication | endpoint | `auth.missing`, `auth.unauthenticated_sensitive` | `auth-missing` |
 | `bola` | Broken Object Level Authorization | endpoint | `bola.cross_user`, `bola.enumeration` | `bola` |
@@ -128,7 +128,7 @@ with "Default: no" runs only when you select it by id, category, check or tag
 | `sqli` | SQL Injection | injection | `sqli` | critical | firm | CWE-89 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
 | `ssrf` | Server-Side Request Forgery | ssrf | `ssrf` | high | tentative | CWE-918 | API7:2023 Server Side Request Forgery, A10:2021 Server-Side Request Forgery (SSRF) | yes | no |
 | `ssti` | Server-Side Template Injection | injection | `ssti` | high | firm | CWE-1336 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
-| `xss` | Reflected Cross-Site Scripting | xss | `xss` | high | firm | CWE-79 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
+| `xss` | Cross-Site Scripting | xss | `xss` | high | firm | CWE-79 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
 | `xxe` | XML External Entity Injection | injection | `xxe` | high | certain | CWE-611 | API8:2023 Security Misconfiguration, A05:2021 Security Misconfiguration | yes | no |
 
 ## Passive checks

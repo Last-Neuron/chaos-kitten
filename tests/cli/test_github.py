@@ -69,18 +69,28 @@ def test_operation_line() -> None:
     assert operation_line(lines, "GET", "/search") == 10
     assert operation_line(lines, "POST", "/search") == 8
     assert operation_line(lines, "GET", "/health") == 5
-    assert operation_line(lines, "DELETE", "/health") == 4  # falls back to the path line
+    assert (
+        operation_line(lines, "DELETE", "/health") == 4
+    )  # falls back to the path line
     assert operation_line(lines, "GET", "/missing") is None
     assert operation_line([], "GET", "/search") is None
 
 
 def test_annotation_format_with_file_and_line() -> None:
-    result = make_result(findings=[make_finding(Severity.HIGH, title="SQL injection, error-based")])
-    lines = build_annotations(result, spec_file="api/openapi.yaml", spec_lines=SPEC_YAML.splitlines())
+    result = make_result(
+        findings=[make_finding(Severity.HIGH, title="SQL injection, error-based")]
+    )
+    lines = build_annotations(
+        result, spec_file="api/openapi.yaml", spec_lines=SPEC_YAML.splitlines()
+    )
     assert len(lines) == 1
     line = lines[0]
-    assert line.startswith("::error file=api/openapi.yaml,line=10,title=Chaos Kitten%3A SQL injection%2C error-based::")
-    assert "GET /search" in line and "(parameter q)" in line and "Rule sqli.error" in line
+    assert line.startswith(
+        "::error file=api/openapi.yaml,line=10,title=Chaos Kitten%3A SQL injection%2C error-based::"
+    )
+    assert (
+        "GET /search" in line and "(parameter q)" in line and "Rule sqli.error" in line
+    )
 
 
 def test_annotations_are_sorted_and_capped() -> None:
@@ -113,8 +123,13 @@ def test_workspace_relative(tmp_path: Path) -> None:
     spec = tmp_path / "api" / "openapi.yaml"
     spec.parent.mkdir()
     spec.write_text(SPEC_YAML, encoding="utf-8")
-    assert workspace_relative(spec, {"GITHUB_WORKSPACE": str(tmp_path)}) == "api/openapi.yaml"
-    assert workspace_relative(spec, {"GITHUB_WORKSPACE": str(tmp_path / "other")}) is None
+    assert (
+        workspace_relative(spec, {"GITHUB_WORKSPACE": str(tmp_path)})
+        == "api/openapi.yaml"
+    )
+    assert (
+        workspace_relative(spec, {"GITHUB_WORKSPACE": str(tmp_path / "other")}) is None
+    )
 
 
 def test_spec_location_local_and_remote(tmp_path: Path) -> None:
@@ -123,13 +138,19 @@ def test_spec_location_local_and_remote(tmp_path: Path) -> None:
     env = {"GITHUB_WORKSPACE": str(tmp_path)}
     file, lines = spec_location(make_result(spec_source=str(spec)), env)
     assert file == "openapi.yaml" and lines[0].startswith("openapi")
-    assert spec_location(make_result(spec_source="https://x.test/openapi.json"), env) == (None, [])
+    assert spec_location(
+        make_result(spec_source="https://x.test/openapi.json"), env
+    ) == (None, [])
     assert spec_location(make_result(spec_source=None), env) == (None, [])
 
 
 def test_emit_annotations_writes_lines(tmp_path: Path) -> None:
     stream = io.StringIO()
-    count = emit_annotations(make_result(findings=[make_finding()]), stream, {"GITHUB_WORKSPACE": str(tmp_path)})
+    count = emit_annotations(
+        make_result(findings=[make_finding()]),
+        stream,
+        {"GITHUB_WORKSPACE": str(tmp_path)},
+    )
     assert count == 1
     assert stream.getvalue().startswith("::error ")
 
@@ -137,10 +158,17 @@ def test_emit_annotations_writes_lines(tmp_path: Path) -> None:
 def test_append_step_summary(tmp_path: Path) -> None:
     target = tmp_path / "summary.md"
     target.write_text("previous\n", encoding="utf-8")
-    assert append_step_summary("# Hello", {"GITHUB_STEP_SUMMARY": str(target)}) == target
+    assert (
+        append_step_summary("# Hello", {"GITHUB_STEP_SUMMARY": str(target)}) == target
+    )
     assert target.read_text(encoding="utf-8") == "previous\n# Hello\n\n"
     assert append_step_summary("x", {}) is None
-    assert append_step_summary("x", {"GITHUB_STEP_SUMMARY": str(tmp_path / "no" / "dir.md")}) is None
+    assert (
+        append_step_summary(
+            "x", {"GITHUB_STEP_SUMMARY": str(tmp_path / "no" / "dir.md")}
+        )
+        is None
+    )
 
 
 # ------------------------------------------------------------------ via the CLI
@@ -154,10 +182,16 @@ def _github_env(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def test_scan_in_github_actions(cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path) -> None:
+def test_scan_in_github_actions(
+    cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path
+) -> None:
     spec = Path("openapi.yaml")
     spec.write_text(SPEC_YAML, encoding="utf-8")
-    fake_engine(make_result(findings=[make_finding(Severity.HIGH)], spec_source=str(spec.resolve())))
+    fake_engine(
+        make_result(
+            findings=[make_finding(Severity.HIGH)], spec_source=str(spec.resolve())
+        )
+    )
     env = _github_env(tmp_path)
     result = cli("scan", "-t", TARGET, "--no-llm", "--quiet", "--json-output", env=env)
     assert result.exit_code == 0
@@ -167,16 +201,22 @@ def test_scan_in_github_actions(cli: Cli, fake_engine: Callable[..., Any], tmp_p
     assert "Chaos Kitten security report" in summary
 
 
-def test_no_github_summary_flag(cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path) -> None:
+def test_no_github_summary_flag(
+    cli: Cli, fake_engine: Callable[..., Any], tmp_path: Path
+) -> None:
     fake_engine(make_result(findings=[make_finding()]))
     env = _github_env(tmp_path)
-    result = cli("scan", "-t", TARGET, "--no-llm", "--quiet", "--no-github-summary", env=env)
+    result = cli(
+        "scan", "-t", TARGET, "--no-llm", "--quiet", "--no-github-summary", env=env
+    )
     assert result.exit_code == 0
     assert "::error" in result.stderr  # annotations are still printed
     assert not Path(env["GITHUB_STEP_SUMMARY"]).exists()
 
 
-def test_no_annotations_outside_github(cli: Cli, fake_engine: Callable[..., Any]) -> None:
+def test_no_annotations_outside_github(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
     fake_engine(make_result(findings=[make_finding()]))
     result = cli("scan", "-t", TARGET, "--no-llm", "--quiet")
     assert "::error" not in result.stderr

@@ -61,13 +61,18 @@ def test_yes_writes_a_valid_config(cli: Cli, monkeypatch: pytest.MonkeyPatch) ->
     assert token is not None and token.get_secret_value() == "t0k3n-placeholder"
 
 
-def test_yes_without_target_uses_placeholder(cli: Cli, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_yes_without_target_uses_placeholder(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert cli("init", "--yes").exit_code == 0
     text = Path("chaos-kitten.yaml").read_text(encoding="utf-8")
     assert PLACEHOLDER_TARGET in text
     assert load_config("chaos-kitten.yaml").target.base_url == "http://localhost:8080"
     monkeypatch.setenv("API_BASE_URL", "https://from-env.example.com")
-    assert load_config("chaos-kitten.yaml").target.base_url == "https://from-env.example.com"
+    assert (
+        load_config("chaos-kitten.yaml").target.base_url
+        == "https://from-env.example.com"
+    )
 
 
 def test_generated_file_has_every_key_documented() -> None:
@@ -100,7 +105,9 @@ def test_refuses_to_overwrite(cli: Cli) -> None:
 
 
 def test_custom_path(cli: Cli) -> None:
-    result = cli("init", "--yes", "-c", "configs/ci.yaml", "-t", "http://127.0.0.1:8080")
+    result = cli(
+        "init", "--yes", "-c", "configs/ci.yaml", "-t", "http://127.0.0.1:8080"
+    )
     assert result.exit_code == 0
     assert Path("configs/ci.yaml").is_file()
     assert "-c configs/ci.yaml" in result.stdout
@@ -120,7 +127,9 @@ def test_without_terminal_requires_yes(cli: Cli) -> None:
     assert "--yes" in result.stderr
 
 
-def test_interactive_prompts(cli: Cli, tty: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_interactive_prompts(
+    cli: Cli, tty: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     answers = "\n".join(
         [
             "not-a-url",  # rejected, asked again
@@ -163,4 +172,6 @@ def test_yaml_value_quotes_everything_safely() -> None:
 def test_target_with_yaml_specials_round_trips(cli: Cli) -> None:
     url = "http://127.0.0.1:8080/api?x=1#frag"
     assert cli("init", "--yes", "-t", url).exit_code == 0
-    assert load_config("chaos-kitten.yaml").target.base_url.startswith("http://127.0.0.1:8080/api")
+    assert load_config("chaos-kitten.yaml").target.base_url.startswith(
+        "http://127.0.0.1:8080/api"
+    )

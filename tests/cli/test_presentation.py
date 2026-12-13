@@ -26,7 +26,12 @@ from chaos_kitten.cli.summary import (
     quiet_line,
     render_summary,
 )
-from chaos_kitten.cli.ui import counts_text, finding_line, format_duration, severity_text
+from chaos_kitten.cli.ui import (
+    counts_text,
+    finding_line,
+    format_duration,
+    severity_text,
+)
 from chaos_kitten.exceptions import ChaosKittenError
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.scan import ScanEvent, ScanStatus
@@ -35,7 +40,9 @@ from tests.cli._support import make_finding, make_result
 
 def _console(width: int = 160) -> tuple[Console, io.StringIO]:
     buffer = io.StringIO()
-    return Console(file=buffer, width=width, color_system=None, force_terminal=False), buffer
+    return Console(
+        file=buffer, width=width, color_system=None, force_terminal=False
+    ), buffer
 
 
 # ------------------------------------------------------------------ clean
@@ -72,7 +79,9 @@ def test_ui_helpers() -> None:
     assert severity_text("critical", width=10).plain == "CRITICAL  "
     assert format_duration(5.25) == "5.2s" or format_duration(5.25) == "5.3s"
     assert "1m" in format_duration(65)
-    text = counts_text({"critical": 1, "high": 0, "medium": 2, "low": 0, "info": 0}).plain
+    text = counts_text(
+        {"critical": 1, "high": 0, "medium": 2, "low": 0, "info": 0}
+    ).plain
     assert "1 critical" in text and "2 medium" in text
     line = finding_line(make_finding(title="[bold]x[/bold]")).plain
     assert "[bold]x[/bold]" in line and "GET /search" in line
@@ -89,15 +98,29 @@ def test_progress_lines_mode() -> None:
     console, buffer = _console()
     progress = ScanProgress(console, mode="lines")
     events = [
-        _event(1, "scan.started", {"target": "http://t\x1b]0;x\x07", "profiles": ["a", "b"], "dry_run": True}),
+        _event(
+            1,
+            "scan.started",
+            {"target": "http://t\x1b]0;x\x07", "profiles": ["a", "b"], "dry_run": True},
+        ),
         _event(2, "phase.started", {"phase": "discovery"}),
-        _event(3, "phase.finished", {"phase": "discovery", "duration_s": 0.2, "endpoints": 4, "skipped": 1}),
+        _event(
+            3,
+            "phase.finished",
+            {"phase": "discovery", "duration_s": 0.2, "endpoints": 4, "skipped": 1},
+        ),
         _event(4, "phase.started", {"phase": "active"}),
-        _event(5, "phase.progress", {"phase": "active", "done": 3, "total": 9, "requests": 17}),
+        _event(
+            5,
+            "phase.progress",
+            {"phase": "active", "done": 3, "total": 9, "requests": 17},
+        ),
         _event(6, "finding", make_finding(Severity.CRITICAL).model_dump(mode="json")),
         _event(7, "log", {"level": "info", "message": "note"}),
         _event(8, "log", {"level": "warning", "message": "not shown here"}),
-        _event(9, "phase.finished", {"phase": "active", "duration_s": 1, "error": "boom"}),
+        _event(
+            9, "phase.finished", {"phase": "active", "duration_s": 1, "error": "boom"}
+        ),
         _event(10, "phase.started", {"phase": "triage"}),
         _event(11, "phase.finished", {"phase": "triage", "cancelled": True}),
         _event(12, "scan.finished", {"status": "incomplete"}),
@@ -134,7 +157,13 @@ def test_progress_off_and_live_modes() -> None:
     live = ScanProgress(console, mode="live")
     with live:
         live.handle(_event(1, "phase.started", {"phase": "active"}))
-        live.handle(_event(2, "phase.progress", {"phase": "active", "done": 1, "total": 2, "requests": 3}))
+        live.handle(
+            _event(
+                2,
+                "phase.progress",
+                {"phase": "active", "done": 1, "total": 2, "requests": 3},
+            )
+        )
         live.handle(_event(3, "finding", make_finding().model_dump(mode="json")))
         live.handle(_event(4, "phase.finished", {"phase": "active", "duration_s": 0.5}))
     assert "Error-based SQL injection" in buffer.getvalue()
@@ -143,7 +172,9 @@ def test_progress_off_and_live_modes() -> None:
 def test_choose_mode() -> None:
     console, _ = _console()
     assert choose_mode(console, quiet=True, interactive=False) == "off"
-    assert choose_mode(console, quiet=False, interactive=False) == "lines"  # not a terminal
+    assert (
+        choose_mode(console, quiet=False, interactive=False) == "lines"
+    )  # not a terminal
     terminal = Console(file=io.StringIO(), force_terminal=True)
     assert choose_mode(terminal, quiet=False, interactive=False) in ("live", "lines")
     assert choose_mode(terminal, quiet=False, interactive=True) == "lines"
@@ -154,7 +185,13 @@ def test_choose_mode() -> None:
 
 def test_json_summary_schema() -> None:
     result = make_result(findings=[make_finding(Severity.HIGH)], errors=["e1"])
-    summary = json_summary(result, reports={"html": "r/x.html"}, exit_code=1, data_dir="/d", fail_on=Severity.HIGH)
+    summary = json_summary(
+        result,
+        reports={"html": "r/x.html"},
+        exit_code=1,
+        data_dir="/d",
+        fail_on=Severity.HIGH,
+    )
     assert tuple(summary) == SUMMARY_KEYS
     assert summary["findings"] == 1 and summary["max_severity"] == "high"
     assert summary["reports"] == {"html": "r/x.html"}
@@ -166,16 +203,34 @@ def test_json_summary_schema() -> None:
 
 def test_render_summary_and_gate() -> None:
     console, buffer = _console()
-    result = make_result(findings=[make_finding(Severity.CRITICAL)], errors=["phase active failed"])
-    render_summary(console, result, reports={"html": "r/a.html"}, exit_code=1, fail_on=Severity.HIGH)
+    result = make_result(
+        findings=[make_finding(Severity.CRITICAL)], errors=["phase active failed"]
+    )
+    render_summary(
+        console,
+        result,
+        reports={"html": "r/a.html"},
+        exit_code=1,
+        fail_on=Severity.HIGH,
+    )
     out = buffer.getvalue()
-    assert "Kitten Test API" in out and "phase active failed" in out and "r/a.html" in out
+    assert (
+        "Kitten Test API" in out and "phase active failed" in out and "r/a.html" in out
+    )
     assert "exit 1: findings at or above high" in out
     assert gate_text(result, exit_code=0, fail_on=None).plain.startswith("exit 0")
     assert "interrupted" in gate_text(result, exit_code=130, fail_on=None).plain
-    assert "incomplete" in gate_text(make_result(status=ScanStatus.INCOMPLETE), exit_code=3, fail_on=None).plain
+    assert (
+        "incomplete"
+        in gate_text(
+            make_result(status=ScanStatus.INCOMPLETE), exit_code=3, fail_on=None
+        ).plain
+    )
     line = quiet_line(result, reports={"html": "r/a.html"}, exit_code=1).plain
-    assert line.startswith("chaos-kitten: completed, 1 finding(s) (1 critical)") and "exit 1" in line
+    assert (
+        line.startswith("chaos-kitten: completed, 1 finding(s) (1 critical)")
+        and "exit 1" in line
+    )
 
 
 # ------------------------------------------------------------------ logging
@@ -185,7 +240,9 @@ def test_resolve_log_level() -> None:
     assert resolve_log_level(0, {}) == logging.WARNING
     assert resolve_log_level(0, {"CHAOS_KITTEN_LOG_LEVEL": "debug"}) == logging.DEBUG
     assert resolve_log_level(0, {"CHAOS_KITTEN_LOG_LEVEL": "ERROR"}) == logging.ERROR
-    assert resolve_log_level(0, {"CHAOS_KITTEN_LOG_LEVEL": "nonsense"}) == logging.WARNING
+    assert (
+        resolve_log_level(0, {"CHAOS_KITTEN_LOG_LEVEL": "nonsense"}) == logging.WARNING
+    )
     assert resolve_log_level(1, {"CHAOS_KITTEN_LOG_LEVEL": "ERROR"}) == logging.INFO
     assert resolve_log_level(2, {}) == logging.DEBUG
 
@@ -200,12 +257,18 @@ def test_console_log_handler_sanitizes() -> None:
     assert "info: hello \\x1b[2Jworld" in out and "hidden" not in out
     # reconfiguring replaces the handler instead of stacking a second one
     configure_logging(logging.INFO, console)
-    handlers = [h for h in logging.getLogger("chaos_kitten").handlers if isinstance(h, ConsoleLogHandler)]
+    handlers = [
+        h
+        for h in logging.getLogger("chaos_kitten").handlers
+        if isinstance(h, ConsoleLogHandler)
+    ]
     assert len(handlers) == 1
 
 
 def test_error_panel_shows_markup_literally() -> None:
     console, buffer = _console()
-    console.print(error_panel(ChaosKittenError("bad [red]thing[/red]", hint="try [b]this[/b]")))
+    console.print(
+        error_panel(ChaosKittenError("bad [red]thing[/red]", hint="try [b]this[/b]"))
+    )
     out = buffer.getvalue()
     assert "bad [red]thing[/red]" in out and "try [b]this[/b]" in out

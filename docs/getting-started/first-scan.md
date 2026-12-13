@@ -23,8 +23,10 @@ You need:
 chaos-kitten init
 ```
 
-`init` asks for the base URL and the spec, and writes `chaos-kitten.yaml` in
-the current directory. In scripts, pass everything as flags:
+`init` asks for the base URL, the spec, whether the API needs a bearer token
+(and which environment variables hold it) and the intensity, and writes a
+commented `chaos-kitten.yaml` in the current directory. In scripts, pass
+everything as flags:
 
 ```bash
 chaos-kitten init --yes --target https://staging.example.com --spec ./openapi.yaml

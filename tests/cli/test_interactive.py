@@ -47,7 +47,9 @@ def _answers(*values: str) -> object:
     return ask
 
 
-def _interceptor(*answers: str, edit: object = None) -> tuple[InteractiveInterceptor, list[str], io.StringIO]:
+def _interceptor(
+    *answers: str, edit: object = None
+) -> tuple[InteractiveInterceptor, list[str], io.StringIO]:
     console, buffer = _console()
     quits: list[str] = []
     interceptor = InteractiveInterceptor(
@@ -60,7 +62,10 @@ def _interceptor(*answers: str, edit: object = None) -> tuple[InteractiveInterce
 
 
 def test_describe_request_redacts_and_sanitizes() -> None:
-    spec = _spec(path="/a\x1b[31m/b", headers={"Authorization": "Bearer AKIAIOSFODNN7EXAMPLE", "X-Ok": "v\x07"})
+    spec = _spec(
+        path="/a\x1b[31m/b",
+        headers={"Authorization": "Bearer AKIAIOSFODNN7EXAMPLE", "X-Ok": "v\x07"},
+    )
     text = describe_request(spec).plain
     assert "AKIAIOSFODNN7EXAMPLE" not in text
     assert "<redacted>" in text
@@ -160,7 +165,9 @@ def test_editor_command() -> None:
     assert editor_command({})[0] in ("vi", "notepad")
 
 
-def test_default_edit_uses_editor_and_cleans_up(monkeypatch: pytest.MonkeyPatch, tmp_path: object) -> None:
+def test_default_edit_uses_editor_and_cleans_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
     import subprocess
 
     seen: list[str] = []
@@ -179,5 +186,7 @@ def test_default_edit_uses_editor_and_cleans_up(monkeypatch: pytest.MonkeyPatch,
 
     assert seen and not os.path.exists(seen[0])
 
-    monkeypatch.setattr(subprocess, "run", lambda argv, check: subprocess.CompletedProcess(argv, 1))
+    monkeypatch.setattr(
+        subprocess, "run", lambda argv, check: subprocess.CompletedProcess(argv, 1)
+    )
     assert default_edit("{}") is None
