@@ -214,7 +214,7 @@ def evaluate(
     results: list[tuple[bool, list[str]]] = [
         _one_matcher(m, attack, baseline) for m in matchers
     ]
-    fired = [(m, hit, reasons) for m, (hit, reasons) in zip(matchers, results)]
+    fired = [(m, hit, reasons) for m, (hit, reasons) in zip(matchers, results, strict=True)]
 
     if condition == "and":
         matched = all(hit for _m, hit, _r in fired)

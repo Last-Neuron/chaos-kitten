@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from chaos_kitten.detection import matchers
 from chaos_kitten.detection.base import ActiveCheck, CheckContext, make_finding
-from chaos_kitten.models.attack import AttackCase
+from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.profile import AttackProfile
@@ -25,7 +25,9 @@ class GenericCheck(ActiveCheck):
     name = "Generic matcher"
     scope = "injection"
 
-    def applies_to(self, endpoint, point, profile):  # type: ignore[no-untyped-def]
+    def applies_to(
+        self, endpoint: Endpoint, point: InjectionPoint | None, profile: AttackProfile
+    ) -> bool:
         if not profile.matchers:
             return False
         return super().applies_to(endpoint, point, profile)
@@ -41,9 +43,9 @@ class GenericCheck(ActiveCheck):
         if point is None or not profile.matchers:
             return []
         baseline = ctx.baseline(case.endpoint_key)
-        payloads = [p for p in profile.payloads] or []
-        if not payloads:
+        if not profile.payloads:
             return []
+        payloads = list(profile.payloads)
         for payload in payloads[: ctx.max_payloads()]:
             spec = inject(case.base_request, point, payload.value)
             spec = spec.model_copy(update={"tags": {**spec.tags, "payload": str(payload.value)}})

@@ -161,6 +161,16 @@ async def run_active(
         await executor.aclose()
 
 
+async def send_one(target: FakeTarget, spec: RequestSpec) -> Exchange:
+    """Send a single request through the real executor and return the Exchange."""
+    executor = HttpExecutor(target.config, transport=target.transport())
+    await executor.__aenter__()
+    try:
+        return await executor.send(spec)
+    finally:
+        await executor.aclose()
+
+
 async def run_passive(
     check: PassiveCheck,
     *,
@@ -183,6 +193,27 @@ def point(location: str, name: str, json_type: str = "string") -> InjectionPoint
     from chaos_kitten.models.common import ParamLocation
 
     return InjectionPoint(location=ParamLocation(location), name=name, json_type=json_type)
+
+
+def make_endpoint(
+    method: str,
+    path: str,
+    *,
+    requires_auth: bool = False,
+    parameters: list[Any] | None = None,
+    request_body: Any = None,
+    security: list[list[str]] | None = None,
+) -> Endpoint:
+    """Build an :class:`Endpoint`; ``requires_auth=True`` declares bearer security."""
+    if security is None and requires_auth:
+        security = [["bearerAuth"]]
+    return Endpoint(
+        method=method,
+        path=path,
+        parameters=parameters or [],
+        request_body=request_body,
+        security=security,
+    )
 
 
 Sender = Callable[[RequestSpec], Awaitable[Exchange]]
