@@ -75,6 +75,7 @@ dev = [
     "hypothesis>=6",
     "jsonschema>=4.21",  # SARIF 2.1.0 schema validation in tests/reporting and CI
     "flask>=3.0",        # demo lab, used by tests/e2e
+    "openapi-spec-validator>=0.7",  # validates the demo lab spec in tests/e2e
     "ruff>=0.6",
     "mypy>=1.11",
     "types-PyYAML",

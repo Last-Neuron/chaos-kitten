@@ -600,7 +600,7 @@ def search_products() -> Response:
     )
     try:
         rows = _run_unsafe_select(sql)
-    except (sqlite3.Error, ValueError) as exc:
+    except (sqlite3.Error, sqlite3.Warning, ValueError) as exc:
         return _sql_error_response(exc)
     return jsonify(results=[_product(r) for r in rows], count=len(rows))
 
@@ -665,7 +665,7 @@ def login() -> Response:
     )
     try:
         rows = _run_unsafe_select(sql)
-    except (sqlite3.Error, ValueError) as exc:
+    except (sqlite3.Error, sqlite3.Warning, ValueError) as exc:
         return _sql_error_response(exc)
     if not rows:
         return _error(401, "invalid username or password")
