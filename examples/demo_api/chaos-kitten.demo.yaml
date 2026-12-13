@@ -58,7 +58,7 @@ llm:
 
 reporting:
   formats: [html, json, sarif]
-  output_dir: ./reports/demo
+  output_dir: ./chaos-kitten-reports/demo
   min_confidence: tentative
   include_poc: true
   include_exchanges: true

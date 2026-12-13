@@ -195,7 +195,7 @@ Report files and filtering. Optional.
 | Key | Type | Default | Description | Constraints |
 | --- | --- | --- | --- | --- |
 | `reporting.formats` | list of `html` \| `json` \| `markdown` \| `sarif` \| `junit` \| `pdf` | `["html", "json"]` | Report formats to write. |   |
-| `reporting.output_dir` | string | `"./reports"` | Directory for report files. |   |
+| `reporting.output_dir` | string | `"./chaos-kitten-reports"` | Directory for report files. |   |
 | `reporting.fail_on` | `info` \| `low` \| `medium` \| `high` \| `critical` \| null | `null` | Exit non-zero when a finding is at or above this severity. |   |
 | `reporting.min_confidence` | `tentative` \| `firm` \| `certain` | `"tentative"` | Drop findings below this confidence from reports. |   |
 | `reporting.include_poc` | boolean | `true` | Add a reproducible `curl` command to each finding. |   |

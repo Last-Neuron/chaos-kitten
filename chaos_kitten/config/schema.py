@@ -258,7 +258,7 @@ def _default_formats() -> list[ReportFormat]:
 
 class ReportingConfig(_Section):
     formats: list[ReportFormat] = Field(default_factory=_default_formats)
-    output_dir: str = "./reports"
+    output_dir: str = "./chaos-kitten-reports"
     fail_on: Severity | None = Field(
         default=None, description="Exit non-zero when a finding is at or above this severity."
     )

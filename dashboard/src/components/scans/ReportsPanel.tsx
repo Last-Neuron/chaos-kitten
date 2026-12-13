@@ -108,7 +108,7 @@ export function ReportsPanel({ scanId, running }: { scanId: string; running: boo
       </ul>
       <div>
         <p className="mb-2 text-[13px] text-muted">Re-render any format later from the terminal:</p>
-        <CodeBlock code={`chaos-kitten report ${scanId} -f sarif -f html -o ./reports`} label="Terminal" maxHeight="6rem" />
+        <CodeBlock code={`chaos-kitten report ${scanId} -f sarif -f html -o ./chaos-kitten-reports`} label="Terminal" maxHeight="6rem" />
       </div>
     </div>
   );

@@ -61,7 +61,7 @@ export function Hero() {
           </QuickStartStep>
           <QuickStartStep n={3} title="Scan it in another terminal">
             <Command command={COMMANDS.scanDemo} label="Copy demo scan command" className="mt-2" />
-            <p className="mt-2 text-[13px] leading-5 text-muted">Writes an HTML and a JSON report to ./reports.</p>
+            <p className="mt-2 text-[13px] leading-5 text-muted">Writes HTML, JSON, Markdown and SARIF reports to ./chaos-kitten-reports.</p>
           </QuickStartStep>
         </QuickStart>
       </div>

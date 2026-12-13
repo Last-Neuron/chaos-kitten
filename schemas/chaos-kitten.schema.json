@@ -458,7 +458,7 @@
           "type": "array"
         },
         "output_dir": {
-          "default": "./reports",
+          "default": "./chaos-kitten-reports",
           "title": "Output Dir",
           "type": "string"
         },

@@ -123,7 +123,7 @@ applies to every route).
 * [`chaos-kitten.demo.yaml`](chaos-kitten.demo.yaml) is a version 1 Chaos Kitten
   config. It sets alice and bob as identities, allows only `localhost`, runs
   non-destructive, offline and with no LLM, and writes HTML, JSON and SARIF
-  reports to `./reports/demo`. Set `CHAOS_KITTEN_DEMO_URL` or
+  reports to `./chaos-kitten-reports/demo`. Set `CHAOS_KITTEN_DEMO_URL` or
   `CHAOS_KITTEN_DEMO_SPEC` to override the target and the spec path.
 * [`openapi.yaml`](openapi.yaml) is the OpenAPI 3.0.3 spec. Every operation is
   tagged `safe` or `vulnerable`. The spec describes the API *as designed*; where

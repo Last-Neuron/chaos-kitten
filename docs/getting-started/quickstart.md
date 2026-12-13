@@ -61,7 +61,7 @@ The same scan from a source checkout, with the lab's own config file:
 chaos-kitten scan -c examples/demo_api/chaos-kitten.demo.yaml
 ```
 
-That config writes to `./reports/demo/` instead.
+That config writes to `./chaos-kitten-reports/demo/` instead.
 
 ## 3. Read the report
 
