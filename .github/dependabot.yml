@@ -8,6 +8,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
     labels: [dependencies, python]
     commit-message:
       prefix: "chore(deps)"
@@ -20,6 +23,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
     labels: [dependencies, dashboard]
     commit-message:
       prefix: "chore(deps-dashboard)"
@@ -40,6 +46,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
     labels: [dependencies, website]
     commit-message:
       prefix: "chore(deps-website)"
@@ -61,6 +70,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
     labels: [dependencies, ci]
     commit-message:
       prefix: "ci(deps)"
@@ -74,6 +86,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
     labels: [dependencies, docker]
     commit-message:
       prefix: "chore(deps-docker)"
