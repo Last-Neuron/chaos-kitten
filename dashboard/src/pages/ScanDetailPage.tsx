@@ -37,6 +37,7 @@ import {
   type FindingFilter,
   type FindingSort,
 } from "../lib/filters";
+import { coverageMcp } from "../lib/mcp";
 import { mergeFindings } from "../lib/progress";
 import { scanTitle } from "../lib/scans";
 import { SEVERITY_META } from "../lib/severity";
@@ -130,7 +131,9 @@ export function ScanDetailPage() {
   const next = index >= 0 && index < order.length - 1 ? order[index + 1] : undefined;
 
   const showEndpointFindings = (endpoint: EndpointCoverage) => {
-    setFilter({ ...EMPTY_FINDING_FILTER, q: endpoint.path });
+    // An MCP tool's findings carry its key in their path (`/mcp#tool.read_file`).
+    const mcp = coverageMcp(endpoint);
+    setFilter({ ...EMPTY_FINDING_FILTER, q: mcp?.kind === "tool" && mcp.tool ? `${endpoint.path}#tool.${mcp.tool}` : endpoint.path });
     setParam({ tab: null });
   };
 

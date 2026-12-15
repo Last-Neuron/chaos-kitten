@@ -158,4 +158,6 @@ def executor_for(
             clock=clock,
             sleep=clock.sleep,
         )
-    return HttpExecutor(config or make_config(), transport=server.transport, audit=audit)
+    return HttpExecutor(
+        config or make_config(), transport=server.transport, audit=audit
+    )

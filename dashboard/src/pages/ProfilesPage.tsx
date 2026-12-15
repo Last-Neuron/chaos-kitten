@@ -17,6 +17,7 @@ import { SearchInput } from "../components/ui/SearchInput";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { SeverityBadge } from "../components/ui/SeverityBadge";
 import { Skeleton } from "../components/ui/Spinner";
+import { TaxonomyChip } from "../components/ui/TaxonomyChip";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { filterProfiles, groupByCategory, type ProfileFilter } from "../lib/filters";
 import { formatNumber } from "../lib/format";
@@ -197,14 +198,10 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
         <DetailBlock title="Classification">
           <div className="flex flex-wrap gap-1.5">
             {profile.cwe.map((c) => (
-              <Badge key={c} mono size="md">
-                {c}
-              </Badge>
+              <TaxonomyChip key={c} value={c} kind="cwe" size="md" />
             ))}
             {profile.owasp.map((o) => (
-              <Badge key={o} mono size="md">
-                {o}
-              </Badge>
+              <TaxonomyChip key={o} value={o} kind="owasp" size="md" />
             ))}
           </div>
         </DetailBlock>

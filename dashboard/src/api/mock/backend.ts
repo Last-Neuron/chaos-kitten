@@ -22,6 +22,8 @@ import type {
   SpecPreviewRequest,
 } from "../types";
 import { CONFIDENCES, isTerminalStatus, SCAN_STATUSES, SEVERITIES } from "../types";
+import { mcpEndpointProblem } from "../../lib/scanForm";
+import { mcpPreview } from "./agentic";
 import { maxSeverity } from "./builders";
 import { DEMO_TARGET, DEMO_TITLE, demoSpecPreview } from "./demoLab";
 import { REPORT_EXTENSIONS } from "../client";
@@ -520,7 +522,53 @@ export class MockBackend {
     };
   }
 
+  /** Like the server: validate MCP endpoints as a scan does, then list the demo lab's tools. */
+  private checkMcp(endpoints: readonly string[] | undefined): string[] {
+    const list = endpoints ?? [];
+    for (const [i, value] of list.entries()) {
+      const problem = mcpEndpointProblem(value);
+      if (problem) throw fieldError(["body", "mcp_endpoints", String(i)], `Value error, MCP endpoint '${value}': ${problem}`);
+    }
+    if (list.length > 20) throw fieldError(["body", "mcp_endpoints"], "List should have at most 20 items after validation");
+    return [...new Set(list.map((v) => v.trim()))];
+  }
+
   private preview(body: SpecPreviewRequest): SpecPreview {
+    const mcp = this.checkMcp(body.mcp_endpoints);
+    if (mcp.length && !body.base_url?.trim()) {
+      throw fieldError(["body", "base_url"], "Give base_url (the target) to list the tools of MCP endpoints.");
+    }
+    if (!mcp.length) return this.previewSpecOnly(body);
+    const base = (body.base_url ?? "").trim().replace(/\/+$/, "");
+    const listed = mcpPreview(
+      mcp.map((e) => (e.startsWith("/") ? e : new URL(e).pathname)),
+      { authenticated: Boolean(body.auth?.identities.default) },
+    );
+    if (!isDemoHost(base)) listed.warnings.unshift(`Demo mode simulates the demo lab's MCP servers on ${base}.`);
+    if (!body.spec_content?.trim() && !body.spec_url?.trim()) {
+      // MCP-only, as the engine: no spec is looked for when MCP endpoints are given alone.
+      if (listed.failures.length >= mcp.length) {
+        const auth = listed.warnings.some((w) => w.includes("401"));
+        throw fieldError(
+          ["body", "mcp_endpoints"],
+          `no MCP endpoint could be listed: ${listed.warnings[listed.warnings.length - 1] ?? "no answer"} (${auth ? "Add credentials for the default identity (Authentication)." : "Check the MCP paths: Streamable HTTP endpoints such as /mcp."})`,
+        );
+      }
+      return {
+        title: "Vulnerable Kitten Lab",
+        version: null,
+        spec_format: "mcp",
+        servers: listed.servers,
+        endpoints: listed.endpoints,
+        warnings: listed.warnings,
+        source: null,
+      };
+    }
+    const spec = this.previewSpecOnly(body);
+    return { ...spec, endpoints: [...spec.endpoints, ...listed.endpoints], warnings: [...spec.warnings, ...listed.warnings] };
+  }
+
+  private previewSpecOnly(body: SpecPreviewRequest): SpecPreview {
     if (body.spec_content?.trim()) return { ...previewSpec(body.spec_content), source: null };
     const base = body.base_url?.trim() ? body.base_url.trim() : null;
     if (body.spec_url?.trim()) {
@@ -557,6 +605,7 @@ export class MockBackend {
     if (req.safety?.max_requests !== undefined && req.safety.max_requests < 1) {
       errors.push({ loc: ["body", "safety", "max_requests"], msg: "Input should be greater than or equal to 1", type: "greater_than_equal" });
     }
+    const mcp = this.checkMcp(req.mcp_endpoints);
     if (errors.length > 0 || !target) {
       throw new HttpError(422, "validation_error", errors[0]?.msg ?? "Invalid scan request", errors);
     }
@@ -575,9 +624,15 @@ export class MockBackend {
       dryRun: req.safety?.dry_run === true,
       passive: req.scan?.passive_checks !== false,
       attackCases: Math.max(24, Math.round(profiles.length * 20.25)),
+      mcpEndpoints: mcp.map((e) => (e.startsWith("/") ? e : new URL(e).pathname)),
+      mcpOnly: !req.spec_url && !req.spec_content,
+      authenticated: Boolean(req.auth?.identities.default),
+      destructive: req.safety?.destructive_mode === true,
     });
-    // Without a spec, the engine probes well-known locations (the lab serves /openapi.yaml).
-    if (req.spec_url) seed.specSource = req.spec_url;
+    // Without a spec, the engine probes well-known locations (the lab serves /openapi.yaml),
+    // unless MCP endpoints are given: then it scans the MCP servers alone.
+    if (mcp.length && !req.spec_url && !req.spec_content) seed.specSource = `mcp:${mcp.join(",")}`;
+    else if (req.spec_url) seed.specSource = req.spec_url;
     else if (req.spec_content) {
       // The server stores an uploaded spec in the scan's run directory.
       const ext = req.spec_content.trimStart().startsWith("{") ? "json" : "yaml";

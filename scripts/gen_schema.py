@@ -59,7 +59,9 @@ def main(argv: list[str] | None = None) -> int:
 
     text = render(build_schema())
     if args.check:
-        current = SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
+        current = (
+            SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
+        )
         if current == text:
             print(f"{SCHEMA_PATH.relative_to(ROOT)} is up to date")
             return 0

@@ -1,6 +1,7 @@
 /** The mock backend's initial scans: every status, realistic numbers. */
 import type { EndpointCoverage, Finding, ParamLocation, Severity, Confidence } from "../types";
 import { coverage, curl, exchange, finding, hexId, iso } from "./builders";
+import { agenticMcpCoverage, mcpFindings } from "./agentic";
 import { DEMO_SPEC, DEMO_TARGET, DEMO_TITLE, demoCoverage, demoFindings, type PlannedFinding } from "./demoLab";
 import { PROFILES } from "./profiles";
 import { blankResult, buildTimeline, newRecord, runTimeline, type MockScanRecord, type Scheduler, type TimelineOptions } from "./simulation";
@@ -137,31 +138,48 @@ export function demoSeed(opts: {
   attackCases?: number;
   id?: string;
   passive?: boolean;
+  /** MCP servers to scan (`target.mcp_endpoints`), e.g. `["/mcp", "/mcp-secure"]`. */
+  mcpEndpoints?: string[];
+  /** No spec: an MCP-only scan (the engine then scans the MCP servers alone). */
+  mcpOnly?: boolean;
+  /** Credentials for the default identity (`/mcp-secure` needs them). Default true. */
+  authenticated?: boolean;
+  destructive?: boolean;
 }): ScanSeed {
   const target = opts.target ?? DEMO_TARGET;
   const profiles = opts.profiles ?? DEFAULT_PROFILE_IDS;
-  let findings = demoFindings(target, opts.started, opts.durationMs);
+  const mcp = opts.mcpEndpoints ?? [];
+  const mcpOnly = opts.mcpOnly === true && mcp.length > 0;
+  const authenticated = opts.authenticated !== false;
+  let findings = [
+    ...(mcpOnly ? [] : demoFindings(target, opts.started, opts.durationMs, { mcpTools: mcp.length > 0 })),
+    ...mcpFindings(target, opts.started, opts.durationMs, mcp, { authenticated }),
+  ];
   findings = findings.filter((p) => {
     if (opts.filter && !opts.filter(p.finding)) return false;
     if (p.finding.profile_id) return profiles.includes(p.finding.profile_id);
     return opts.passive !== false;
   });
+  const mcpRows = agenticMcpCoverage(mcp, { authenticated, destructive: opts.destructive === true });
+  const specSource = mcpOnly ? `mcp:${mcp.join(",")}` : DEMO_SPEC;
+  const tools = mcpRows.filter((c) => c.mcp?.kind === "tool").length;
   return {
     ...(opts.id ? { id: opts.id } : {}),
     name: opts.name,
     target,
-    specSource: DEMO_SPEC,
-    apiTitle: DEMO_TITLE,
+    specSource,
+    apiTitle: mcpOnly ? "Vulnerable Kitten Lab" : DEMO_TITLE,
     started: opts.started,
-    coverage: demoCoverage(),
+    coverage: [...(mcpOnly ? [] : demoCoverage()), ...mcpRows],
     timeline: {
       durationMs: opts.durationMs,
       planned: findings,
       attackCases: opts.attackCases ?? 486,
       profiles,
-      specLabel: DEMO_SPEC,
+      specLabel: specSource,
       outcome: opts.outcome ?? "completed",
       ...(opts.dryRun ? { dryRun: true } : {}),
+      ...(mcpOnly ? { discoveryMessage: `Listed ${tools} MCP tools on ${mcp.join(", ")} (initialize + tools/list)` } : {}),
     },
   };
 }
@@ -493,7 +511,8 @@ export function initialScans(scheduler: Scheduler): MockScanRecord[] {
   const now = scheduler.now();
   const seeds: ScanSeed[] = [
     demoSeed({ name: "Demo lab — PR #482 check", started: now - 4_000, durationMs: 32_000 }),
-    demoSeed({ name: "Demo lab — full scan", started: now - 2 * HOUR - 13 * MIN, durationMs: 94_300 }),
+    demoSeed({ name: "Kitten Lab MCP servers (agent tools)", started: now - 48 * MIN, durationMs: 33_800, attackCases: 42, mcpEndpoints: ["/mcp", "/mcp-secure"], mcpOnly: true }),
+    demoSeed({ name: "Demo lab — full scan", started: now - 2 * HOUR - 13 * MIN, durationMs: 94_300, mcpEndpoints: ["/mcp", "/mcp-secure"] }),
     paymentsFailedSeed(now - 5 * HOUR - 41 * MIN),
     petstoreSeed(now - 9 * HOUR - 2 * MIN),
     inventorySeed(now - 26 * HOUR - 17 * MIN),

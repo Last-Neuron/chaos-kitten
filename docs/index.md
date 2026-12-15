@@ -1,14 +1,15 @@
 ---
 title: Chaos Kitten documentation
-description: Chaos Kitten is an open-source security scanner for REST and GraphQL APIs. Install it, scan the bundled lab, then point it at your own API.
+description: Chaos Kitten is an open-source security scanner for REST and GraphQL APIs, MCP servers and LLM endpoints. Install it, scan the bundled lab, then point it at your own API.
 order: 0
 ---
 
 # Chaos Kitten documentation
 
 Chaos Kitten is an open-source dynamic security scanner (DAST) for REST and
-GraphQL APIs. You give it an API description (OpenAPI, Postman or GraphQL) and
-a base URL. It sends targeted, non-destructive attack requests, checks the
+GraphQL APIs, MCP (Model Context Protocol) servers and LLM-backed endpoints.
+You give it an API description (OpenAPI, Postman or GraphQL), MCP endpoints or
+both, and a base URL. It sends targeted, non-destructive attack requests, checks the
 responses against a baseline, and reports what it found with the evidence:
 the request, the response, a confidence level and a `curl` command to
 reproduce it.
@@ -25,11 +26,16 @@ What it tests:
   weaknesses.
 - **Misconfiguration and exposure**: CORS, TRACE/TRACK, missing rate limits,
   security headers, verbose errors, leaked secrets, sensitive fields, cookies.
+- **Agentic security**: prompt injection and system-prompt leakage in chat and
+  assistant endpoints (OWASP LLM01/LLM07), and MCP servers: missing
+  authentication, tool poisoning, dangerous tools, and the injection checks
+  above run against every tool argument.
 
 Reports come as HTML, JSON, SARIF (GitHub code scanning), JUnit, Markdown and
-PDF. A GitHub Action, a Docker image and a local dashboard are included. An
-optional LLM assistant can focus a scan and triage findings; scans are
-deterministic without it.
+PDF. A GitHub Action, a Docker image and a local dashboard are included, and
+`chaos-kitten mcp` lets coding agents scan the APIs they build. An optional
+LLM assistant can focus a scan and triage findings; scans are deterministic
+without it (the prompt-injection checks need no LLM either).
 
 > [!WARNING]
 > Only scan APIs you own or have written permission to test. See
@@ -57,9 +63,10 @@ chaos-kitten scan --demo
 ```
 
 Open `chaos-kitten-reports/chaos-kitten-report.html` in your browser. The lab
-has twelve known vulnerabilities, and the report shows which ones were found
-and how. The [Quickstart](getting-started/quickstart.md) walks through the
-same steps in more detail.
+has twenty-three documented vulnerabilities, from SQL injection to a poisoned
+MCP tool, and the report shows which ones were found and how. The
+[Quickstart](getting-started/quickstart.md) walks through the same steps in
+more detail.
 
 ## Where to go next
 
@@ -71,6 +78,8 @@ same steps in more detail.
 | Log in as one or more users | [Authentication](guides/authentication.md) |
 | Control what gets touched | [Scope and safety](guides/scope-and-safety.md) |
 | Use OpenAPI, Postman or GraphQL input | [Inputs](guides/inputs.md) |
+| Scan MCP servers and what the scan may call | [Scope and safety: MCP servers](guides/scope-and-safety.md#mcp-servers) |
+| Let a coding agent scan the API it builds | [Coding agents](guides/coding-agents.md) |
 | Read and share results | [Reports](guides/reports.md) |
 | Reduce noise | [Tuning false positives](guides/tuning-false-positives.md) |
 | Browse scans in a web UI | [Dashboard](guides/dashboard.md) |

@@ -75,7 +75,12 @@ def test_bucket_validation() -> None:
 
 async def test_host_pause_blocks_every_worker() -> None:
     clock = FakeClock(start=0.0)
-    host = HostLimiter(TokenBucket(1000, 1000, clock=clock, sleep=clock.sleep), 10, clock=clock, sleep=clock.sleep)
+    host = HostLimiter(
+        TokenBucket(1000, 1000, clock=clock, sleep=clock.sleep),
+        10,
+        clock=clock,
+        sleep=clock.sleep,
+    )
     host.pause(5)
     host.pause(2)  # never shortens an existing pause
     assert host.paused_for == 5
@@ -90,7 +95,9 @@ async def test_host_pause_blocks_every_worker() -> None:
 
 
 async def test_limiter_bounds_concurrency() -> None:
-    limiter = RateLimiter(rate=1000, burst=1000, max_concurrency=3, per_host_concurrency=10)
+    limiter = RateLimiter(
+        rate=1000, burst=1000, max_concurrency=3, per_host_concurrency=10
+    )
     active = 0
     peak = 0
 
@@ -107,7 +114,9 @@ async def test_limiter_bounds_concurrency() -> None:
 
 
 async def test_limiter_per_host_concurrency() -> None:
-    limiter = RateLimiter(rate=1000, burst=1000, max_concurrency=10, per_host_concurrency=2)
+    limiter = RateLimiter(
+        rate=1000, burst=1000, max_concurrency=10, per_host_concurrency=2
+    )
     active: dict[str, int] = {"a": 0, "b": 0}
     peak: dict[str, int] = {"a": 0, "b": 0}
 
@@ -125,7 +134,12 @@ async def test_limiter_per_host_concurrency() -> None:
 async def test_limiter_host_registry_and_pause() -> None:
     clock = FakeClock(start=0.0)
     limiter = RateLimiter(
-        rate=5, burst=1, max_concurrency=1, per_host_concurrency=1, clock=clock, sleep=clock.sleep
+        rate=5,
+        burst=1,
+        max_concurrency=1,
+        per_host_concurrency=1,
+        clock=clock,
+        sleep=clock.sleep,
     )
     assert limiter.host("x") is limiter.host("x")
     limiter.pause("x", 3)

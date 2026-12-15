@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from chaos_kitten.config.loader import deep_merge, migrate_legacy
-from chaos_kitten.config.schema import ChaosKittenConfig, IdentityConfig, TargetConfig
+from chaos_kitten.config.schema import ChaosKittenConfig, IdentityConfig
 from chaos_kitten.engine.paths import is_valid_scan_id
 from chaos_kitten.engine.store import RunStore, ScanNotFoundError, StoreError
 from chaos_kitten.exceptions import ChaosKittenError
@@ -328,11 +328,6 @@ class ChaosKittenTools:
 
     @staticmethod
     def _check_mcp_endpoints(endpoints: Sequence[str], target: str) -> list[str]:
-        if "mcp_endpoints" not in TargetConfig.model_fields:
-            raise ToolInputError(
-                "this Chaos Kitten installation cannot scan MCP endpoints",
-                hint="Upgrade chaos-kitten, or omit mcp_endpoints.",
-            )
         if len(endpoints) > MAX_MCP_ENDPOINTS:
             raise ToolInputError(
                 f"too many MCP endpoints (at most {MAX_MCP_ENDPOINTS})"

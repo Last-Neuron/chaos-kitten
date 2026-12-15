@@ -86,9 +86,13 @@ async def _fetch_text(url: str, fetch: Fetch | None, what: str) -> str:
     except ChaosKittenError:
         raise
     except Exception as exc:
-        raise SpecError(f"could not download {what} from {url}: {type(exc).__name__}: {exc}") from exc
+        raise SpecError(
+            f"could not download {what} from {url}: {type(exc).__name__}: {exc}"
+        ) from exc
     if not isinstance(text, str):
-        raise SpecError(f"fetcher returned {type(text).__name__} for {url}, expected text")
+        raise SpecError(
+            f"fetcher returned {type(text).__name__} for {url}, expected text"
+        )
     return text
 
 
@@ -98,7 +102,12 @@ async def _read_source(
     """Return ``(text, source_dir, source_url, display_name)``."""
     if _is_url(source):
         text = await _fetch_text(source, fetch, what)
-        return decode_document(text, max_bytes=DEFAULT_MAX_BYTES), None, source, urlsplit(source).path
+        return (
+            decode_document(text, max_bytes=DEFAULT_MAX_BYTES),
+            None,
+            source,
+            urlsplit(source).path,
+        )
     return await asyncio.to_thread(_read_local, source)
 
 
@@ -153,8 +162,12 @@ async def load_api_surface(
         raise SpecError("no API spec given", hint="Set target.spec or pass --spec.")
     source = source.strip()
     text, source_dir, source_url, name = await _read_source(source, fetch, "spec")
-    hint: SpecFormatHint = fmt if fmt in ("auto", "openapi", "postman", "graphql") else "auto"
-    kind, payload = await asyncio.to_thread(sniff_document, text, filename=name, fmt=hint)
+    hint: SpecFormatHint = (
+        fmt if fmt in ("auto", "openapi", "postman", "graphql") else "auto"
+    )
+    kind, payload = await asyncio.to_thread(
+        sniff_document, text, filename=name, fmt=hint
+    )
     log.debug("spec %s detected as %s", name, kind)
 
     extra_warnings: list[str] = []
@@ -165,7 +178,9 @@ async def load_api_surface(
                 payload, fetch=fetch, source_dir=source_dir, source_url=source_url
             )
         elif allow_remote_refs:
-            extra_warnings.append("allow_remote_refs is on but no fetcher was given; remote $refs ignored")
+            extra_warnings.append(
+                "allow_remote_refs is on but no fetcher was given; remote $refs ignored"
+            )
         surface = await asyncio.to_thread(
             parse_openapi,
             payload,
@@ -176,7 +191,9 @@ async def load_api_surface(
         )
     elif kind == "postman":
         environment = (
-            await _load_environment(postman_environment, fetch) if postman_environment else None
+            await _load_environment(postman_environment, fetch)
+            if postman_environment
+            else None
         )
         surface = await asyncio.to_thread(
             parse_postman, payload, environment=environment, base_url=base_url
@@ -186,7 +203,9 @@ async def load_api_surface(
             parse_graphql_introspection, payload, endpoint_path=graphql_endpoint
         )
     else:
-        surface = await asyncio.to_thread(parse_graphql_sdl, payload, endpoint_path=graphql_endpoint)
+        surface = await asyncio.to_thread(
+            parse_graphql_sdl, payload, endpoint_path=graphql_endpoint
+        )
 
     if extra_warnings:
         surface.warnings = [*extra_warnings, *surface.warnings]

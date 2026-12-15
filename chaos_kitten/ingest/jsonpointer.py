@@ -42,7 +42,9 @@ def join_pointer(tokens: list[str]) -> str:
 def _index(token: str, length: int, *, allow_end: bool = False) -> int:
     if token == "-" and allow_end:  # noqa: S105 - JSON-Patch "end of array" token
         return length
-    if not (token.isascii() and token.isdigit()) or (len(token) > 1 and token.startswith("0")):
+    if not (token.isascii() and token.isdigit()) or (
+        len(token) > 1 and token.startswith("0")
+    ):
         raise KeyError(f"invalid array index {token!r}")
     idx = int(token)
     if idx > length or (idx == length and not allow_end):

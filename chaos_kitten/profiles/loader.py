@@ -279,9 +279,7 @@ def validate_profile_dir(path: str | Path) -> list[ProfileIssue]:
             doc = _parse_yaml(text, file=name)
             profile = _build_profile(doc, file=name)
         except ProfileError as exc:
-            issues.append(
-                ProfileIssue(file=name, message=exc.message, field=exc.hint)
-            )
+            issues.append(ProfileIssue(file=name, message=exc.message, field=exc.hint))
             continue
 
         if profile.id in seen_ids:

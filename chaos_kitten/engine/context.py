@@ -39,6 +39,7 @@ from chaos_kitten.models.surface import ApiSurface, Endpoint
 if TYPE_CHECKING:
     from chaos_kitten.engine.store import RunStore
     from chaos_kitten.http.executor import HttpExecutor
+    from chaos_kitten.http.mcp import McpSessions
     from chaos_kitten.llm.base import LLMAssistant
 
 logger = logging.getLogger(__name__)
@@ -276,8 +277,20 @@ class EngineContext:
 
     # ---------------------------------------------------------------- requests
 
+    @property
+    def mcp(self) -> McpSessions | None:
+        """The scan's MCP sessions (``None`` without MCP endpoints)."""
+        return self.check_ctx.mcp if self.check_ctx is not None else None
+
     async def send(self, spec: RequestSpec) -> Exchange:
         """Send ``spec`` through the executor, record coverage and run passive checks.
+
+        A request built for an MCP tool (tagged with
+        :data:`~chaos_kitten.http.mcp.MCP_ENDPOINT_TAG`) goes through the MCP
+        session of its identity — initialized on first use, with the
+        ``Mcp-Session-Id`` / ``MCP-Protocol-Version`` headers and a fresh
+        JSON-RPC id, re-initialized once if the session expired — whichever
+        phase sends it. The executor's scope and safety gates apply unchanged.
 
         Never raises for network, scope or budget problems (see
         :meth:`HttpExecutor.send`); after cancellation it returns a
@@ -287,17 +300,30 @@ class EngineContext:
             return Exchange(
                 spec=spec, error_kind=ErrorKind.CANCELLED, error="scan cancelled"
             )
+        mcp = self.mcp
+        if mcp is not None and mcp.handles(spec):
+            return await mcp.route(spec, self._send_observed)
+        return await self._send_observed(spec)
+
+    async def _send_observed(self, spec: RequestSpec) -> Exchange:
         exchange = await self.require_executor().send(spec)
         await self.observe(exchange)
         return exchange
 
     async def send_burst(self, specs: Sequence[RequestSpec]) -> list[Exchange]:
-        """Barrier-synchronised burst (race checks); instrumented like :meth:`send`."""
+        """Barrier-synchronised burst (race checks); instrumented like :meth:`send`.
+
+        MCP tool calls get their session's headers and a fresh JSON-RPC id each
+        (see :meth:`send`) before the burst is released.
+        """
         if self.cancelled:
             return [
                 Exchange(spec=s, error_kind=ErrorKind.CANCELLED, error="scan cancelled")
                 for s in specs
             ]
+        mcp = self.mcp
+        if mcp is not None:
+            specs = [await mcp.prepare(s) if mcp.handles(s) else s for s in specs]
         exchanges = await self.require_executor().send_burst(specs)
         for exchange in exchanges:
             await self.observe(exchange)
@@ -333,17 +359,19 @@ class EngineContext:
                     )
                 continue
             for finding in found:
-                await self.add_finding(finding)
+                await self.add_finding(finding, passive=True)
 
     # ---------------------------------------------------------------- findings
 
-    async def add_finding(self, finding: Finding) -> Finding:
+    async def add_finding(self, finding: Finding, *, passive: bool = False) -> Finding:
         """Record ``finding`` (merged with an earlier one with the same id).
 
-        Persists it to ``findings.jsonl`` and emits a ``finding`` event the
-        first time an issue reaches ``reporting.min_confidence``. Returns the
-        stored (possibly merged) finding.
+        MCP findings are located first (:meth:`locate_mcp`). Persists the
+        finding to ``findings.jsonl`` and emits a ``finding`` event the first
+        time an issue reaches ``reporting.min_confidence``. Returns the stored
+        (possibly merged) finding.
         """
+        finding = self.locate_mcp(finding, tool=not passive)
         before = self.findings.get(finding.id)
         stored, is_new = self.findings.add(finding)
         changed = is_new or before is None or stored != before
@@ -356,6 +384,50 @@ class EngineContext:
             self._announced.add(stored.id)
             self.emit_nowait("finding", finding_event_data(stored))
         return stored
+
+    def locate_mcp(self, finding: Finding, *, tool: bool = True) -> Finding:
+        """``finding`` with the location of the MCP endpoint or tool it is about.
+
+        Checks report MCP findings on the endpoint's URL path (``/mcp``). When
+        the evidence was sent to one MCP server, the path becomes that server's
+        endpoint exactly as configured (relative or absolute, so passive and
+        active findings agree), and — with ``tool`` and evidence that called
+        exactly one of its tools — the tool's location, ``/mcp#tool.<name>``:
+        ``Finding.endpoint`` is then the tool's coverage key and two tools with
+        the same argument name stay two findings. Findings about another path,
+        already located (``#``), or whose evidence spans several MCP servers
+        or tools keep their path. A fingerprint id is recomputed from the new
+        path, so ids stay deterministic.
+        """
+        path = finding.path
+        if not path or "#" in path or not self._endpoint_index:
+            return finding
+        located: dict[str, Endpoint] = {}
+        for exchange in (*finding.evidence.exchanges, finding.evidence.baseline):
+            key = exchange.spec.tags.get("endpoint") if exchange is not None else None
+            endpoint = self.endpoint(key) if key else None
+            if key and endpoint is not None and endpoint.mcp is not None:
+                located.setdefault(key, endpoint)
+        servers = {e.mcp.endpoint for e in located.values() if e.mcp is not None}
+        if len(servers) != 1:
+            return finding
+        server = servers.pop()
+        if path not in (server, *(e.path for e in located.values())):
+            return finding  # about another path (a redirect target, a link, ...)
+        target = server
+        tools = [
+            key
+            for key, e in located.items()
+            if e.mcp is not None and e.mcp.kind == "tool"
+        ]
+        if tool and len(tools) == 1:
+            target = tools[0].split(" ", 1)[1]
+        if target == path:
+            return finding
+        moved = finding.model_copy(update={"path": target})
+        if finding.id == finding.fingerprint():
+            moved = moved.model_copy(update={"id": moved.fingerprint()})
+        return moved
 
     async def replace_finding(self, finding: Finding) -> None:
         """Replace the stored finding with the same id (e.g. after LLM triage)."""
@@ -408,6 +480,7 @@ class EngineContext:
             send_burst=burst,
             log=base.log,
             credential_lookup=base.credential_lookup,
+            mcp=base.mcp,
             payload_cap=payload_cap,
         )
 

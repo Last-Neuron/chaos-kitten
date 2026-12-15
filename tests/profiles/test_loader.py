@@ -27,7 +27,9 @@ def test_builtin_dir_exists() -> None:
     assert any(e.name.endswith(".yaml") for e in d.iterdir())
 
 
-def test_default_load_returns_only_default_enabled(all_builtin: list[AttackProfile]) -> None:
+def test_default_load_returns_only_default_enabled(
+    all_builtin: list[AttackProfile],
+) -> None:
     defaults = load_profiles()
     assert defaults, "default load should not be empty"
     assert all(p.default_enabled for p in defaults)
@@ -38,7 +40,9 @@ def test_default_load_returns_only_default_enabled(all_builtin: list[AttackProfi
     assert default_ids.isdisjoint(disabled)
 
 
-def test_every_builtin_loads_and_validates(all_builtin: list[AttackProfile], builtin_ids: list[str]) -> None:
+def test_every_builtin_loads_and_validates(
+    all_builtin: list[AttackProfile], builtin_ids: list[str]
+) -> None:
     assert len(all_builtin) == len(builtin_ids)
     for p in all_builtin:
         assert p.schema_version == 2
@@ -132,7 +136,9 @@ def test_strict_raises_on_invalid_extra_dir(tmp_path: Path) -> None:
         load_profiles(extra_dirs=[d], strict=True)
 
 
-def test_non_strict_skips_invalid_extra_dir(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_non_strict_skips_invalid_extra_dir(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     d = tmp_path / "bad"
     d.mkdir()
     (d / "x.yaml").write_text("id: 1\nnot: valid\n", encoding="utf-8")
@@ -205,7 +211,9 @@ def test_validate_dir_reports_file_and_message(
     assert bad and bad[0].message
 
 
-def test_validate_dir_detects_duplicate_ids(tmp_path: Path, valid_extra_dir: Path) -> None:
+def test_validate_dir_detects_duplicate_ids(
+    tmp_path: Path, valid_extra_dir: Path
+) -> None:
     text = (valid_extra_dir / "custom.yaml").read_text(encoding="utf-8")
     (tmp_path / "a.yaml").write_text(text, encoding="utf-8")
     (tmp_path / "b.yaml").write_text(text, encoding="utf-8")

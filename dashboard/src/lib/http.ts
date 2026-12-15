@@ -1,4 +1,5 @@
 import type { Exchange, HeaderList, RequestRecord, ResponseRecord } from "../api/types";
+import { isEventStream, prettySse } from "./mcp";
 
 function headerValue(headers: HeaderList, name: string): string | null {
   const lname = name.toLowerCase();
@@ -9,8 +10,12 @@ export function contentTypeOf(headers: HeaderList): string {
   return (headerValue(headers, "content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-/** Pretty-print JSON bodies; anything else is returned unchanged. */
+/**
+ * Pretty-print JSON bodies and the JSON `data:` lines of Server-Sent-Events
+ * streams (MCP Streamable HTTP answers); anything else is returned unchanged.
+ */
 export function prettyBody(body: string, contentType: string): string {
+  if (contentType.includes("text/event-stream") || (isEventStream(contentType, body) && body.includes("data:"))) return prettySse(body);
   const looksJson = contentType.includes("json") || /^\s*[[{]/.test(body);
   if (!looksJson || !body.trim()) return body;
   try {

@@ -85,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     prerelease = bool(parsed and (parsed.group("pre") or ".dev" in version))
 
     sections = changelog_sections(CHANGELOG.read_text(encoding="utf-8"))
-    candidates = [version] + ([parsed.group("release")] if parsed and prerelease else [])
+    candidates = [version] + (
+        [parsed.group("release")] if parsed and prerelease else []
+    )
     found = next((v for v in candidates if v in sections), None)
     notes = ""
     if found is None:

@@ -7,9 +7,10 @@ order: 1
 # GitHub Actions
 
 The repository is a composite action. It installs Chaos Kitten into an
-isolated virtual environment, scans your API, uploads SARIF to GitHub code
-scanning, uploads the reports as an artifact, writes a job summary, and then
-fails the step if a finding reaches `fail-on`.
+isolated virtual environment, scans your API (and its MCP servers, if you list
+them), uploads SARIF to GitHub code scanning, uploads the reports as an
+artifact, writes a job summary, and then fails the step if a finding reaches
+`fail-on`.
 
 > [!WARNING]
 > Point the action at a staging or test deployment you are allowed to test,
@@ -92,6 +93,7 @@ Reference secrets in the config as `${STAGING_USER_A_TOKEN}`; see
 | --- | --- | --- |
 | `target` | empty | Base URL of the API under test (in scope). Required unless `config` sets target.base_url. |
 | `spec` | empty | OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL file path or URL. |
+| `mcp-endpoints` | empty | MCP servers (Streamable HTTP) to scan, comma- or newline-separated: paths on the target such as /mcp, or in-scope URLs. Each one is passed as `--mcp` and the list replaces `target.mcp_endpoints` of the config. Works without a spec: with no `spec` input and no spec in the config, only the MCP servers are scanned. |
 | `config` | empty | Path to a chaos-kitten.yaml config file. The other inputs override it. |
 | `profiles` | empty | Attack profiles to run (ids, categories or tags), comma- or newline-separated. Empty = defaults. |
 | `exclude-profiles` | empty | Attack profiles to skip, comma- or newline-separated. |
@@ -229,6 +231,57 @@ server), start it before the action, wait until it answers, and scan
           target: http://localhost:8080
           spec: openapi.yaml
 ```
+
+## Scanning MCP servers
+
+If the API also serves [Model Context Protocol](https://modelcontextprotocol.io)
+servers for AI agents (Streamable HTTP, such as `/mcp`), list them in
+`mcp-endpoints`, one per line or comma-separated. Each entry is a path on the
+target or an absolute URL on an allowed domain, and becomes a `--mcp` flag.
+The scan lists every server's tools with the default identity (`token`),
+reports poisoned tool descriptions, servers that answer without
+authentication and dangerous tools, and attacks every tool argument. Tools that
+may change state are only called with `allow-destructive: true`.
+
+```yaml
+      - uses: Last-Neuron/chaos-kitten@v1
+        with:
+          target: https://staging.example.com
+          spec: openapi.yaml
+          mcp-endpoints: |
+            /mcp
+            /admin/mcp
+          token: ${{ secrets.STAGING_API_TOKEN }}
+```
+
+Without `spec` (and without a spec in the config), only the MCP servers are
+scanned; the action does not look for a spec on the target. The input
+replaces `target.mcp_endpoints` from a `config` file. A finding on a tool is
+keyed `POST /mcp#tool.<name>` (the SARIF logical location and the reports'
+`endpoint`) and reads `POST /mcp · tool <name>` in messages and the job
+summary, so each tool gets its own code scanning alerts.
+
+## Gating pull requests from coding agents
+
+Code written by AI coding agents goes through the same review as everyone's,
+and a scan of the running change catches what a diff review misses: an
+endpoint without an authorization check, a tool that shells out, a tool
+description that carries instructions for the model.
+[`examples/ci/agent-pr-gate.yml`](../../../examples/ci/agent-pr-gate.yml) runs
+on every pull request from a branch in the repository:
+
+1. it waits until the pull request's preview deployment answers;
+2. it scans the preview's REST API (with the spec from the pull request, so
+   new endpoints are covered) and its MCP servers;
+3. it fails the check on a `high` or `critical` finding and uploads SARIF, so
+   the findings appear in the pull request.
+
+Make the job a required status check so a pull request with a high finding
+cannot be merged. The example passes inputs only, not a `config` file from
+the branch under review: a config file there could widen the scan scope and
+send the token to another host. Use a token for a test account in the preview
+environment, stored as a secret; pull requests from forks get no secrets, so
+the example skips them.
 
 ## The AI assistant in CI
 

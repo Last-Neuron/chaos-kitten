@@ -80,7 +80,10 @@ class InsecureCookiesCheck(PassiveCheck):
                 method=None,
                 path=None,
                 cwe=["CWE-614", "CWE-1004"],
-                owasp=["API8:2023 Security Misconfiguration", "A05:2021 Security Misconfiguration"],
+                owasp=[
+                    "API8:2023 Security Misconfiguration",
+                    "A05:2021 Security Misconfiguration",
+                ],
                 remediation="Set HttpOnly, SameSite and (on HTTPS) Secure on every session/auth cookie.",
                 references=[
                     "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",

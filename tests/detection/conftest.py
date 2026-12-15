@@ -68,15 +68,25 @@ def profile(profile_id: str) -> AttackProfile:
 
 def json_response(payload: Any, status: int = 200, **headers: str) -> httpx.Response:
     body = payload if isinstance(payload, str) else json.dumps(payload)
-    return httpx.Response(status, text=body, headers={"content-type": "application/json", **headers})
+    return httpx.Response(
+        status, text=body, headers={"content-type": "application/json", **headers}
+    )
 
 
-def text_response(body: str, status: int = 200, content_type: str = "text/plain", **headers: str) -> httpx.Response:
-    return httpx.Response(status, text=body, headers={"content-type": content_type, **headers})
+def text_response(
+    body: str, status: int = 200, content_type: str = "text/plain", **headers: str
+) -> httpx.Response:
+    return httpx.Response(
+        status, text=body, headers={"content-type": content_type, **headers}
+    )
 
 
 def html_response(body: str, status: int = 200, **headers: str) -> httpx.Response:
-    return httpx.Response(status, text=body, headers={"content-type": "text/html; charset=utf-8", **headers})
+    return httpx.Response(
+        status,
+        text=body,
+        headers={"content-type": "text/html; charset=utf-8", **headers},
+    )
 
 
 def request_body_json(request: httpx.Request) -> Any:
@@ -192,7 +202,9 @@ async def run_passive(
 def point(location: str, name: str, json_type: str = "string") -> InjectionPoint:
     from chaos_kitten.models.common import ParamLocation
 
-    return InjectionPoint(location=ParamLocation(location), name=name, json_type=json_type)
+    return InjectionPoint(
+        location=ParamLocation(location), name=name, json_type=json_type
+    )
 
 
 def make_endpoint(

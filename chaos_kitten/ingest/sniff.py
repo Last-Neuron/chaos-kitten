@@ -47,7 +47,9 @@ def sniff_document(
             doc = load_document_any(text, max_bytes=max_bytes, source=filename)
             if is_introspection(doc):
                 return "graphql-introspection", doc
-            raise SpecError("JSON GraphQL schema must be an introspection result ('__schema')")
+            raise SpecError(
+                "JSON GraphQL schema must be an introspection result ('__schema')"
+            )
         return "graphql-sdl", text
 
     try:
@@ -68,7 +70,9 @@ def sniff_document(
         return "postman", doc
     if "openapi" in doc or "swagger" in doc:
         return "openapi", doc
-    if is_postman_collection(doc) or (isinstance(doc.get("item"), list) and "info" in doc):
+    if is_postman_collection(doc) or (
+        isinstance(doc.get("item"), list) and "info" in doc
+    ):
         return "postman", doc
     if is_introspection(doc):
         return "graphql-introspection", doc

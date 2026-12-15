@@ -75,6 +75,9 @@ PLACEHOLDERS: dict[str, str] = {
     "secret": "CHAOS_SECRET",
     "otp": "CHAOS_OTP",
     "userinfo": "CHAOS_USERINFO",
+    # Not a credential, but per-session and short-lived: an MCP request only
+    # replays with the ``Mcp-Session-Id`` a fresh ``initialize`` returned.
+    "mcp_session": "CHAOS_MCP_SESSION",
 }
 #: Placeholder for the target base URL when a request has no absolute URL.
 TARGET_VARIABLE = "CHAOS_TARGET"
@@ -223,6 +226,8 @@ def _header_word(name: str, value: str, keep: Collection[str]) -> _Word:
     kind = header_kind(name)
     if kind is None or keeps(value, keep):
         return _lit(f"{name}: {value}")
+    if low == "mcp-session-id":
+        return (f"{name}: ", _Var(PLACEHOLDERS["mcp_session"]))
     if kind == "cookie":
         parts: list[_Part] = [f"{name}: "]
         for i, raw in enumerate(p.strip() for p in value.split(";") if p.strip()):

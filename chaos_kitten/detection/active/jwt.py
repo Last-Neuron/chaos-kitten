@@ -152,7 +152,10 @@ class JwtCheck(ActiveCheck):
                     ),
                     evidence=Evidence(
                         summary="Token signature verified offline with a common weak secret.",
-                        matched=[f"alg={header.get('alg')}", "weak HMAC secret (redacted)"],
+                        matched=[
+                            f"alg={header.get('alg')}",
+                            "weak HMAC secret (redacted)",
+                        ],
                         exchanges=[],
                     ),
                     method=None,
@@ -170,7 +173,9 @@ class JwtCheck(ActiveCheck):
             return _with_token(case.base_request, value, header_name, prefix)
 
         # Control: a clearly-forged token must be rejected, else it's missing auth.
-        garbage = f"{_b64url_encode(b'{}')}.{_b64url_encode(b'{}')}.{_b64url_encode(b'x')}"
+        garbage = (
+            f"{_b64url_encode(b'{}')}.{_b64url_encode(b'{}')}.{_b64url_encode(b'x')}"
+        )
         control = await ctx.send(forged_request(garbage))
         if is_success(control) and similarity(response_text(control), base_body) >= 0.9:
             return findings
@@ -181,7 +186,10 @@ class JwtCheck(ActiveCheck):
             if forged is None:
                 continue
             attack = await ctx.send(forged_request(forged))
-            if is_success(attack) and similarity(response_text(attack), base_body) >= 0.9:
+            if (
+                is_success(attack)
+                and similarity(response_text(attack), base_body) >= 0.9
+            ):
                 findings.append(
                     make_finding(
                         rule_id=f"jwt.{mutation}",
@@ -195,7 +203,9 @@ class JwtCheck(ActiveCheck):
                         ),
                         evidence=Evidence(
                             summary=f"Forged token ({mutation}) accepted; garbage token rejected.",
-                            matched=[f"forged -> HTTP {attack.response.status if attack.response else '?'}"],
+                            matched=[
+                                f"forged -> HTTP {attack.response.status if attack.response else '?'}"
+                            ],
                             exchanges=[attack],
                             baseline=baseline,
                         ),
@@ -216,7 +226,9 @@ class JwtCheck(ActiveCheck):
         return identity.token.get_secret_value()
 
     @staticmethod
-    def _mutate(header: dict[str, Any], payload: dict[str, Any], token: str, mutation: str) -> str | None:
+    def _mutate(
+        header: dict[str, Any], payload: dict[str, Any], token: str, mutation: str
+    ) -> str | None:
         if mutation == "alg_none":
             new_header = {**header, "alg": "none"}
             h = _b64url_encode(json.dumps(new_header, separators=(",", ":")).encode())
@@ -233,7 +245,9 @@ class JwtCheck(ActiveCheck):
         return None
 
     @staticmethod
-    def _crack(token: str, header: dict[str, Any], profile: AttackProfile) -> str | None:
+    def _crack(
+        token: str, header: dict[str, Any], profile: AttackProfile
+    ) -> str | None:
         digest = _HMAC_ALGS.get(str(header.get("alg", "")).upper())
         if digest is None:
             return None
@@ -244,13 +258,20 @@ class JwtCheck(ActiveCheck):
         except (ValueError, binascii.Error):  # malformed signature => not crackable
             return None
         for secret in profile.options.get("weak_secrets", _DEFAULT_WEAK_SECRETS):
-            expected = hmac.new(str(secret).encode("utf-8"), signing_input, digest).digest()
+            expected = hmac.new(
+                str(secret).encode("utf-8"), signing_input, digest
+            ).digest()
             if hmac.compare_digest(expected, signature):
                 return str(secret)
         return None
 
 
-def _with_token(request: RequestSpec, token: str, header: str = "Authorization", prefix: str = "Bearer ") -> RequestSpec:
+def _with_token(
+    request: RequestSpec,
+    token: str,
+    header: str = "Authorization",
+    prefix: str = "Bearer ",
+) -> RequestSpec:
     """``request`` without the identity's credentials, carrying ``token`` instead."""
     spec = request.model_copy(deep=True)
     spec.identity = None

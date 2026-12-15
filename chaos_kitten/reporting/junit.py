@@ -23,7 +23,7 @@ from datetime import timezone
 from urllib.parse import urlsplit
 
 from chaos_kitten.models.common import Severity
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._text import shorten, xml_safe
 from chaos_kitten.reporting.summary import duration_seconds
@@ -45,9 +45,12 @@ def _finding_details(finding: Finding) -> str:
         f"Rule:       {finding.rule_id}",
         f"Endpoint:   {finding.endpoint or '(scan-wide)'}",
     ]
-    if finding.parameter:
+    _, tool, parameter = mcp_location(finding.path, finding.parameter)
+    if tool:
+        lines.append(f"MCP tool:   {tool}")
+    if parameter:
         loc = f"{finding.location.value}:" if finding.location else ""
-        lines.append(f"Parameter:  {loc}{finding.parameter}")
+        lines.append(f"Parameter:  {loc}{parameter}")
     if finding.payload:
         lines.append(f"Payload:    {shorten(finding.payload, 500)}")
     if finding.cwe or finding.owasp:
@@ -70,10 +73,14 @@ def _finding_details(finding: Finding) -> str:
 
 
 def _case_name(finding: Finding) -> str:
-    name = finding.endpoint or "(scan-wide)"
-    if finding.parameter:
+    path, tool, parameter = mcp_location(finding.path, finding.parameter)
+    method = (finding.method or "").upper()
+    name = " ".join(part for part in (method, path or "") if part) or "(scan-wide)"
+    if tool:
+        name += f" · tool {tool}"
+    if parameter:
         loc = f"{finding.location.value}:" if finding.location else ""
-        name += f" [{loc}{finding.parameter}]"
+        name += f" [{loc}{parameter}]"
     return _x(name, 500)
 
 
@@ -142,13 +149,15 @@ def _coverage_suite(root: ET.Element, result: ScanResult, ts: str, host: str) ->
     hit = {f.endpoint for f in result.findings if f.endpoint}
     suite = _suite(root, "coverage", ts, host)
     for cov in result.coverage:
-        key = f"{cov.method.upper()} {cov.path}"
+        key = cov.key or f"{cov.method.upper()} {cov.path}"
         if key in hit:
             continue  # reported (and failing) in a category suite
+        method, _, where = key.partition(" ")
+        name = location_label(method, where) if where else key
         case = ET.SubElement(
             suite,
             "testcase",
-            {"classname": "chaos_kitten.coverage", "name": _x(key, 500), "time": "0"},
+            {"classname": "chaos_kitten.coverage", "name": _x(name, 500), "time": "0"},
         )
         _bump(suite, "tests")
         if cov.skipped_reason:

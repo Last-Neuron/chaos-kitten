@@ -54,7 +54,9 @@ def migrate_legacy(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     def note(msg: str) -> None:
         notes.append(msg)
 
-    target = cfg.setdefault("target", {}) if isinstance(cfg.get("target", {}), dict) else {}
+    target = (
+        cfg.setdefault("target", {}) if isinstance(cfg.get("target", {}), dict) else {}
+    )
     if "openapi_spec" in target:
         target.setdefault("spec", target.pop("openapi_spec"))
         note("target.openapi_spec is deprecated; use target.spec")
@@ -138,17 +140,25 @@ def migrate_legacy(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             scan.setdefault("profiles", list(toys["enabled"]))
         if toys.get("disabled"):
             scan.setdefault("exclude_profiles", list(toys["disabled"]))
-        note("toys.enabled/disabled is deprecated; use scan.profiles / scan.exclude_profiles")
+        note(
+            "toys.enabled/disabled is deprecated; use scan.profiles / scan.exclude_profiles"
+        )
 
     state_machine = cfg.pop("state_machine", None)
     if isinstance(state_machine, dict):
-        cfg.setdefault("scan", {}).setdefault("stateful", bool(state_machine.get("enabled")))
+        cfg.setdefault("scan", {}).setdefault(
+            "stateful", bool(state_machine.get("enabled"))
+        )
         note("state_machine.enabled is deprecated; use scan.stateful")
 
     for dropped in ("recon", "adaptive", "execution", "spider", "chaos", "silent"):
         if dropped in cfg:
             value = cfg.pop(dropped)
-            if dropped == "execution" and isinstance(value, dict) and value.get("interactive"):
+            if (
+                dropped == "execution"
+                and isinstance(value, dict)
+                and value.get("interactive")
+            ):
                 cfg.setdefault("scan", {}).setdefault("interactive", True)
             note(f"'{dropped}' section is no longer supported and was ignored")
 
@@ -181,7 +191,9 @@ def build_config(
     expanded, migration_notes = migrate_legacy(expand_env(raw, missing=missing))
     if notes is not None:
         notes.extend(migration_notes)
-        notes.extend(f"environment variable ${{{m}}} is not set" for m in sorted(set(missing)))
+        notes.extend(
+            f"environment variable ${{{m}}} is not set" for m in sorted(set(missing))
+        )
     try:
         return ChaosKittenConfig.model_validate(expanded)
     except ValidationError as exc:

@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, PackageLoader, StrictUndefined
 from markupsafe import Markup
 
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, mcp_location
 from chaos_kitten.models.http import Exchange
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._exchange import exchange_text
@@ -106,6 +106,7 @@ class FindingView:
     method: str | None
     method_class: str
     path: str
+    tool: str | None  # MCP tool the finding is about (``/mcp#tool.<name>``)
     parameter: str | None
     payload: str | None
     description: list[list[Segment]]
@@ -130,6 +131,7 @@ class CoverageRow:
     method: str
     method_class: str
     path: str
+    tool: str | None
     requires_auth: bool
     requests: int
     attack_cases: int
@@ -280,10 +282,11 @@ def _finding_view(
             focus,
         )
     endpoint = finding.endpoint or ""
+    path, tool, shown_parameter = mcp_location(finding.path, finding.parameter)
     parameter = None
-    if finding.parameter:
+    if shown_parameter:
         loc = f"{finding.location.value} · " if finding.location else ""
-        parameter = neutralize(loc + finding.parameter)
+        parameter = neutralize(loc + shown_parameter)
     poc = _display_poc(finding, base_url) if include_poc and finding.poc else None
     search_bits = [
         finding.title,
@@ -308,7 +311,8 @@ def _finding_view(
         title=neutralize(finding.title),
         method=finding.method.upper() if finding.method else None,
         method_class=_method_class(finding.method),
-        path=neutralize(finding.path or ("(scan-wide)" if not finding.method else "")),
+        path=neutralize(path or ("(scan-wide)" if not finding.method else "")),
+        tool=neutralize(tool) if tool else None,
         parameter=parameter,
         payload=neutralize(finding.payload) if finding.payload else None,
         description=paragraphs(finding.description),
@@ -338,7 +342,10 @@ def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
             per_endpoint.setdefault(f.endpoint, []).append(f)
     rows = []
     for cov in result.coverage:
-        key = f"{cov.method.upper()} {cov.path}"
+        # MCP tools share their server's path; the key tells them apart.
+        key = cov.key or f"{cov.method.upper()} {cov.path}"
+        method, _, where = key.partition(" ")
+        path, tool, _ = mcp_location(where or cov.path)
         found = per_endpoint.get(key, [])
         worst = max(found, key=lambda f: f.severity.rank).severity if found else None
         rows.append(
@@ -346,7 +353,8 @@ def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
                 key=neutralize(key),
                 method=neutralize(cov.method.upper()),
                 method_class=_method_class(cov.method),
-                path=neutralize(cov.path),
+                path=neutralize(path or cov.path),
+                tool=neutralize(tool) if tool else None,
                 requires_auth=cov.requires_auth,
                 requests=cov.requests,
                 attack_cases=cov.attack_cases,

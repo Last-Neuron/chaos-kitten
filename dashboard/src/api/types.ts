@@ -174,6 +174,19 @@ export function isTerminalStatus(status: ScanStatus): boolean {
   return status !== "pending" && status !== "running";
 }
 
+/**
+ * Which MCP server (and tool) an endpoint is (`chaos_kitten/server/schemas.py::McpRef`).
+ * `kind: "server"` is the MCP endpoint itself (`POST /mcp`, the anchor of
+ * endpoint-wide checks); `kind: "tool"` is one tool (`POST /mcp#tool.<name>`).
+ */
+export interface McpRef {
+  /** The MCP endpoint as configured: `/mcp` or an absolute in-scope URL. */
+  endpoint: string;
+  kind: "server" | "tool";
+  tool: string | null;
+}
+
+/** `chaos_kitten/server/schemas.py::CoverageEntry` (EndpointCoverage + `mcp`). */
 export interface EndpointCoverage {
   key: string;
   method: string;
@@ -185,6 +198,11 @@ export interface EndpointCoverage {
   skipped_reason: string | null;
   /** Notes from optional phases (fuzz / stateful / race); informational. */
   notes: string[];
+  /**
+   * Set by the server for MCP endpoints (`null` otherwise). Optional because
+   * results written by older servers (and the run-store JSON) lack it.
+   */
+  mcp?: McpRef | null;
 }
 
 export interface ScanStats {
@@ -646,12 +664,36 @@ export interface ProfileSummary {
   payload_count: number;
 }
 
-/** With only `base_url`, the server looks for the spec at well-known locations. */
+/**
+ * With only `base_url`, the server looks for the spec at well-known locations.
+ * With `mcp_endpoints` (and `base_url`), it lists those MCP servers' tools live
+ * through the scan's scoped client (`initialize` + `tools/list` only); without
+ * a spec that is an MCP-only preview, as the scan would be. `auth` and
+ * `allowed_domains` mean the same as in {@link ScanRequest}.
+ */
 export interface SpecPreviewRequest {
   spec_content?: string;
   spec_url?: string;
   base_url?: string;
   spec_format?: SpecFormatName;
+  mcp_endpoints?: string[];
+  auth?: { identities: Record<string, IdentityConfigInput> };
+  allowed_domains?: string[];
+}
+
+/** `PreviewMcp`: an MCP server or tool in a preview, with what a safe scan does with it. */
+export interface SpecPreviewMcp {
+  endpoint: string;
+  kind: "server" | "tool";
+  tool: string | null;
+  title: string | null;
+  /** `readOnlyHint: true` and not destructive, as the server annotates it. */
+  read_only: boolean;
+  /** A safe scan never calls it (it may change state; needs destructive mode). */
+  may_change_state: boolean;
+  /** `"<name> <version>"` from `initialize` (servers only). */
+  server: string | null;
+  protocol_version: string | null;
 }
 
 export interface SpecPreviewEndpoint {
@@ -661,6 +703,8 @@ export interface SpecPreviewEndpoint {
   summary: string | null;
   requires_auth: boolean;
   parameters: { name: string; location: ParamLocation; required: boolean }[];
+  /** Set for MCP endpoints (`null` for REST and GraphQL operations). */
+  mcp?: SpecPreviewMcp | null;
 }
 
 export interface SpecPreview {

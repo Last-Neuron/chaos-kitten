@@ -4,9 +4,16 @@ import { useMemo, useState } from "react";
 import type { EndpointCoverage } from "../../api/types";
 import { cn } from "../../lib/cn";
 import { formatNumber } from "../../lib/format";
+import { coverageMcp } from "../../lib/mcp";
 import { EmptyState } from "../ui/EmptyState";
-import { MethodBadge } from "../ui/MethodBadge";
+import { EndpointLabel } from "../ui/McpBadge";
 import { SearchInput } from "../ui/SearchInput";
+
+/** `POST /mcp tool read_file` for MCP tools, else the key (`GET /users/{id}`). */
+function endpointName(c: EndpointCoverage): string {
+  const mcp = coverageMcp(c);
+  return mcp?.kind === "tool" && mcp.tool ? `${c.method} ${c.path} tool ${mcp.tool}` : c.key;
+}
 
 export function EndpointsPanel({
   coverage,
@@ -18,7 +25,11 @@ export function EndpointsPanel({
   const [q, setQ] = useState("");
   const rows = useMemo(() => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return coverage.filter((c) => terms.every((t) => c.key.toLowerCase().includes(t)));
+    return coverage.filter((c) => {
+      const mcp = coverageMcp(c);
+      const hay = [c.key, mcp ? `mcp ${mcp.kind} ${mcp.tool ?? ""}` : ""].join(" ").toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
   }, [coverage, q]);
   const tested = coverage.filter((c) => !c.skipped_reason).length;
   const totals = coverage.reduce(
@@ -40,7 +51,7 @@ export function EndpointsPanel({
   return (
     <>
       <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center">
-        <SearchInput value={q} onChange={setQ} label="Filter endpoints" placeholder="Filter by method or path…" className="sm:w-80" />
+        <SearchInput value={q} onChange={setQ} label="Filter endpoints" placeholder="Filter by method, path or tool…" className="sm:w-80" />
         <p className="text-[13px] text-subtle sm:ml-auto">
           {tested} of {coverage.length} endpoints tested · {formatNumber(totals.requests)} requests
         </p>
@@ -74,10 +85,7 @@ export function EndpointsPanel({
             {rows.map((c) => (
               <tr key={c.key} className={cn("hover:bg-surface-2/60", c.skipped_reason && "text-subtle")}>
                 <td className="py-2.5 pr-3 pl-5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <MethodBadge method={c.method} />
-                    <span className="truncate font-mono text-[12.5px]">{c.path}</span>
-                  </div>
+                  <EndpointLabel method={c.method} path={c.path} mcp={coverageMcp(c)} />
                 </td>
                 <td className="hidden px-3 py-2.5 sm:table-cell">
                   {c.requires_auth ? (
@@ -100,7 +108,7 @@ export function EndpointsPanel({
                         onShowFindings(c);
                       }}
                       className="rounded-md px-1.5 py-0.5 font-semibold text-brand-strong hover:bg-brand/10"
-                      aria-label={`Show ${c.findings} findings for ${c.key}`}
+                      aria-label={`Show ${c.findings} findings for ${endpointName(c)}`}
                     >
                       {c.findings}
                     </button>

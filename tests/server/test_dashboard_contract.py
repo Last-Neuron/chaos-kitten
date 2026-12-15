@@ -106,9 +106,10 @@ def model_fields(model: type[BaseModel]) -> set[str]:
 READ_MODELS: Final[dict[str, type[BaseModel]]] = {
     "Finding": Finding,
     "Evidence": Evidence,
-    "ScanResult": ScanResult,
+    "ScanResult": schemas.ScanDetail,
     "ScanStats": ScanStats,
-    "EndpointCoverage": EndpointCoverage,
+    "EndpointCoverage": schemas.CoverageEntry,
+    "McpRef": schemas.McpRef,
     "ScanSummary": ScanSummary,
     "Exchange": http_models.Exchange,
     "RequestRecord": http_models.RequestRecord,
@@ -129,6 +130,7 @@ READ_MODELS: Final[dict[str, type[BaseModel]]] = {
     "ProfileSummary": schemas.ProfileSummary,
     "SpecPreview": schemas.SpecPreview,
     "SpecPreviewEndpoint": schemas.PreviewEndpoint,
+    "SpecPreviewMcp": schemas.PreviewMcp,
     "TimeoutConfig": config_schema.TimeoutConfig,
     "RetryConfig": config_schema.RetryConfig,
     "ExecutorConfig": config_schema.ExecutorConfig,
@@ -141,6 +143,14 @@ READ_MODELS: Final[dict[str, type[BaseModel]]] = {
 @pytest.mark.parametrize("name", sorted(READ_MODELS))
 def test_response_interfaces_match_the_models(name: str) -> None:
     assert interface_fields(name) == model_fields(READ_MODELS[name])
+
+
+def test_scan_detail_only_adds_mcp_labels_to_the_result() -> None:
+    """``GET /scans/{id}`` is a ScanResult whose coverage entries may carry ``mcp``."""
+    assert model_fields(schemas.ScanDetail) == model_fields(ScanResult)
+    assert model_fields(schemas.CoverageEntry) == model_fields(EndpointCoverage) | {
+        "mcp"
+    }
 
 
 def test_request_bodies_match_the_server() -> None:

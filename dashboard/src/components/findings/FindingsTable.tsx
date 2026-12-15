@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import type { Finding } from "../../api/types";
 import { cn } from "../../lib/cn";
 import type { FindingSort, FindingSortKey } from "../../lib/filters";
+import { displayPath, findingMcp, findingMcpTool, isMcpFinding, mcpArgumentName } from "../../lib/mcp";
 import { categoryLabel } from "../../lib/severity";
 import { ConfidenceBadge } from "../ui/ConfidenceBadge";
-import { MethodBadge } from "../ui/MethodBadge";
+import { EndpointLabel } from "../ui/McpBadge";
 import { SeverityBadge } from "../ui/SeverityBadge";
 
 function SortHeader({
@@ -42,12 +43,46 @@ function SortHeader({
   );
 }
 
-export function FindingLocation({ finding, className }: { finding: Pick<Finding, "method" | "path" | "parameter" | "location">; className?: string }) {
+/** Where a finding is: method + path, plus the MCP tool (`POST /mcp · tool read_file`). */
+export function FindingLocation({ finding, className }: { finding: Finding; className?: string }) {
+  if (!finding.method && !finding.path) {
+    return <span className={cn("font-mono text-[12.5px] text-fg/90", className)}>host-wide</span>;
+  }
   return (
-    <div className={cn("flex min-w-0 items-center gap-2", className)}>
-      {finding.method ? <MethodBadge method={finding.method} /> : null}
-      <span className="min-w-0 truncate font-mono text-[12.5px] text-fg/90">{finding.path ?? "host-wide"}</span>
-    </div>
+    <EndpointLabel
+      method={finding.method}
+      path={displayPath(finding.path) ?? "host-wide"}
+      mcp={findingMcp(finding)}
+      className={cn("flex-wrap gap-y-1", className)}
+      pathClassName="text-fg/90"
+    />
+  );
+}
+
+/** `argument order_id` for MCP tool arguments, else `query:id`. */
+export function ParameterLabel({
+  finding,
+  fallbackLocation,
+}: {
+  finding: Pick<Finding, "parameter" | "location">;
+  /** Shown when the finding has no location (`param`). */
+  fallbackLocation?: string;
+}) {
+  if (!finding.parameter) return null;
+  const argument = mcpArgumentName(finding.parameter);
+  if (argument) {
+    return (
+      <span className="font-mono" title={finding.parameter}>
+        argument <span className="text-muted">{argument}</span>
+      </span>
+    );
+  }
+  const location = finding.location ?? fallbackLocation;
+  return (
+    <span className="font-mono">
+      {location ? `${location}:` : ""}
+      <span className="text-muted">{finding.parameter}</span>
+    </span>
   );
 }
 
@@ -82,6 +117,7 @@ export function FindingsTable({
         <tbody className="divide-y divide-line">
           {findings.map((f) => {
             const selected = f.id === selectedId;
+            const tool = findingMcpTool(f);
             return (
               <tr
                 key={f.id}
@@ -107,14 +143,15 @@ export function FindingsTable({
                   </button>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
                     <span className="font-mono">{f.rule_id}</span>
-                    {f.parameter ? (
-                      <span className="font-mono">
-                        · {f.location ? `${f.location}:` : ""}
-                        <span className="text-muted">{f.parameter}</span>
-                      </span>
+                    {f.parameter && !(tool !== null && f.parameter === tool && isMcpFinding(f)) ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <ParameterLabel finding={f} />
+                      </>
                     ) : null}
                     <span className="md:hidden">
-                      · {f.method} {f.path}
+                      · {f.method} {displayPath(f.path)}
+                      {tool ? ` · tool ${tool}` : ""}
                     </span>
                   </div>
                 </td>

@@ -50,7 +50,9 @@ def _enc(data: dict[str, str]) -> str:
 def fake_jwt(sub: str) -> str:
     enc = _enc
     head, body = enc({"alg": "HS256", "typ": "JWT"}), enc({"sub": sub, "scope": "test"})
-    sig = base64.urlsafe_b64encode(hmac.new(b"fake", f"{head}.{body}".encode(), hashlib.sha256).digest())
+    sig = base64.urlsafe_b64encode(
+        hmac.new(b"fake", f"{head}.{body}".encode(), hashlib.sha256).digest()
+    )
     return f"{head}.{body}.{sig.decode().rstrip('=')}"
 
 
@@ -61,19 +63,27 @@ def _ctx(auth: dict[str, Any] | None = None) -> CheckContext:
     raw: dict[str, Any] = {"target": {"base_url": BASE}}
     if auth is not None:
         raw["auth"] = auth
-    return CheckContext(config=ChaosKittenConfig.model_validate(raw), surface=ApiSurface(), send=never)
+    return CheckContext(
+        config=ChaosKittenConfig.model_validate(raw), surface=ApiSurface(), send=never
+    )
 
 
-def _exchange(path: str, body: Any, *, method: str = "GET", content_type: str = "application/json") -> Exchange:
+def _exchange(
+    path: str, body: Any, *, method: str = "GET", content_type: str = "application/json"
+) -> Exchange:
     text = body if isinstance(body, str) else json.dumps(body)
     return Exchange(
         spec=RequestSpec(method=method, path=path),
         request=RequestRecord(method=method, url=BASE + path),
-        response=ResponseRecord(status=200, body=text, headers=[("content-type", content_type)]),
+        response=ResponseRecord(
+            status=200, body=text, headers=[("content-type", content_type)]
+        ),
     )
 
 
-def _inspect(path: str, body: Any, auth: dict[str, Any] | None = None, **kw: Any) -> list[Finding]:
+def _inspect(
+    path: str, body: Any, auth: dict[str, Any] | None = None, **kw: Any
+) -> list[Finding]:
     return SecretsCheck().inspect(_exchange(path, body, **kw), _ctx(auth))
 
 
@@ -81,21 +91,48 @@ def _inspect(path: str, body: Any, auth: dict[str, Any] | None = None, **kw: Any
 
 
 class TestIssuedTokens:
-    @pytest.mark.parametrize("path", ["/auth/login", "/api/v1/oauth/token", "/api/session/refresh", "/signin"])
+    @pytest.mark.parametrize(
+        "path",
+        ["/auth/login", "/api/v1/oauth/token", "/api/session/refresh", "/signin"],
+    )
     def test_token_grant_from_auth_endpoint_is_not_a_leak(self, path: str) -> None:
-        body = {"access_token": fake_jwt("alice"), "refresh_token": fake_jwt("alice-r"), "token_type": "Bearer"}
+        body = {
+            "access_token": fake_jwt("alice"),
+            "refresh_token": fake_jwt("alice-r"),
+            "token_type": "Bearer",
+        }
         assert _inspect(path, body, method="POST") == []
 
     def test_configured_login_path_is_an_auth_endpoint(self) -> None:
-        auth = {"identities": {"default": {"type": "login", "login": {"path": "/api/v1/start"}}}}
-        assert _inspect("/api/v1/start", {"data": {"value": fake_jwt("alice")}}, auth, method="POST") == []
+        auth = {
+            "identities": {
+                "default": {"type": "login", "login": {"path": "/api/v1/start"}}
+            }
+        }
+        assert (
+            _inspect(
+                "/api/v1/start",
+                {"data": {"value": fake_jwt("alice")}},
+                auth,
+                method="POST",
+            )
+            == []
+        )
 
     def test_form_encoded_token_grant(self) -> None:
         body = f"access_token={fake_jwt('alice')}&token_type=bearer&expires_in=3600"
-        assert _inspect("/app/landing", body, content_type="application/x-www-form-urlencoded") == []
+        assert (
+            _inspect(
+                "/app/landing", body, content_type="application/x-www-form-urlencoded"
+            )
+            == []
+        )
 
     def test_token_grant_object_outside_auth_paths(self) -> None:
-        assert _inspect("/api/me/settings", {"session": {"idToken": fake_jwt("alice")}}) == []
+        assert (
+            _inspect("/api/me/settings", {"session": {"idToken": fake_jwt("alice")}})
+            == []
+        )
 
     def test_own_configured_token_echoed_back(self) -> None:
         mine = fake_jwt("scanner")
@@ -103,13 +140,22 @@ class TestIssuedTokens:
         assert _inspect("/api/debug/whoami", {"user": {"credential": mine}}, auth) == []
 
     def test_principal_listing_with_service_accounts_is_not_a_gcp_key(self) -> None:
-        body = {"principals": [{"name": "ci-bot", "type": "service_account", "email": "ci@proj.test"}]}
+        body = {
+            "principals": [
+                {"name": "ci-bot", "type": "service_account", "email": "ci@proj.test"}
+            ]
+        }
         assert _inspect("/api/principals", body) == []
 
 
 class TestLeakedTokens:
     def test_other_users_tokens_in_a_listing_are_medium(self) -> None:
-        body = {"users": [{"name": "bob", "token": fake_jwt("bob")}, {"name": "eve", "token": fake_jwt("eve")}]}
+        body = {
+            "users": [
+                {"name": "bob", "token": fake_jwt("bob")},
+                {"name": "eve", "token": fake_jwt("eve")},
+            ]
+        }
         findings = _inspect("/api/debug/users", body)
         assert [(f.rule_id, f.severity, f.confidence) for f in findings] == [
             ("secrets.exposed", Severity.MEDIUM, Confidence.TENTATIVE)
@@ -121,12 +167,17 @@ class TestLeakedTokens:
         assert [f.severity for f in findings] == [Severity.MEDIUM]
 
     def test_many_tokens_on_an_auth_path_look_like_a_listing(self) -> None:
-        body = {"sessions": [{"user": f"u{i}", "jwt": fake_jwt(f"u{i}")} for i in range(5)]}
+        body = {
+            "sessions": [{"user": f"u{i}", "jwt": fake_jwt(f"u{i}")} for i in range(5)]
+        }
         findings = _inspect("/api/admin/sessions", body)
         assert [f.severity for f in findings] == [Severity.MEDIUM]
 
     def test_non_jwt_credentials_on_auth_endpoint_stay_high(self) -> None:
-        body = {"access_token": fake_jwt("alice"), "debug": {"aws_access_key_id": AWS_KEY_ID}}
+        body = {
+            "access_token": fake_jwt("alice"),
+            "debug": {"aws_access_key_id": AWS_KEY_ID},
+        }
         findings = _inspect("/auth/login", body, method="POST")
         assert [f.severity for f in findings] == [Severity.HIGH]
         assert all("JSON Web Token" not in m for m in findings[0].evidence.matched)
@@ -148,7 +199,11 @@ class TestLeakedTokens:
 
 class TestEvidenceRedaction:
     def _finding(self) -> Finding:
-        config = {"aws_access_key_id": AWS_KEY_ID, "aws_secret_access_key": AWS_SECRET, "region": "eu-west-1"}
+        config = {
+            "aws_access_key_id": AWS_KEY_ID,
+            "aws_secret_access_key": AWS_SECRET,
+            "region": "eu-west-1",
+        }
         exchange = _exchange("/api/debug/config", config)
         assert exchange.request is not None
         exchange.request.url = f"{BASE}/api/debug/config?probe={AWS_KEY_ID}"

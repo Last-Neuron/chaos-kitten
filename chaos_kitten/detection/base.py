@@ -26,12 +26,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 from chaos_kitten.config.schema import ChaosKittenConfig
+
+# The text oracles read (defined in detection.text, re-exported for the checks).
+from chaos_kitten.detection.text import effective_text, response_text
 from chaos_kitten.ingest.examples import name_tokens
-from chaos_kitten.ingest.mcp import mcp_effective_text
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity, stable_id
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.http import Exchange, JsonBody, RequestSpec
+from chaos_kitten.models.http import Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile, ProfileTargets
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 
@@ -115,7 +117,11 @@ class CheckContext:
             return None
         if cfg.type == "bearer" and cfg.token is not None:
             return cfg.token.get_secret_value().strip() or None
-        if cfg.type == "api_key" and cfg.value is not None and cfg.location == ParamLocation.HEADER:
+        if (
+            cfg.type == "api_key"
+            and cfg.value is not None
+            and cfg.location == ParamLocation.HEADER
+        ):
             return cfg.value.get_secret_value().strip() or None
         return None
 
@@ -202,39 +208,6 @@ class PassiveCheck(ABC):
 
 
 # --------------------------------------------------------------------------- text
-
-
-def response_text(exchange: Exchange | None) -> str:
-    """Decoded response text of ``exchange`` (``""`` if none), for oracles.
-
-    The response body; for an MCP ``tools/call`` (any JSON-RPC request) the
-    decoded tool output instead, so signatures match through JSON escaping.
-    Same as :func:`effective_text`; read ``exchange.response.body`` for the
-    raw wire form.
-    """
-    return effective_text(exchange)
-
-
-def effective_text(exchange: Exchange | None) -> str:
-    """The text an oracle should match: the decoded tool output for MCP calls.
-
-    For a JSON-RPC request (an MCP ``tools/call``), the response — JSON or a
-    Server-Sent-Events stream — is decoded and the matching message's
-    effective text is returned (``result.content[].text`` joined,
-    ``structuredContent`` as JSON, or ``error.message``; see
-    :func:`chaos_kitten.ingest.mcp.mcp_message_text`). Signatures such as
-    ``near "x": syntax error`` then match although the wire form escaped them.
-    For every other exchange this is the response body (``""`` if none).
-    """
-    if exchange is None or exchange.response is None:
-        return ""
-    body = exchange.response.body or ""
-    request = exchange.spec.body
-    if isinstance(request, JsonBody) and isinstance(request.value, dict):
-        text = mcp_effective_text(body, exchange.response.content_type, request.value)
-        if text is not None:
-            return text
-    return body
 
 
 def payload_text(value: Any) -> str:
@@ -336,7 +309,9 @@ def point_matches_targets(
     if targets.fields:
         name = _normalized_name(point)
         raw = point.display_name.lower()
-        if not (_field_matches(name, targets.fields) or _field_matches(raw, targets.fields)):
+        if not (
+            _field_matches(name, targets.fields) or _field_matches(raw, targets.fields)
+        ):
             return False
     return endpoint_matches_targets(targets, endpoint)
 
@@ -351,7 +326,10 @@ def endpoint_matches_targets(targets: ProfileTargets, endpoint: Endpoint) -> boo
         path = endpoint.path.lower()
         if not any(fnmatchcase(path, p.lower()) for p in targets.paths):
             return False
-    if targets.requires_auth is not None and endpoint.requires_auth != targets.requires_auth:
+    if (
+        targets.requires_auth is not None
+        and endpoint.requires_auth != targets.requires_auth
+    ):
         return False
     if targets.content_types and endpoint.request_body is not None:
         media = endpoint.request_body.media_type.lower()
@@ -406,8 +384,14 @@ def make_finding(
         location=location,
         payload=payload,
         evidence=evidence,
-        remediation=remediation if remediation is not None else (profile.remediation if profile else ""),
-        references=list(references if references is not None else (profile.references if profile else [])),
+        remediation=remediation
+        if remediation is not None
+        else (profile.remediation if profile else ""),
+        references=list(
+            references
+            if references is not None
+            else (profile.references if profile else [])
+        ),
         cwe=list(cwe if cwe is not None else (profile.cwe if profile else [])),
         owasp=list(owasp if owasp is not None else (profile.owasp if profile else [])),
         profile_id=profile.id if profile is not None else None,

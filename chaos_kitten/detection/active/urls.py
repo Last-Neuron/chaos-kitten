@@ -30,9 +30,9 @@ from chaos_kitten.detection.active.differential import strip_reflections
 from chaos_kitten.detection.base import (
     ActiveCheck,
     CheckContext,
+    effective_text,
     make_finding,
     payload_text,
-    response_text,
 )
 from chaos_kitten.models.attack import AttackCase
 from chaos_kitten.models.common import Confidence
@@ -149,10 +149,14 @@ class OpenRedirectCheck(ActiveCheck):
             base_location = baseline.response.header("location") or ""
             if base_location:
                 base_canary = _is_canary(
-                    browser_redirect_host(base_location, _request_url(baseline, fallback_url)),
+                    browser_redirect_host(
+                        base_location, _request_url(baseline, fallback_url)
+                    ),
                     canaries,
                 )
-        payloads = [payload_text(p.value) for p in profile.payloads] or [f"https://{_DEFAULT_CANARY}/"]
+        payloads = [payload_text(p.value) for p in profile.payloads] or [
+            f"https://{_DEFAULT_CANARY}/"
+        ]
         for value in payloads[: ctx.max_payloads()]:
             spec = inject(case.base_request, point, value).model_copy(
                 update={"follow_redirects": False}
@@ -204,7 +208,10 @@ _SSRF_SCAN_CAP: Final = 256 * 1024
 _SSRF_SIGNATURES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("AWS IAM role credentials", re.compile(r"\"AccessKeyId\"\s{0,8}:")),
     ("AWS IAM role credentials", re.compile(r"\"SecretAccessKey\"\s{0,8}:")),
-    ("GCP metadata server", re.compile(r"Missing Metadata-Flavor:\s{0,4}Google header", re.I)),
+    (
+        "GCP metadata server",
+        re.compile(r"Missing Metadata-Flavor:\s{0,4}Google header", re.I),
+    ),
     ("Azure IMDS", re.compile(r"Required metadata header not specified", re.I)),
     ("Azure IMDS", re.compile(r"\"azEnvironment\"\s{0,8}:")),
 )
@@ -223,7 +230,13 @@ def ssrf_signatures(body: str) -> list[str]:
     text = body[:_SSRF_SCAN_CAP]
     # Fetched content is often relayed inside a JSON string: undo the escapes
     # that would glue the listing's entries together ("ami-id\ninstance-id").
-    for escaped, plain in (("\\n", "\n"), ("\\r", "\r"), ("\\t", "\t"), ("\\/", "/"), ('\\"', '"')):
+    for escaped, plain in (
+        ("\\n", "\n"),
+        ("\\r", "\r"),
+        ("\\t", "\t"),
+        ("\\/", "/"),
+        ('\\"', '"'),
+    ):
         text = text.replace(escaped, plain)
     hits: list[str] = []
     for label, pattern in _SSRF_SIGNATURES:
@@ -252,7 +265,7 @@ class SsrfCheck(ActiveCheck):
         if point is None:
             return []
         baseline = ctx.baseline(case.endpoint_key)
-        base_body = response_text(baseline)
+        base_body = effective_text(baseline)
         base_labels = {h.split(":", 1)[0] for h in ssrf_signatures(base_body)}
         payloads = [payload_text(p.value) for p in profile.payloads] or [
             "http://169.254.169.254/latest/meta-data/"
@@ -263,7 +276,7 @@ class SsrfCheck(ActiveCheck):
             if response is None or not 200 <= response.status < 300:
                 continue
             body = strip_reflections(
-                response_text(attack)[: _SSRF_SCAN_CAP * 2], (value,)
+                effective_text(attack)[: _SSRF_SCAN_CAP * 2], (value,)
             )
             hits = [
                 h

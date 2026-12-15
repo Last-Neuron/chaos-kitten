@@ -15,11 +15,54 @@ from tests.reporting.conftest import GENERATED_AT
 from tests.reporting.samples import REAL_PASSWORD, REAL_SESSION, REAL_TOKEN
 
 ALLOWED_TAGS = {
-    "html", "head", "meta", "title", "link", "style", "body", "a", "header", "nav", "button",
-    "svg", "path", "circle", "rect", "text", "main", "section", "p", "span", "h1", "h2", "h3",
-    "div", "ul", "li", "strong", "label", "select", "option", "input", "details", "summary",
-    "aside", "dl", "dt", "dd", "pre", "code", "mark", "table", "thead", "tbody", "tr", "th",
-    "td", "footer", "script",
+    "html",
+    "head",
+    "meta",
+    "title",
+    "link",
+    "style",
+    "body",
+    "a",
+    "header",
+    "nav",
+    "button",
+    "svg",
+    "path",
+    "circle",
+    "rect",
+    "text",
+    "main",
+    "section",
+    "p",
+    "span",
+    "h1",
+    "h2",
+    "h3",
+    "div",
+    "ul",
+    "li",
+    "strong",
+    "label",
+    "select",
+    "option",
+    "input",
+    "details",
+    "summary",
+    "aside",
+    "dl",
+    "dt",
+    "dd",
+    "pre",
+    "code",
+    "mark",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "footer",
+    "script",
 }
 
 
@@ -67,7 +110,12 @@ def html_of(result: ScanResult, **kw: object) -> str:
 def test_sample_report_has_all_sections(result: ScanResult) -> None:
     html = html_of(result)
     assert html.startswith("<!DOCTYPE html>")
-    for anchor in ('id="summary"', 'id="findings"', 'id="coverage"', 'id="scan-details"'):
+    for anchor in (
+        'id="summary"',
+        'id="findings"',
+        'id="coverage"',
+        'id="scan-details"',
+    ):
         assert anchor in html
     assert "Petshop Commerce API" in html
     assert "Critical risk" in html
@@ -87,14 +135,16 @@ def test_self_contained_no_network(result: ScanResult) -> None:
         for name in ("src", "srcset", "action", "formaction", "poster", "background"):
             assert name not in attrs, (tag, attrs)
         if tag == "link":
-            assert attrs.get("rel") == "icon" and (attrs.get("href") or "").startswith("data:")
+            assert attrs.get("rel") == "icon" and (attrs.get("href") or "").startswith(
+                "data:"
+            )
     assert "@import" not in html_of(result)
     assert "url(http" not in html_of(result)
 
 
 def test_finding_details_content(result: ScanResult) -> None:
     html = html_of(result)
-    assert '<mark>ck1337</mark>' in html  # matched evidence highlighted in the response
+    assert "<mark>ck1337</mark>" in html  # matched evidence highlighted in the response
     assert 'href="https://cwe.mitre.org/data/definitions/78.html"' in html
     assert "API8:2023" in html and "OWASP API Security Top 10 (2023)" in html
     assert "Compare with the baseline response" in html
@@ -114,11 +164,27 @@ def test_credentials_never_reach_the_report(result: ScanResult) -> None:
 def test_filters_and_controls(result: ScanResult) -> None:
     c = parse(html_of(result))
     ids = {a.get("id") for _, a in c.tags}
-    for needed in ("filter-confidence", "filter-category", "filter-search", "filter-count", "theme-toggle"):
+    for needed in (
+        "filter-confidence",
+        "filter-category",
+        "filter-search",
+        "filter-count",
+        "theme-toggle",
+    ):
         assert needed in ids
     chips = [a for t, a in c.tags if t == "button" and "data-filter-sev" in a]
-    assert [a["data-filter-sev"] for a in chips] == ["critical", "high", "medium", "low", "info"]
-    cats = [a.get("value") for t, a in c.tags if t == "option" and a.get("value") is not None]
+    assert [a["data-filter-sev"] for a in chips] == [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info",
+    ]
+    cats = [
+        a.get("value")
+        for t, a in c.tags
+        if t == "option" and a.get("value") is not None
+    ]
     assert "injection" in cats
     for tag, attrs in c.tags:
         if tag == "details" and "finding" in (attrs.get("class") or ""):
@@ -135,7 +201,11 @@ def test_csp_hash_matches_the_only_script(result: ScanResult) -> None:
     body = re.search(r"<script>(.*?)</script>", html, re.S)
     assert body is not None
     digest = base64.b64encode(hashlib.sha256(body.group(1).encode()).digest()).decode()
-    csp = next(a["content"] for t, a in c.tags if t == "meta" and a.get("http-equiv") == "Content-Security-Policy")
+    csp = next(
+        a["content"]
+        for t, a in c.tags
+        if t == "meta" and a.get("http-equiv") == "Content-Security-Policy"
+    )
     assert csp is not None
     assert f"'sha256-{digest}'" in csp
     assert "default-src 'none'" in csp and "unsafe-eval" not in csp
@@ -145,7 +215,7 @@ def test_csp_hash_matches_the_only_script(result: ScanResult) -> None:
 def test_accessibility_basics(result: ScanResult) -> None:
     html = html_of(result)
     c = parse(html)
-    assert ('html', {"lang": "en"}) in c.tags
+    assert ("html", {"lang": "en"}) in c.tags
     assert sum(1 for t, _ in c.tags if t == "h1") == 1
     for tag, attrs in c.tags:
         if tag == "button":
@@ -182,7 +252,9 @@ def test_print_mode_expands_everything_without_script(result: ScanResult) -> Non
     from chaos_kitten.reporting import prepare_result
     from chaos_kitten.reporting.html import render_html
 
-    html = render_html(prepare_result(result), print_mode=True, generated_at=GENERATED_AT)
+    html = render_html(
+        prepare_result(result), print_mode=True, generated_at=GENERATED_AT
+    )
     c = parse(html)
     assert not [t for t, _ in c.tags if t == "script"]
     details = [a for t, a in c.tags if t == "details"]
@@ -259,7 +331,9 @@ def test_dangerous_reference_schemes_are_not_links(evil_result: ScanResult) -> N
     assert "&lt;svg onload=alert(14)&gt;" in html
 
 
-def test_invisible_and_control_characters_are_neutralised(evil_result: ScanResult) -> None:
+def test_invisible_and_control_characters_are_neutralised(
+    evil_result: ScanResult,
+) -> None:
     html = html_of(evil_result)
     assert "‮" not in html and "\x00" not in html and "\x1b" not in html
     assert "\\u202e" in html and "\\x00" in html and "\\x1b" in html
@@ -270,7 +344,16 @@ def test_invisible_and_control_characters_are_neutralised(evil_result: ScanResul
 def test_attribute_contexts_are_escaped(evil_result: ScanResult, field: str) -> None:
     html = html_of(evil_result)
     c = parse(html)
-    finding = next(a for t, a in c.tags if t == "details" and "finding" in (a.get("class") or ""))
+    finding = next(
+        a for t, a in c.tags if t == "details" and "finding" in (a.get("class") or "")
+    )
     # data-* attributes parse as single attributes even with quotes in the data.
-    assert set(finding) == {"class", "id", "data-sev", "data-conf", "data-cat", "data-text"}
+    assert set(finding) == {
+        "class",
+        "id",
+        "data-sev",
+        "data-conf",
+        "data-cat",
+        "data-text",
+    }
     assert finding["data-cat"] == "</textarea><script>alert(9)</script>"

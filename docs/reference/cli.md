@@ -47,6 +47,7 @@ chaos-kitten scan [OPTIONS]
 | `--config`, `-c` | path |   | Config file. Default: ./chaos-kitten.yaml when it exists. Env: `CHAOS_KITTEN_CONFIG`. |
 | `--target`, `-t` | text |   | Base URL of the API to scan. Env: `CHAOS_KITTEN_TARGET`. |
 | `--spec`, `-s` | text |   | OpenAPI, Postman or GraphQL spec: a file path or URL. Env: `CHAOS_KITTEN_SPEC`. |
+| `--mcp` | text, repeatable |   | Streamable HTTP MCP endpoint to scan, a path such as /mcp or an in-scope URL (repeatable; works without --spec). |
 | `--header`, `-H` | text, repeatable |   | Extra header for every request, "Name: value" (repeatable). |
 | `--token` | text |   | Bearer token for the default identity (replaces auth.identities.default). Prefer the environment variable over the command line. Env: `CHAOS_KITTEN_TOKEN`. |
 | `--demo` | flag |   | Scan the local demo lab (start it first with 'chaos-kitten demo'). |

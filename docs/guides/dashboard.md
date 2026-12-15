@@ -36,11 +36,22 @@ In the dashboard you can:
   scan find it at the target's well-known locations (`/openapi.json`,
   `/openapi.yaml`, `/swagger.json`, …). **Preview** shows the endpoints the
   scan would test before you start it;
+- add **MCP servers** to a scan: the paths (or in-scope URLs) of Model Context
+  Protocol servers on the target, such as `/mcp`, one per row. **Preview**
+  lists their tools with the default identity's credentials, and marks the
+  tools a safe scan skips because they may change state. With MCP servers and
+  no spec, only the MCP servers are scanned (no spec is looked for), so give
+  the spec too to scan the REST API as well. This is the CLI's `--mcp` and
+  the config's `target.mcp_endpoints`;
+- read MCP and LLM findings: MCP endpoints show as `POST /mcp · tool
+  read_file`, the evidence decodes JSON-RPC and Server-Sent-Events answers
+  into the tool output an agent would read, and OWASP chips link to the
+  API Top 10 (2023), Top 10 (2021) and LLM Top 10 (2025) pages;
 - browse the attack profiles.
 
 ![A finding open in the scan view: SQL injection in POST /api/login, with the explanation, the evidence that matched and the attack request, its Authorization header redacted.](../assets/dashboard/scan-finding.png)
 
-![The New scan page: the lab as target, its spec loaded from a URL and the endpoint preview, with a summary of the scan settings next to the Launch button.](../assets/dashboard/new-scan.png)
+![The New scan page: the lab's spec loaded from a URL, its two MCP servers (/mcp and /mcp-secure) and the endpoint preview counting REST endpoints and MCP tools, with a summary of the scan settings next to the Launch button.](../assets/dashboard/new-scan.png)
 
 ## Options
 
@@ -159,8 +170,8 @@ also script against. Send `Authorization: Bearer <token>` with every request
 | `GET /api/v1/health` | Liveness and version. |
 | `GET /api/v1/info` | Version, data directory, whether auth is required, LLM and extras status. |
 | `GET /api/v1/scans` | List scans (`status`, `q`, `limit`, `offset`). |
-| `POST /api/v1/scans` | Start a scan. Returns `202` with a scan summary. |
-| `GET /api/v1/scans/{id}` | Full scan result. |
+| `POST /api/v1/scans` | Start a scan (`mcp_endpoints` adds MCP servers). Returns `202` with a scan summary. |
+| `GET /api/v1/scans/{id}` | Full scan result; coverage entries of MCP servers and tools carry an `mcp` label. |
 | `DELETE /api/v1/scans/{id}` | Cancel if running and delete its data. |
 | `POST /api/v1/scans/{id}/cancel` | Cancel a running scan. |
 | `GET /api/v1/scans/{id}/findings` | Findings (`severity`, `confidence`, `category`, `q`). |
@@ -168,7 +179,7 @@ also script against. Send `Authorization: Bearer <token>` with every request
 | `GET /api/v1/scans/{id}/events` | Server-sent events: history, then live progress. |
 | `GET /api/v1/scans/{id}/report?format=sarif` | Download a report in any format (`&inline=1` shows HTML in the browser). |
 | `GET /api/v1/profiles`, `GET /api/v1/profiles/{id}` | Attack profiles. |
-| `POST /api/v1/specs/preview` | Parse a spec (or discover one from `base_url`) and list its endpoints without scanning. |
+| `POST /api/v1/specs/preview` | Parse a spec (or discover one from `base_url`) and list its endpoints without scanning; with `mcp_endpoints`, also list the tools of those MCP servers. |
 | `GET /api/v1/config/defaults` | Default settings for new scans. |
 
 Errors look like `{"error": {"code": "not_found", "message": "..."}}`.
@@ -199,3 +210,60 @@ curl -s -N -H "$auth" "$api/scans/$id/events"   # live progress until scan.finis
 curl -s -H "$auth" "$api/scans/$id" | jq .status
 curl -s -H "$auth" -o report.sarif "$api/scans/$id/report?format=sarif"
 ```
+
+### MCP servers
+
+`POST /api/v1/scans` takes `mcp_endpoints`, the scan's
+`target.mcp_endpoints`: up to 20 Streamable HTTP MCP endpoints, each a path on
+the target (`/mcp`) or an absolute http(s) URL whose host is the target's or
+in `safety.allowed_domains`. Invalid entries are a `422` on
+`body.mcp_endpoints`. With `mcp_endpoints` and neither `spec_url` nor
+`spec_content`, the scan covers the MCP servers only and its `spec_source` is
+`mcp:/mcp,...`; give the spec as well to scan the REST API too.
+
+```bash
+curl -s -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"target": "http://127.0.0.1:5000", "spec_url": "http://127.0.0.1:5000/openapi.yaml", "mcp_endpoints": ["/mcp", "/mcp-secure"]}' \
+  "$api/scans"
+```
+
+In `GET /api/v1/scans/{id}`, each MCP server is a `POST /mcp` coverage entry
+and each of its tools a `POST /mcp#tool.<name>` entry. Both carry an `mcp`
+label (`null` for REST and GraphQL operations):
+
+```json
+{"key": "POST /mcp#tool.read_file", "method": "POST", "path": "/mcp",
+ "mcp": {"endpoint": "/mcp", "kind": "tool", "tool": "read_file"}, "...": "..."}
+```
+
+Findings use the same keys: a finding on a tool has `endpoint`
+`POST /mcp#tool.read_file` (its `path` is `/mcp#tool.read_file`), and a
+finding on the server itself, such as a missing authentication requirement,
+has `POST /mcp`. The `findings` count of a coverage entry counts the findings
+with its key, and `q=/mcp#tool.read_file` lists them.
+
+`POST /api/v1/specs/preview` previews MCP endpoints the way the scan lists
+them: `initialize`, then every page of `tools/list`, through the same scoped,
+rate-limited and audited HTTP client, with no `tools/call`. Send the target as
+`base_url`, and the credentials of the `default` identity in `auth` when the
+servers need them (same shape as in `POST /api/v1/scans`).
+`allowed_domains` puts the hosts of absolute MCP URLs in scope.
+
+```bash
+curl -s -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"base_url": "http://127.0.0.1:5000", "mcp_endpoints": ["/mcp"]}' \
+  "$api/specs/preview" | jq '.endpoints[] | {key, mcp}'
+```
+
+- Without `spec_url` and `spec_content`, the preview lists the MCP servers
+  only (`spec_format` `mcp`), as the scan would; it is a `422` on
+  `body.mcp_endpoints` when none of them can be listed.
+- With a spec, the MCP tools are added to its endpoints and an MCP server that
+  cannot be listed is a warning.
+- Each MCP endpoint has an `mcp` object: `kind` (`server` or `tool`),
+  `endpoint`, and `server` and `protocol_version` for servers, or `tool`,
+  `title`, `read_only` and `may_change_state` for tools. A safe
+  (non-destructive) scan lists a tool with `may_change_state` but never calls
+  it. A tool's arguments are its `parameters` (location `body`).
+- `mcp_endpoints` without `base_url` is a `422` on `body.base_url`; bad
+  credentials are a `422` on `body.auth`.

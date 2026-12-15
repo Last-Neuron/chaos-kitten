@@ -65,6 +65,7 @@ What to scan, and where the API description comes from. Required.
 | `target.postman_environment` | string \| null | `null` | Path of a Postman environment export whose variables override the collection's variables. |   |
 | `target.allow_remote_refs` | boolean | `false` | Resolve $refs that point at other hosts (off by default: SSRF risk). |   |
 | `target.headers` | map of string to string | `{}` | Extra headers sent with every request. |   |
+| `target.mcp_endpoints` | list of string | `[]` | Streamable HTTP MCP server endpoints to scan: paths on the target (e.g. /mcp) or absolute in-scope URLs. A scan may use only these. |   |
 
 ## `auth`
 

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from chaos_kitten.config.schema import ChaosKittenConfig, TargetConfig
+from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.engine.store import RunStore
 from chaos_kitten.exceptions import ConfigError
 from chaos_kitten.mcp_server.sanitize import UNTRUSTED_KEY, UNTRUSTED_NOTE
@@ -176,12 +176,6 @@ async def test_spec_urls_must_be_on_the_target(make_tools: MakeTools) -> None:
 
 async def test_mcp_endpoints(make_tools: MakeTools) -> None:
     tools = make_tools()
-    if "mcp_endpoints" not in TargetConfig.model_fields:
-        with pytest.raises(ToolInputError, match="cannot scan MCP endpoints"):
-            await tools.build_scan_config(
-                target="http://127.0.0.1:9", mcp_endpoints=["/mcp"]
-            )
-        return
     config = await tools.build_scan_config(
         target="http://127.0.0.1:9",
         mcp_endpoints=["/mcp", "http://127.0.0.1:9/mcp-secure"],

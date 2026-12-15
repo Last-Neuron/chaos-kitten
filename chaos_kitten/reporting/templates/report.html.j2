@@ -201,7 +201,7 @@
           <span class="badge sev-badge-{{ fv.severity }}">{{ fv.severity }}</span>
           <span class="f-head">
             <span class="f-title">{{ fv.title }}</span>
-            <span class="f-endpoint mono">{% if fv.method %}<span class="method m-{{ fv.method_class }}">{{ fv.method }}</span> {% endif %}{{ fv.path }}{% if fv.parameter %} <span class="f-param">· {{ fv.parameter }}</span>{% endif %}</span>
+            <span class="f-endpoint mono">{% if fv.method %}<span class="method m-{{ fv.method_class }}">{{ fv.method }}</span> {% endif %}{{ fv.path }}{% if fv.tool %} <span class="f-tool">· tool {{ fv.tool }}</span>{% endif %}{% if fv.parameter %} <span class="f-param">· {{ fv.parameter }}</span>{% endif %}</span>
           </span>
           <span class="f-tags">
             <span class="conf conf-{{ fv.confidence }}" title="Confidence: {{ fv.confidence }}">{{ fv.confidence }}</span>
@@ -238,7 +238,7 @@
                 <pre id="{{ fv.dom_id }}-poc" tabindex="0"><code>{{ fv.poc }}</code></pre>
               </div>
               <p class="muted small">
-                {% if fv.poc_vars %}Credentials are placeholders — set {% for name in fv.poc_vars %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% endfor %} in your shell first. {% endif %}Only run against systems you are authorised to test.
+                {% if fv.poc_vars %}Credentials are placeholders — set {% for name in fv.poc_vars %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% endfor %} in your shell first. {% endif %}{% if "CHAOS_MCP_SESSION" in fv.poc_vars %}<code>CHAOS_MCP_SESSION</code> is the <code>Mcp-Session-Id</code> header of a fresh <code>initialize</code> response. {% endif %}Only run against systems you are authorised to test.
               </p>
             </section>
             {% endif %}
@@ -257,6 +257,7 @@
               <dt>Severity</dt><dd><span class="badge sev-badge-{{ fv.severity }}">{{ fv.severity }}</span></dd>
               <dt>Confidence</dt><dd>{{ fv.confidence }}</dd>
               <dt>Category</dt><dd>{{ fv.category }}</dd>
+              {% if fv.tool %}<dt>MCP tool</dt><dd class="mono">{{ fv.tool }}</dd>{% endif %}
               {% if fv.parameter %}<dt>Parameter</dt><dd class="mono">{{ fv.parameter }}</dd>{% endif %}
               {% if fv.payload %}<dt>Payload</dt><dd><code class="payload">{{ fv.payload }}</code></dd>{% endif %}
               {% if fv.cwe %}<dt>CWE</dt><dd class="badges">{% for r in fv.cwe %}{{ ref_link(r, "tax tax-cwe") }} {% endfor %}</dd>{% endif %}
@@ -308,7 +309,7 @@
         <tbody>
           {% for row in v.coverage %}
           <tr>
-            <td data-v="{{ row.path }} {{ row.method }}" class="mono"><span class="method m-{{ row.method_class }}">{{ row.method }}</span> {{ row.path }}</td>
+            <td data-v="{{ row.path }}{% if row.tool %} {{ row.tool }}{% endif %} {{ row.method }}" class="mono"><span class="method m-{{ row.method_class }}">{{ row.method }}</span> {{ row.path }}{% if row.tool %} <span class="f-tool">· tool {{ row.tool }}</span>{% endif %}</td>
             <td data-v="{{ 1 if row.requires_auth else 0 }}">{% if row.requires_auth %}<span class="pill subtle" title="Requires authentication">🔒 required</span>{% else %}<span class="muted">public</span>{% endif %}</td>
             <td class="num" data-v="{{ row.requests }}">{{ "{:,}".format(row.requests) }}</td>
             <td class="num" data-v="{{ row.attack_cases }}">{{ "{:,}".format(row.attack_cases) }}</td>

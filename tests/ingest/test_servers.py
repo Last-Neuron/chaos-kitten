@@ -50,7 +50,9 @@ class TestNormalizePath:
     def test_dot_segments_are_removed(self, raw: str, expected: str) -> None:
         assert normalize_path(raw) == expected
 
-    @pytest.mark.parametrize("raw", ["/v1.0", "/.well-known", "/..data", "/a..b", "/files/...", "/%2e%2e%2f"])
+    @pytest.mark.parametrize(
+        "raw", ["/v1.0", "/.well-known", "/..data", "/a..b", "/files/...", "/%2e%2e%2f"]
+    )
     def test_dotted_names_are_kept(self, raw: str) -> None:
         # Only whole "." / ".." segments are dot segments; names containing dots stay.
         assert normalize_path(raw) == raw
@@ -73,8 +75,12 @@ class TestRelativeServers:
         ],
     )
     @pytest.mark.parametrize("source_url", [None, f"{TARGET}/docs/openapi.json"])
-    def test_wire_path_has_no_dot_segments(self, server: str, expected_target: str, source_url: str | None) -> None:
-        surface = parse_openapi(doc_with_server(server), base_url=TARGET, source_url=source_url)
+    def test_wire_path_has_no_dot_segments(
+        self, server: str, expected_target: str, source_url: str | None
+    ) -> None:
+        surface = parse_openapi(
+            doc_with_server(server), base_url=TARGET, source_url=source_url
+        )
         endpoint = surface.endpoints[0]
         request = build_baseline_request(endpoint)
         assert request.path == expected_target
@@ -82,9 +88,16 @@ class TestRelativeServers:
         assert all("/." not in s for s in surface.servers)
 
     def test_resolution_without_target(self) -> None:
-        assert resolve_server_url("./api/v2", base_url=None, source_url=None) == "/api/v2"
+        assert (
+            resolve_server_url("./api/v2", base_url=None, source_url=None) == "/api/v2"
+        )
         assert resolve_server_url(".", base_url=None, source_url=None) == "/"
-        assert resolve_server_url("../v1", base_url=None, source_url="https://h/docs/spec.json") == "https://h/v1"
+        assert (
+            resolve_server_url(
+                "../v1", base_url=None, source_url="https://h/docs/spec.json"
+            )
+            == "https://h/v1"
+        )
 
     def test_base_path_relative_to_target(self) -> None:
         assert base_path_for("./v1", "https://h/v1") == ""

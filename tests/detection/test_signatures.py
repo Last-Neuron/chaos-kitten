@@ -12,7 +12,7 @@ import pytest
 from chaos_kitten.detection import signatures as s
 
 MYSQL = "You have an error in your SQL syntax; check the manual that corresponds to your MySQL"
-POSTGRES = "PG::SyntaxError: ERROR: unterminated quoted string at or near \"'\""
+POSTGRES = 'PG::SyntaxError: ERROR: unterminated quoted string at or near "\'"'
 MSSQL = "Unclosed quotation mark after the character string ''."
 ORACLE = "ORA-00933: SQL command not properly ended"
 SQLITE = 'sqlite3.OperationalError: near "foo": syntax error'
@@ -34,7 +34,10 @@ def test_find_sql_errors_detects_each_engine(text: str, expected: str) -> None:
 
 
 def test_find_sql_errors_ignores_benign_text() -> None:
-    assert s.find_sql_errors("Welcome to the product catalog. No SQL here, just shopping.") == []
+    assert (
+        s.find_sql_errors("Welcome to the product catalog. No SQL here, just shopping.")
+        == []
+    )
 
 
 def test_find_sql_errors_does_not_fire_on_the_word_database() -> None:
@@ -52,11 +55,17 @@ def test_find_file_signatures_win_ini() -> None:
 
 
 def test_find_file_signatures_benign() -> None:
-    assert s.find_file_signatures("Just a normal paragraph about cats and roots of trees.") == []
+    assert (
+        s.find_file_signatures("Just a normal paragraph about cats and roots of trees.")
+        == []
+    )
 
 
 def test_find_nosql_errors() -> None:
-    assert any(h.label == "MongoDB" for h in s.find_nosql_errors("MongoError: unknown operator $where"))
+    assert any(
+        h.label == "MongoDB"
+        for h in s.find_nosql_errors("MongoError: unknown operator $where")
+    )
 
 
 def test_find_stack_traces_python() -> None:
@@ -82,7 +91,9 @@ class TestSecrets:
             assert hit.redacted.startswith("AKIA")
 
     def test_benign_text_has_no_secrets(self) -> None:
-        assert s.find_secrets("the password policy requires 12 characters minimum") == []
+        assert (
+            s.find_secrets("the password policy requires 12 characters minimum") == []
+        )
 
 
 class TestRedactSecret:
@@ -95,7 +106,9 @@ class TestRedactSecret:
 
 
 class TestSensitiveFields:
-    @pytest.mark.parametrize("name", ["password", "password_hash", "ssn", "credit_card", "cvv"])
+    @pytest.mark.parametrize(
+        "name", ["password", "password_hash", "ssn", "credit_card", "cvv"]
+    )
     def test_sensitive_names(self, name: str) -> None:
         assert s.is_sensitive_field(name)
 

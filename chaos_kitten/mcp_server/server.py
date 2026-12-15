@@ -142,7 +142,8 @@ def build_server(
         name="scan_api",
         title="Scan an API",
         description=(
-            "Run a security scan of an HTTP API (OpenAPI/Postman/GraphQL) and return a "
+            "Run a security scan of an HTTP API (OpenAPI/Postman/GraphQL) or of the "
+            "tools of an MCP server (mcp_endpoints) and return a "
             "summary with the most severe findings. Waits up to wait_seconds for the "
             "result; a longer scan keeps running and get_scan(scan_id, wait_seconds) "
             "follows it. Only targets allowed by the person running this server can be "
@@ -177,7 +178,9 @@ def build_server(
         mcp_endpoints: Annotated[
             list[str] | None,
             Field(
-                description="Paths of MCP (Model Context Protocol) endpoints to test, e.g. ['/mcp']."
+                description="Streamable HTTP MCP (Model Context Protocol) endpoints to "
+                "test: paths such as ['/mcp'] or URLs on the target host. Works without "
+                "a spec; findings about a tool are located as 'POST /mcp#tool.<name>'."
             ),
         ] = None,
         graphql_endpoint: Annotated[

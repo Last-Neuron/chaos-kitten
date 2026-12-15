@@ -60,7 +60,9 @@ def test_markdown_prose_keeps_spacing_around_code(result: ScanResult) -> None:
 def test_markdown_empty_and_failed(clean_result: ScanResult) -> None:
     md = md_of(clean_result)
     assert "No vases were harmed" in md and "nothing to knock over" in md
-    failed = md_of(clean_result.model_copy(update={"status": ScanStatus.FAILED, "errors": ["x"]}))
+    failed = md_of(
+        clean_result.model_copy(update={"status": ScanStatus.FAILED, "errors": ["x"]})
+    )
     assert "coverage may be partial" in failed and "> [!CAUTION]" in failed
 
 
@@ -79,7 +81,8 @@ def test_markdown_escapes_hostile_content(evil_result: ScanResult) -> None:
 def test_markdown_is_size_capped(result: ScanResult) -> None:
     base = result.findings[2]
     many = [
-        base.model_copy(update={"id": f"id{i}", "path": f"/api/v1/x{i}/{{id}}"}) for i in range(400)
+        base.model_copy(update={"id": f"id{i}", "path": f"/api/v1/x{i}/{{id}}"})
+        for i in range(400)
     ]
     md = md_of(result.model_copy(update={"findings": many}))
     assert len(md) <= MAX_MARKDOWN_CHARS
@@ -113,8 +116,12 @@ def test_junit_structure(result: ScanResult) -> None:
     for suite in suites.values():
         cases = suite.findall("testcase")
         assert int(suite.get("tests", "-1")) == len(cases)
-        assert int(suite.get("failures", "-1")) == len([c for c in cases if c.find("failure") is not None])
-        assert int(suite.get("skipped", "-1")) == len([c for c in cases if c.find("skipped") is not None])
+        assert int(suite.get("failures", "-1")) == len(
+            [c for c in cases if c.find("failure") is not None]
+        )
+        assert int(suite.get("skipped", "-1")) == len(
+            [c for c in cases if c.find("skipped") is not None]
+        )
 
 
 def test_junit_failures_by_severity(result: ScanResult) -> None:
@@ -139,14 +146,18 @@ def test_junit_coverage_and_skips(result: ScanResult) -> None:
     assert "GET /api/v1/products/{id}" in names  # clean endpoint passes
     assert "POST /api/v1/tools/ping" not in names  # reported in its category suite
     skipped = cov.findall(".//skipped")
-    assert [s.get("message") for s in skipped] == ["destructive method (non-destructive mode)"]
+    assert [s.get("message") for s in skipped] == [
+        "destructive method (non-destructive mode)"
+    ]
 
 
 def test_junit_scan_status(result: ScanResult) -> None:
     incomplete = junit_of(result.model_copy(update={"status": ScanStatus.INCOMPLETE}))
     scan = next(s for s in incomplete.findall("testsuite") if s.get("name") == "scan")
     assert scan.find(".//failure") is not None
-    failed = junit_of(result.model_copy(update={"status": ScanStatus.FAILED, "errors": ["auth"]}))
+    failed = junit_of(
+        result.model_copy(update={"status": ScanStatus.FAILED, "errors": ["auth"]})
+    )
     scan = next(s for s in failed.findall("testsuite") if s.get("name") == "scan")
     err = scan.find(".//error")
     assert err is not None and "auth" in (err.text or "")

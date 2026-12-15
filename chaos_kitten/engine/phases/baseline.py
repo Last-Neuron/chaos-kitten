@@ -65,15 +65,8 @@ class BaselinePhase:
                 return
             if "endpoint" not in spec.tags:
                 spec = spec.model_copy(update={"tags": {**spec.tags, "endpoint": key}})
-            mcp = ctx.check_ctx.mcp if ctx.check_ctx is not None else None
-            if mcp is not None and mcp.handles(spec):
-                # MCP tools are called on the default identity's session; later
-                # phases reuse the request with that session's headers.
-                spec = await mcp.prepare(spec)
-                ctx.base_requests[key] = spec
-                exchange = await mcp.route(spec, ctx.send)
-            else:
-                exchange = await ctx.send(spec)
+            # An MCP tool call goes through its identity's session (ctx.send).
+            exchange = await ctx.send(spec)
             outcomes.append(exchange)
             if exchange.response is not None:
                 ctx.baselines[key] = exchange

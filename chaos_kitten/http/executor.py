@@ -646,7 +646,11 @@ class HttpExecutor:
                 method,
             )
         safety = self.safety.check(
-            spec, method=method, paths=self._path_spellings(url), query=url.query
+            spec,
+            method=method,
+            paths=self._path_spellings(url),
+            query=url.query,
+            origin=url.origin,
         )
         if not safety.allowed:
             return self._refused(
@@ -940,15 +944,21 @@ class HttpExecutor:
                 # us carry it to another origin, or send it twice on this one
                 # (it is re-attached below for same-origin hops).
                 next_url = next_url.without_query_params(k for k, _ in creds.query)
-            safety = self.safety.check_path(self._path_spellings(next_url))
+            status = raw.response.status_code
+            rewrites = (status == 303 and method != "HEAD") or (
+                status in (301, 302) and method == "POST"
+            )
+            safety = self.safety.check_redirect(
+                p.spec,
+                self._path_spellings(next_url),
+                origin=next_url.origin,
+                keeps_body=not rewrites and body is not EMPTY_BODY,
+            )
             if not safety.allowed:
                 out.error_kind = safety.kind or ErrorKind.SAFETY_BLOCKED
                 out.error = f"redirect to {next_url.display} blocked: {safety.reason}"
                 return out
-            status = raw.response.status_code
-            if (status == 303 and method != "HEAD") or (
-                status in (301, 302) and method == "POST"
-            ):
+            if rewrites:
                 method, body = "GET", EMPTY_BODY
             chain.append(url.display)
             url = next_url

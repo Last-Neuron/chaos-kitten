@@ -17,9 +17,12 @@
 
    * Unless ``destructive_mode`` is on: MCP ``tools/call`` requests (JSON-RPC,
      also inside batches and raw bodies) are blocked unless the tool was
-     registered read-only for that path (:meth:`SafetyPolicy.register_mcp_tool`)
-     — unknown tools fail closed. ``initialize`` and ``tools/list`` are never
-     affected.
+     registered read-only for that MCP endpoint — the same scheme, host,
+     effective port and path (:meth:`SafetyPolicy.register_mcp_tool`) — so a
+     tool listed read-only by one server never makes a same-named tool of
+     another server callable. Unknown tools fail closed; ``initialize`` and
+     ``tools/list`` are never affected. Redirect hops that keep the body are
+     checked again against their new URL.
 
 2. *Is there budget left?* (:meth:`SafetyPolicy.try_reserve`) — the
    ``max_requests`` budget counts every request put on the wire (retries and
@@ -43,7 +46,10 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
+import httpx
+
 from chaos_kitten.config.schema import ChaosKittenConfig, SafetyConfig
+from chaos_kitten.http.scope import origin_of
 from chaos_kitten.models.http import (
     ErrorKind,
     FormBody,
@@ -155,10 +161,13 @@ class SafetyPolicy:
         max_requests: int | None = None,
         max_duration: float | None = None,
         dry_run: bool = False,
+        base_url: str | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if max_requests is not None and max_requests < 0:
             raise ValueError("max_requests must be >= 0")
+        #: Origin relative MCP endpoints (``/mcp``) resolve against.
+        self.base_origin = _origin(base_url) if base_url else None
         self.destructive_mode = destructive_mode
         self.exclude_paths = tuple(
             p for p in (_normalize_pattern(x) for x in exclude_paths) if p
@@ -169,8 +178,10 @@ class SafetyPolicy:
         self._clock = clock
         self._used = 0
         self._started: float | None = None
-        # (normalised MCP endpoint path, tool name) -> may be called safely.
-        self._mcp_tools: dict[tuple[str, str], bool] = {}
+        # (origin, normalised MCP endpoint path, tool name) -> may be called
+        # safely. The origin is "" for a relative endpoint registered without
+        # a base URL (it then applies to the target's origin only).
+        self._mcp_tools: dict[tuple[str, str, str], bool] = {}
 
     @classmethod
     def from_config(
@@ -180,12 +191,16 @@ class SafetyPolicy:
         clock: Callable[[], float] = time.monotonic,
     ) -> SafetyPolicy:
         safety = config.safety if isinstance(config, ChaosKittenConfig) else config
+        base_url = (
+            config.target.base_url if isinstance(config, ChaosKittenConfig) else None
+        )
         return cls(
             destructive_mode=safety.destructive_mode,
             exclude_paths=safety.exclude_paths,
             max_requests=safety.max_requests,
             max_duration=safety.max_duration,
             dry_run=safety.dry_run,
+            base_url=base_url,
             clock=clock,
         )
 
@@ -198,13 +213,15 @@ class SafetyPolicy:
         method: str | None = None,
         paths: Iterable[str] = (),
         query: str | None = None,
+        origin: str | None = None,
     ) -> SafetyDecision:
         """Apply the exclude/destructive rules to ``spec``.
 
         ``paths`` are additional spellings of the request path (rendered path,
         full URL path) checked against ``exclude_paths`` besides ``spec.path``;
         ``query`` is the raw query string of the final URL (inspected for
-        method overrides together with every other carrier).
+        method overrides together with every other carrier); ``origin`` is
+        the ``scheme://host:port`` the request goes to (MCP tool registry).
         """
         all_paths = [spec.path, *paths]
         decision = self.check_path(all_paths)
@@ -212,7 +229,7 @@ class SafetyPolicy:
             return decision
         if self.destructive_mode:
             return ALLOW
-        decision = self.check_mcp_call(spec, all_paths)
+        decision = self.check_mcp_call(spec, all_paths, origin=origin)
         if not decision.allowed:
             return decision
         verb = (method or spec.method).strip().upper()
@@ -257,34 +274,71 @@ class SafetyPolicy:
     def register_mcp_tool(self, endpoint: str, name: str, *, read_only: bool) -> None:
         """Declare whether MCP tool ``name`` at ``endpoint`` may be called safely.
 
-        ``endpoint`` is the MCP endpoint path or absolute URL. ``read_only``
-        should be true only for tools annotated ``readOnlyHint: true``, not
-        ``destructiveHint: true`` and not named like a state change. A tool
-        registered both ways (two servers on the same path) stays refused.
+        ``endpoint`` is the MCP endpoint path (resolved against the target's
+        origin) or an absolute URL; the registration holds for that scheme,
+        host, effective port and path only. ``read_only`` should be true only
+        for tools annotated ``readOnlyHint: true``, not ``destructiveHint:
+        true`` and not named like a state change. A tool registered both ways
+        on the same endpoint stays refused.
         """
-        path = urlsplit(endpoint).path if "://" in endpoint else endpoint
+        origin, path = self._split_endpoint(endpoint)
         for candidate in path_candidates([path]):
-            key = (candidate, name)
+            key = (origin, candidate, name)
             self._mcp_tools[key] = self._mcp_tools.get(key, True) and read_only
 
+    def _split_endpoint(self, endpoint: str) -> tuple[str, str]:
+        """``(origin, path)`` of an MCP endpoint path or absolute URL."""
+        if "://" in endpoint:
+            origin = _origin(endpoint)
+            if origin is not None:
+                return origin, urlsplit(endpoint).path or "/"
+        return self.base_origin or "", endpoint
+
+    def _origins(self, spec: RequestSpec, origin: str | None) -> set[str]:
+        """Registry origins a request to ``origin`` may use."""
+        if origin is None and "://" in spec.path:
+            origin = _origin(spec.path)
+        if origin is None:
+            origin = self.base_origin
+        if origin is None:
+            return {""}
+        if self.base_origin is None or origin == self.base_origin:
+            return {origin, ""}
+        return {origin}
+
     def check_mcp_call(
-        self, spec: RequestSpec, paths: Iterable[str] = ()
+        self,
+        spec: RequestSpec,
+        paths: Iterable[str] = (),
+        *,
+        origin: str | None = None,
     ) -> SafetyDecision:
         """Refuse MCP ``tools/call`` requests for tools not registered read-only.
 
         Applies to JSON-RPC bodies (a request object or a batch, as
         :class:`JsonBody` or raw JSON text) whatever the path, so a
-        ``tools/call`` can never reach an unregistered tool. Raw bodies that
-        cannot be parsed but mention ``tools/call`` are refused (fail closed).
-        Destructive mode is handled by :meth:`check`, not here.
+        ``tools/call`` can never reach an unregistered tool. The tool must be
+        registered for the request's origin (``origin``, else the origin of an
+        absolute ``spec.path``, else the target's) and one of its path
+        spellings. Raw bodies that cannot be parsed but mention ``tools/call``
+        are refused (fail closed). Destructive mode is handled by
+        :meth:`check`, not here.
         """
         calls = _mcp_tool_calls(spec)
         if not calls:
             return ALLOW
-        candidates = path_candidates([spec.path, *paths])
+        spellings = [spec.path, *paths]
+        if "://" in spec.path:
+            spellings.append(urlsplit(spec.path).path or "/")
+        candidates = path_candidates(spellings)
+        origins = self._origins(spec, origin)
         for name in calls:
             verdicts = (
-                {self._mcp_tools.get((cand, name)) for cand in candidates}
+                {
+                    self._mcp_tools.get((org, cand, name))
+                    for org in origins
+                    for cand in candidates
+                }
                 if name is not None
                 else {None}
             )
@@ -296,6 +350,26 @@ class SafetyPolicy:
                     ErrorKind.SAFETY_BLOCKED,
                 )
         return ALLOW
+
+    def check_redirect(
+        self, spec: RequestSpec, paths: Iterable[str], *, origin: str, keeps_body: bool
+    ) -> SafetyDecision:
+        """The rules for one redirect hop of ``spec``.
+
+        ``exclude_paths`` always apply; a hop that re-sends the body (307/308,
+        or a 301/302 of anything but POST) is also re-checked as an MCP tool
+        call against its new URL, so a redirect cannot carry a ``tools/call``
+        to a server where the tool was never registered read-only.
+        """
+        paths = list(paths)
+        decision = self.check_path(paths)
+        if not decision.allowed or not keeps_body or self.destructive_mode:
+            return decision
+        return self.check_mcp_call(
+            spec.model_copy(update={"path": paths[0] if paths else spec.path}),
+            paths,
+            origin=origin,
+        )
 
     # ----------------------------------------------------------------- budget
 
@@ -356,6 +430,20 @@ class SafetyPolicy:
             f"request budget of {self.max_requests} exhausted",
             ErrorKind.BUDGET_EXHAUSTED,
         )
+
+
+def _origin(url: str) -> str | None:
+    """``scheme://host:port`` of an absolute URL (``None`` if it cannot be parsed)."""
+    try:
+        parsed = httpx.URL(url)
+    except (httpx.InvalidURL, TypeError, ValueError):
+        return None
+    if not parsed.scheme or not parsed.host:
+        return None
+    try:
+        return origin_of(parsed)
+    except (ValueError, UnicodeError):
+        return None
 
 
 def _override_values(value: object) -> list[str]:

@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from chaos_kitten.models.common import Confidence, Severity
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.http import Exchange
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._redact import mask_body, mask_header_value
@@ -272,10 +272,12 @@ def _web_objects(exchange: Exchange, keep: Sequence[str]) -> dict[str, Any]:
 
 
 def _message(finding: Finding) -> str:
-    where = finding.endpoint or "scan-wide"
-    if finding.parameter:
+    _, tool, parameter = mcp_location(finding.path, finding.parameter)
+    where = location_label(finding.method, finding.path) or "scan-wide"
+    if parameter:
         loc = f"{finding.location.value} " if finding.location else ""
-        where += f" ({loc}parameter '{finding.parameter}')"
+        kind = "argument" if tool else "parameter"
+        where += f" ({loc}{kind} '{parameter}')"
     text = f"{finding.title} at {where}."
     if finding.evidence.summary:
         text += f" {finding.evidence.summary}"

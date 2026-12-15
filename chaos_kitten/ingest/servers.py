@@ -74,7 +74,9 @@ def server_path(server_url: str) -> str:
     return normalize_path(urlsplit(server_url).path or server_url)
 
 
-def resolve_server_url(url: str, *, base_url: str | None, source_url: str | None) -> str:
+def resolve_server_url(
+    url: str, *, base_url: str | None, source_url: str | None
+) -> str:
     """Make a (possibly relative) server URL absolute when a reference is known.
 
     Relative server URLs are resolved against the scan target (``base_url``)
@@ -87,7 +89,11 @@ def resolve_server_url(url: str, *, base_url: str | None, source_url: str | None
         return url.rstrip("/")
     if base_url and _is_absolute(base_url):
         return base_url.rstrip("/") + base_path_for(url, base_url)
-    if source_url and _is_absolute(source_url) and urlsplit(source_url).scheme in ("http", "https"):
+    if (
+        source_url
+        and _is_absolute(source_url)
+        and urlsplit(source_url).scheme in ("http", "https")
+    ):
         return urljoin(source_url, url).rstrip("/")
     return server_path(url) or "/"
 
@@ -126,28 +132,38 @@ def pick_server(servers: Sequence[str], target_base_url: str | None) -> str | No
     return servers[0]
 
 
-def swagger_servers(doc: dict[str, Any], *, base_url: str | None, warn: Warn) -> list[str]:
+def swagger_servers(
+    doc: dict[str, Any], *, base_url: str | None, warn: Warn
+) -> list[str]:
     """Servers of a Swagger 2.0 document (``schemes`` x ``host`` + ``basePath``)."""
     host = doc.get("host")
     base_path = doc.get("basePath")
     base_path = normalize_path(base_path) if isinstance(base_path, str) else ""
     raw_schemes = doc.get("schemes")
     schemes = (
-        [s.lower() for s in raw_schemes if isinstance(s, str) and s.lower() in ("http", "https")]
+        [
+            s.lower()
+            for s in raw_schemes
+            if isinstance(s, str) and s.lower() in ("http", "https")
+        ]
         if isinstance(raw_schemes, list)
         else []
     )
     if isinstance(host, str) and host.strip() and "/" not in host:
         if not schemes:
             target_scheme = urlsplit(base_url).scheme if base_url else ""
-            schemes = [target_scheme] if target_scheme in ("http", "https") else ["https"]
+            schemes = (
+                [target_scheme] if target_scheme in ("http", "https") else ["https"]
+            )
         schemes.sort(key=lambda s: s != "https")
         return [f"{scheme}://{host.strip()}{base_path}" for scheme in schemes]
     if host is not None:
         warn(f"ignoring invalid Swagger host {str(host)[:80]!r}")
     if base_url:
         warn("Swagger spec has no 'host'; using the scan target")
-        return [resolve_server_url(base_path or "/", base_url=base_url, source_url=None)]
+        return [
+            resolve_server_url(base_path or "/", base_url=base_url, source_url=None)
+        ]
     return [base_path or "/"]
 
 

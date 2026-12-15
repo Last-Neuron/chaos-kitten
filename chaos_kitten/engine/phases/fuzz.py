@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
 from chaos_kitten.config.schema import ChaosKittenConfig
-from chaos_kitten.detection.base import make_finding, response_text
+from chaos_kitten.detection.base import effective_text, make_finding
 from chaos_kitten.detection.signatures import (
     SignatureHit,
     find_nosql_errors,
@@ -1105,11 +1105,11 @@ def leaked_signatures(
     attack: Sequence[Exchange], benign: Sequence[Exchange]
 ) -> list[SignatureHit]:
     """Signatures in the attack responses that no benign response contains."""
-    known = {hit.label for ex in benign for hit in error_signatures(response_text(ex))}
+    known = {hit.label for ex in benign for hit in error_signatures(effective_text(ex))}
     out: list[SignatureHit] = []
     labels: set[str] = set()
     for ex in attack:
-        for hit in error_signatures(response_text(ex)):
+        for hit in error_signatures(effective_text(ex)):
             if hit.label in known or hit.label in labels:
                 continue
             labels.add(hit.label)

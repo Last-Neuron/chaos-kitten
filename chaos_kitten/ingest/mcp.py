@@ -146,15 +146,23 @@ def _collect(value: Any, out: list[dict[str, Any]]) -> None:
                 out.append(item)
 
 
-def _parse_sse(text: str) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
+def sse_data(text: str, *, limit: int = _MAX_MESSAGES) -> list[str]:
+    """The ``data`` payload of each event of a Server-Sent-Events stream.
+
+    Follows the SSE parsing rules: events end at a blank line, ``data:``
+    lines of one event are joined with newlines, one space after the colon is
+    dropped, comments (``:``) and other fields are ignored, and a stream that
+    ends without the final blank line still yields its last event. At most
+    ``limit`` events are returned. Never raises.
+    """
+    out: list[str] = []
     data: list[str] = []
     for line in _split_lines(text):
         if not line:
             if data:
-                _collect(_decode_json("\n".join(data)), out)
+                out.append("\n".join(data))
                 data = []
-                if len(out) >= _MAX_MESSAGES:
+                if len(out) >= limit:
                     return out
             continue
         if line.startswith(":"):
@@ -162,9 +170,23 @@ def _parse_sse(text: str) -> list[dict[str, Any]]:
         field, sep, value = line.partition(":")
         if field == "data":  # "data" without a colon is an empty data line
             data.append(value[1:] if sep and value.startswith(" ") else value)
-    if data:  # tolerate a stream that ends without the final blank line
-        _collect(_decode_json("\n".join(data)), out)
+    if data and len(out) < limit:
+        out.append("\n".join(data))
     return out
+
+
+def _parse_sse(text: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for data in sse_data(text):
+        _collect(_decode_json(data), out)
+        if len(out) >= _MAX_MESSAGES:
+            break
+    return out
+
+
+def looks_like_sse(text: str) -> bool:
+    """Whether ``text`` starts like a Server-Sent-Events stream."""
+    return _looks_like_sse(text)
 
 
 def _looks_like_sse(text: str) -> bool:
@@ -565,6 +587,7 @@ __all__ = [
     "escape_hidden",
     "find_response",
     "jsonrpc_method",
+    "looks_like_sse",
     "mcp_effective_text",
     "mcp_endpoint_path",
     "mcp_message_text",
@@ -572,5 +595,6 @@ __all__ = [
     "mcp_surface",
     "parse_mcp_messages",
     "server_endpoint",
+    "sse_data",
     "tool_endpoints",
 ]

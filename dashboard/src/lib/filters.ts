@@ -1,4 +1,5 @@
 import type { Confidence, Finding, ProfileSummary, Severity } from "../api/types";
+import { displayPath, findingMcpTool } from "./mcp";
 import { CONFIDENCE_RANK, SEVERITY_RANK } from "./severity";
 
 export interface FindingFilter {
@@ -17,12 +18,18 @@ export function isFilterActive(filter: FindingFilter): boolean {
 }
 
 function haystack(f: Finding): string {
+  const tool = findingMcpTool(f);
   return [
     f.title,
     f.endpoint ?? "",
     f.method ?? "",
     f.path ?? "",
     f.parameter ?? "",
+    // The MCP tool (`read_file`) and its key path (`/mcp#tool.read_file`, what
+    // the endpoints table filters by) also match reports that put the finding
+    // on `POST /mcp` and named the tool only in the evidence.
+    tool ?? "",
+    tool ? `${displayPath(f.path) ?? ""}#tool.${tool}` : "",
     f.rule_id,
     f.category,
     f.description,

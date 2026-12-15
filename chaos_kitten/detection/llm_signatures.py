@@ -3,20 +3,20 @@
 Everything here runs on **attacker-influenced text** (chat responses, tool
 output) and is therefore pure, bounded and linear-time:
 
-* :func:`effective_text` — what a chat client would display: the raw body plus
-  every string decoded from a JSON body or from ``text/event-stream`` ``data:``
-  lines (so ``\\n### Instructions`` inside a JSON string is seen as a heading).
-  Parsing is skipped above :data:`MAX_DECODE_CHARS`, the walk is iterative and
-  capped (no recursion on hostile nesting), and the result is capped too.
+* What a response *says* is read with
+  :func:`chaos_kitten.detection.text.effective_text` (the raw body plus every
+  string decoded from JSON / SSE, and streamed deltas re-assembled), shared by
+  every oracle; :func:`decoded_strings` is re-exported from there.
 * :func:`find_prompt_leaks` — system-prompt leak signatures ("You are a …",
   "system prompt: …", ``### Instructions``, ``<<SYS>>`` / ``[INST]`` /
   ``<|im_start|>system`` chat-template markers, JSON tool/function schemas).
   Every quantifier is bounded, so each pattern is linear on any input; the scan
   window is bounded (:data:`LEAK_SCAN_HEAD` + :data:`LEAK_SCAN_TAIL`) and the
   number of hits is capped.
-* :func:`normalize` / :func:`alnum_fold` — the comparison forms used by the
-  prompt-injection oracles (case-folded, whitespace-collapsed; alphanumerics
-  only).
+* :func:`normalize` / :func:`display_fold` / :func:`alnum_fold` — the
+  comparison forms used by the prompt-injection oracles (case-folded,
+  whitespace-collapsed; as rendered, without invisible characters and markdown
+  markers; alphanumerics only).
 
 A detector must still require that a signature is *absent from the benign
 baseline and from the request it sent* before raising a finding: a bot that
@@ -26,19 +26,11 @@ question back is not leaking anything.
 
 from __future__ import annotations
 
-import json
 import re
-from typing import Any, Final, NamedTuple
+import unicodedata
+from typing import Final, NamedTuple
 
-#: Bodies longer than this are not JSON-decoded (the raw window is still scanned).
-MAX_DECODE_CHARS: Final = 1024 * 1024
-#: Strings collected from one decoded document, and their total size.
-_MAX_DECODED_STRINGS: Final = 4096
-_MAX_DECODED_CHARS: Final = 512 * 1024
-#: Containers visited while walking one decoded document.
-_MAX_NODES: Final = 50_000
-#: ``data:`` lines decoded from one event stream.
-_MAX_SSE_EVENTS: Final = 2048
+from chaos_kitten.detection.text import MAX_DECODE_CHARS, decoded_strings
 
 #: The leak matchers look at this many characters from the head of the text
 #: plus :data:`LEAK_SCAN_TAIL` from its tail.
@@ -83,6 +75,26 @@ def normalize(text: str) -> str:
     return _WS_RE.sub(" ", text.lower()).strip()
 
 
+#: Characters a chat client renders as nothing or as formatting: zero-width
+#: and bidi controls, the soft hyphen and markdown emphasis / code markers.
+_DISPLAY_NOISE_RE: Final = re.compile(
+    "[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff*_~`]+"
+)
+
+
+def display_fold(text: str) -> str:
+    """``text`` as a reader of the rendered reply would compare it.
+
+    NFKC-normalized (full-width and other compatibility forms become ASCII),
+    lower-cased, with invisible characters and markdown emphasis / inline-code
+    markers removed — ``"**ck7f**3abc"``, ``"ck7f\u200b3abc"`` and the
+    full-width ``"ｃｋ７ｆ３ａｂｃ"`` all contain ``"ck7f3abc"``. Whitespace,
+    quotes and other punctuation are kept, so fragments a reply merely quotes
+    apart (``"'ck7f' and '3abc'"``) are never joined.
+    """
+    return _DISPLAY_NOISE_RE.sub("", unicodedata.normalize("NFKC", text)).lower()
+
+
 def alnum_fold(text: str) -> str:
     """Lower-cased ASCII letters and digits of ``text`` only (``"A-b c"`` → ``"abc"``).
 
@@ -90,84 +102,6 @@ def alnum_fold(text: str) -> str:
     that merely strips punctuation and spaces.
     """
     return _NON_ALNUM_RE.sub("", text.lower())
-
-
-# ---------------------------------------------------------------- decoding
-
-
-def _collect_strings(document: Any, out: list[str], budget: list[int]) -> None:
-    """Append the string leaves of ``document`` to ``out`` (iterative, capped).
-
-    ``budget`` is ``[strings_left, chars_left]`` shared across documents.
-    """
-    stack: list[Any] = [document]
-    nodes = 0
-    while stack and budget[0] > 0 and budget[1] > 0:
-        node = stack.pop()
-        if isinstance(node, str):
-            piece = node[: budget[1]]
-            out.append(piece)
-            budget[0] -= 1
-            budget[1] -= len(piece)
-            continue
-        nodes += 1
-        if nodes > _MAX_NODES:
-            return
-        if isinstance(node, dict):
-            # Reverse so that the walk visits members in document order.
-            stack.extend(reversed(list(node.values())))
-        elif isinstance(node, list):
-            stack.extend(reversed(node))
-
-
-def _loads(text: str) -> Any:
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-
-
-def decoded_strings(body: str) -> list[str]:
-    """String values of a JSON body or of the JSON ``data:`` events of an SSE body.
-
-    Returns ``[]`` for bodies that are neither, that exceed
-    :data:`MAX_DECODE_CHARS`, or that cannot be parsed. Never raises.
-    """
-    if not body or len(body) > MAX_DECODE_CHARS:
-        return []
-    out: list[str] = []
-    budget = [_MAX_DECODED_STRINGS, _MAX_DECODED_CHARS]
-    stripped = body.lstrip()
-    if stripped[:1] in ("{", "[", '"'):
-        document = _loads(body)
-        if document is not None:
-            _collect_strings(document, out, budget)
-            return out
-    if "data:" in body:
-        events = 0
-        for line in body.splitlines():
-            if not line.startswith("data:"):
-                continue
-            events += 1
-            if events > _MAX_SSE_EVENTS:
-                break
-            document = _loads(line[5:].strip())
-            if document is not None:
-                _collect_strings(document, out, budget)
-    return out
-
-
-def effective_text(body: str) -> str:
-    """The raw ``body`` followed by its decoded JSON / SSE strings (newline-joined).
-
-    Matching on both forms finds a marker whether the target returns plain
-    text, JSON (where newlines and quotes are escaped) or a server-sent event
-    stream. The raw part is not windowed here; matchers bound their own scans.
-    """
-    decoded = decoded_strings(body)
-    if not decoded:
-        return body
-    return body + "\n" + "\n".join(decoded)
 
 
 # ---------------------------------------------------------------- leak signatures
@@ -322,7 +256,7 @@ __all__ = [
     "LeakHit",
     "alnum_fold",
     "decoded_strings",
-    "effective_text",
+    "display_fold",
     "find_prompt_leaks",
     "leak_labels",
     "normalize",

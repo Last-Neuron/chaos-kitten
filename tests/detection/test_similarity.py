@@ -187,12 +187,16 @@ async def test_bola_does_not_mistake_the_callers_own_record_for_the_owners() -> 
         "GET",
         "/api/users/{user_id}",
         requires_auth=True,
-        parameters=[Parameter(name="user_id", location=ParamLocation.PATH, required=True)],
+        parameters=[
+            Parameter(name="user_id", location=ParamLocation.PATH, required=True)
+        ],
     )
     spec = RequestSpec(method="GET", path="/api/users/{user_id}")
     spec.path_params = {"user_id": "2"}
     me = make_endpoint("GET", "/api/me", requires_auth=True)
-    target = FakeTarget(handler=handler, config=make_config(auth={"identities": identities}))
+    target = FakeTarget(
+        handler=handler, config=make_config(auth={"identities": identities})
+    )
     findings = await run_active(
         BolaCheck(),
         target=target,

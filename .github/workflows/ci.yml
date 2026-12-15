@@ -42,7 +42,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install
-        run: uv pip install -e ".[dev,ai,mfa]"
+        run: uv pip install -e ".[dev,ai,mfa,mcp]"
       - name: ruff check
         run: ruff check --output-format=github .
       # TODO: enable once the code base is formatted (`ruff format .`); 16 files differ today.
@@ -75,11 +75,11 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
-        extras: ["dev,ai,mfa"]
+        extras: ["dev,ai,mfa,mcp"]
         include:
-          - { os: macos-latest, python: "3.12", extras: "dev,ai,mfa" }
-          - { os: windows-latest, python: "3.12", extras: "dev,ai,mfa" }
-          # Core install only: the optional AI/MFA extras must degrade gracefully.
+          - { os: macos-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
+          - { os: windows-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
+          # Core install only: the optional AI/MFA/MCP extras must degrade gracefully.
           - { os: ubuntu-latest, python: "3.12", extras: "dev" }
     steps:
       - uses: actions/checkout@v5
@@ -161,6 +161,41 @@ jobs:
           test -s "$SARIF"
           test -s "$HTML"
           python scripts/check_sarif.py "$SARIF"
+      - name: Action self-test, MCP servers only (mcp-endpoints, no spec)
+        id: action-mcp
+        uses: ./  # zizmor: ignore[self-repository] -- the classic local-action form, understood by actionlint
+        with:
+          target: http://127.0.0.1:5000
+          mcp-endpoints: |
+            /mcp
+          intensity: low
+          fail-on: none
+          formats: sarif,json
+          output-dir: action-mcp-reports
+          upload-sarif: "false"
+          upload-artifact: "false"
+          job-summary: "false"
+      - name: Check the MCP scan outputs
+        env:
+          STATUS: ${{ steps.action-mcp.outputs.status }}
+          EXIT_CODE: ${{ steps.action-mcp.outputs.exit-code }}
+          SARIF: ${{ steps.action-mcp.outputs.sarif-file }}
+          REPORT: ${{ steps.action-mcp.outputs.json-report }}
+        run: |
+          echo "status=$STATUS exit=$EXIT_CODE report=$REPORT"
+          test "$STATUS" = completed
+          test "$EXIT_CODE" = 0
+          python scripts/check_sarif.py "$SARIF"
+          python - "$REPORT" <<'PY'
+          import json
+          import sys
+
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert report["spec_source"] == "mcp:/mcp", report["spec_source"]
+          keys = {f["endpoint"] for f in report["findings"] if f["endpoint"]}
+          assert any(k.startswith("POST /mcp#tool.") for k in keys), sorted(keys)
+          print(f"MCP findings on: {', '.join(sorted(keys))}")
+          PY
       - name: Upload e2e reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

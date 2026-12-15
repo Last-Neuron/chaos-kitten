@@ -19,6 +19,7 @@ from chaos_kitten.models.http import JsonBody
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 from chaos_kitten.planning import build_plan
 from chaos_kitten.planning.planner import (
+    MCP_TOOL_EXCLUDED_CHECKS,
     SKIP_MCP_STATE,
     endpoint_skip_reason,
     select_endpoints,
@@ -214,6 +215,10 @@ def test_plan_targets_tool_arguments_and_the_server_endpoint() -> None:
         assert by_endpoint[key] and not by_endpoint[key] & endpoint_level
     assert "ssrf" in by_endpoint["POST /mcp#tool.fetch_url"]
     assert "sqli" in by_endpoint["POST /mcp#tool.get_weather"]
+    # JSON-RPC answers are never rendered as HTML nor redirects.
+    for key in ("POST /mcp#tool.get_weather", "POST /mcp#tool.fetch_url"):
+        assert not by_endpoint[key] & MCP_TOOL_EXCLUDED_CHECKS
+    assert MCP_TOOL_EXCLUDED_CHECKS == {"xss", "open_redirect"}
     # The server pseudo-operation: only MCP-aware endpoint checks.
     assert by_endpoint["POST /mcp"] <= {"mcp_auth_missing", "cors", "http_methods"}
     assert "mcp_auth_missing" in by_endpoint["POST /mcp"]

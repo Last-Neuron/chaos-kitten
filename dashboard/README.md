@@ -90,7 +90,9 @@ code is the same in both modes: `createClient.ts` injects a fake `fetch` into th
 real `ApiClient`, which also serves the event streams.
 
 - **Scans:**
-  - a completed full scan of the demo lab (21 findings across every severity)
+  - a completed full scan of the demo lab, its MCP servers `/mcp` and `/mcp-secure` included (findings across every
+    severity)
+  - an MCP-only scan of the lab's MCP servers (no spec)
   - a running scan that streams phases, progress and findings over SSE for about 30 s
   - failed, cancelled and incomplete scans
   - other targets, so the Overview has history to show
@@ -101,13 +103,17 @@ real `ApiClient`, which also serves the event streams.
   - leaked secrets in `/api/debug/config`
   - missing auth on `/api/admin/users`
   - CORS and missing security headers
+  - MCP tool findings: a poisoned tool description, dangerous capabilities, no authentication, and SQL injection,
+    path traversal, command injection and SSRF through tool arguments (JSON-RPC exchanges, some answered as SSE)
+  - prompt injection and system-prompt leakage on the lab assistant (`POST /api/assistant/chat`)
   - and more
 
   Each finding has evidence, request/response exchanges, a curl proof of
   concept, remediation and references.
 - **Profiles, spec preview and reports:**
-  - 26 attack profiles
-  - `/specs/preview` for any pasted or uploaded spec
+  - 28 attack profiles
+  - `/specs/preview` for any pasted or uploaded spec, and for the lab's MCP servers (their tools, as the server lists
+    them)
   - HTML, JSON, Markdown, SARIF and JUnit reports, rendered in the browser
 - **New scans:** scans you start from **New scan** run a simulated scan you can watch live.
 - **SSE:** the stream runs through the real SSE parser, with `Last-Event-ID` and reconnect semantics.
@@ -144,6 +150,8 @@ src/
 - **Scans:** search, status filter, pagination, a mini severity bar per scan, and delete with confirmation.
 - **New scan:**
   - target and spec (URL, upload or paste), with an endpoint preview
+  - MCP servers (repeatable, validated against the scan scope); the preview lists their tools, and with
+    Auto-discover only the MCP servers are scanned
   - profiles grouped by category
   - intensity
   - safety: destructive mode needs the target host typed in; dry run, request budget, allowed domains
@@ -154,6 +162,9 @@ src/
   - live header (status, phase stepper, progress and connection state from SSE) with cancel
   - severity tiles that also filter
   - tabs: Findings (filters, search, sortable table, evidence drawer), Endpoints (coverage), Activity (event log) and Reports (download, open HTML)
+  - MCP endpoints read as `POST /mcp · tool read_file`; the evidence drawer decodes JSON-RPC and SSE answers (pretty
+    JSON, the tool output, the tool as listed by `tools/list`), and OWASP chips link API 2023, Top 10 2021 and LLM
+    Top 10 2025 ids to their pages
 - **Profiles:** search, filter by category and availability, and a drawer with payloads, matchers and remediation.
 - **Settings:** server version, data directory, API token, LLM status, optional extras, theme and links.
 
@@ -175,8 +186,9 @@ src/
 
 - `api/client.test.ts`: URL and query building, auth header, the error envelope and FastAPI `detail`, non-JSON and network errors, the 401 hook, 204, report downloads and `Content-Disposition`.
 - `api/sse.test.ts`: the SSE parser (chunking, CRLF and CR, comments, ids, retry), event decoding, and stream dedupe, close and reconnect/backoff.
-- `lib/*.test.ts`: finding and profile filters and sorting, the live-progress reducer, activity lines, scan-form validation and request building, curl and highlight helpers.
+- `lib/*.test.ts`: finding and profile filters and sorting, the live-progress reducer, activity lines, scan-form validation and request building, curl and highlight helpers, MCP labels and JSON-RPC/SSE decoding (`mcp.test.ts`), OWASP/CWE ids (`taxonomy.test.ts`).
 - `components/findings/findings.test.tsx`: sorting, filtering and opening findings through the real components.
+- `components/scans/mcp.test.tsx`: MCP tools in the spec preview, the endpoints table and the findings table, and the decoded tool output.
 - `pages/pages.test.tsx`: the whole app against the mock backend, covering Overview, the scan-detail drawer, New scan validation and launch, and the API-token prompt on 401.
 
 ## Screenshots
@@ -207,7 +219,9 @@ NODE_PATH=/path/to/node_modules/with/playwright npm run screenshots:live -- \
   --url http://127.0.0.1:8484 --token <token from the printed link> --lab http://127.0.0.1:5000 --out ./shots
 ```
 
-It runs three scans (one cancelled, one with two identities) and writes 1440x900 PNGs at 2x: `new-scan`,
-`scan-live`, `scan-detail`, `scan-finding`, `overview`, `profiles` and `settings`. `scan-detail.png` becomes
+It runs three scans (one cancelled, one with two identities and the lab's MCP servers `/mcp` and `/mcp-secure`) and
+writes 1440x900 PNGs at 2x: `new-scan`, `scan-live`, `scan-detail`, `scan-finding`, `scan-mcp-finding` (a tool
+finding with the decoded JSON-RPC output), `scan-endpoints` (the MCP server and tool rows), `overview`, `profiles` and
+`settings`. `scan-detail.png` becomes
 `website/public/screenshots/dashboard.webp` (WebP, quality 86); `scan-finding.png` and `new-scan.png` go to
 `docs/assets/dashboard/` as 256-colour PNGs (median cut, no dithering). Keep every file under 400 KB.

@@ -10,9 +10,10 @@
  *     --token <token from the printed #token= link> --lab http://127.0.0.1:5000 --out ./shots
  *
  * It starts three scans through the API and the UI (a quick one, one it
- * cancels, and the main one with two identities), then writes 1440x900 PNGs at
- * --scale (default 2): new-scan, scan-live, scan-detail, scan-finding,
- * overview, profiles, settings. It refuses to run against a server that
+ * cancels, and the main one with two identities and the lab's MCP servers
+ * /mcp and /mcp-secure), then writes 1440x900 PNGs at --scale (default 2):
+ * new-scan, scan-live, scan-detail, scan-finding, scan-mcp-finding,
+ * scan-endpoints, overview, profiles, settings. It refuses to run against a server that
  * already has scans, so it never mixes your own history into the images.
  * Exits non-zero if the page logged console errors.
  *
@@ -120,8 +121,11 @@ await page.getByLabel("Target URL").fill(lab);
 await page.getByLabel("Scan name").fill("Vulnerable Kitten Lab");
 await page.getByRole("radio", { name: "From URL" }).click();
 await page.getByLabel("Spec URL").fill(`${lab}/openapi.yaml`);
-await page.getByRole("button", { name: "Preview endpoints" }).click();
-await page.getByText(/endpoints · \d+ require auth/).waitFor({ timeout: 20_000 });
+// The lab's MCP servers: /mcp (open, vulnerable tools) and /mcp-secure (bearer token required).
+await page.getByRole("button", { name: "Add MCP server" }).click();
+await page.getByRole("textbox", { name: "MCP server 1" }).fill("/mcp");
+await page.getByRole("button", { name: "Add MCP server" }).click();
+await page.getByRole("textbox", { name: "MCP server 2" }).fill("/mcp-secure");
 await page.locator("#sec-intensity").getByText("High", { exact: true }).click();
 const auth = page.locator("#sec-auth");
 await auth.getByRole("radiogroup", { name: "Default identity" }).getByRole("radio", { name: "Bearer token" }).click();
@@ -129,7 +133,14 @@ await auth.getByLabel("Token").first().fill("alice-token");
 await auth.getByRole("switch", { name: /second identity/i }).click();
 await auth.getByRole("radiogroup", { name: "Second identity" }).getByRole("radio", { name: "Bearer token" }).click();
 await auth.getByLabel("Token").nth(1).fill("bob-token");
-await page.evaluate(() => window.scrollTo(0, 0));
+// Preview after the credentials are set: /mcp-secure lists its tools with alice's token.
+await page.getByRole("button", { name: "Preview endpoints" }).click();
+await page.getByText(/endpoints.* · \d+ require auth/).waitFor({ timeout: 20_000 });
+// Start at the spec section: the spec URL, the MCP servers and the top of the preview.
+await page.evaluate(() => {
+  const section = document.getElementById("sec-spec");
+  if (section) window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - 32);
+});
 await shot("new-scan");
 
 await page.getByRole("button", { name: /Launch scan/ }).click();
@@ -149,10 +160,22 @@ await page.getByRole("table").first().locator("tbody tr").first().waitFor();
 await page.waitForLoadState("networkidle");
 await shot("scan-detail");
 
-await page.getByRole("table").first().locator("tbody tr").filter({ hasText: /SQL injection/ }).first().click();
+const rows = page.getByRole("table").first().locator("tbody tr");
+await rows.filter({ hasText: /SQL injection/ }).filter({ hasText: "/api/login" }).first().click();
 await page.getByRole("dialog").getByText("Proof of concept").waitFor({ timeout: 10_000 });
 await shot("scan-finding");
 await page.keyboard.press("Escape");
+
+// An MCP tool finding: the decoded tool output of the JSON-RPC answer.
+await rows.filter({ hasText: /Path traversal/ }).filter({ hasText: "read_file" }).first().click();
+await page.getByRole("dialog").getByText("Tool output (decoded)").first().waitFor({ timeout: 10_000 });
+await shot("scan-mcp-finding");
+await page.keyboard.press("Escape");
+
+await page.getByRole("tab", { name: /Endpoints/ }).click();
+await page.getByRole("searchbox", { name: "Filter endpoints" }).fill("mcp");
+await page.getByRole("table", { name: "Endpoint coverage" }).waitFor();
+await shot("scan-endpoints");
 
 for (const [route, name] of [
   ["/", "overview"],

@@ -18,7 +18,12 @@ from fastapi.responses import Response, StreamingResponse
 
 from chaos_kitten._version import __version__
 from chaos_kitten.engine.store import ScanNotFoundError, ScanSummary, redact_config
-from chaos_kitten.exceptions import ChaosKittenError, DependencyError, ReportError
+from chaos_kitten.exceptions import (
+    AuthError,
+    ChaosKittenError,
+    DependencyError,
+    ReportError,
+)
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.profile import AttackProfile
@@ -32,6 +37,11 @@ from chaos_kitten.server.errors import (
     validation_error,
 )
 from chaos_kitten.server.manager import ScanManager, ServerRunStore
+from chaos_kitten.server.mcp_targets import (
+    McpPreview,
+    configured_mcp_endpoints,
+    label_result,
+)
 from chaos_kitten.server.reports import (
     content_disposition,
     get_report,
@@ -43,6 +53,7 @@ from chaos_kitten.server.schemas import (
     HealthResponse,
     LLMInfo,
     ProfileSummary,
+    ScanDetail,
     ScanPage,
     ScanRequest,
     ServerInfo,
@@ -289,10 +300,16 @@ def _with_live_findings(store: ServerRunStore, result: ScanResult) -> ScanResult
     return result.model_copy(update={"findings": findings, "stats": stats})
 
 
-@router.get("/scans/{scan_id}", response_model=ScanResult, tags=["scans"])
+@router.get("/scans/{scan_id}", response_model=ScanDetail, tags=["scans"])
 async def get_scan(scan_id: str, state: State) -> Response:
-    """The full result, findings and evidence included."""
-    return _json(await _load_result(state, scan_id))
+    """The full result, findings and evidence included.
+
+    Coverage entries of MCP endpoints carry ``mcp`` (the server, and the
+    tool for ``POST /mcp#tool.<name>`` keys).
+    """
+    result = await _load_result(state, scan_id)
+    config = await asyncio.to_thread(state.store.load_config, scan_id)
+    return _json(label_result(result, configured_mcp_endpoints(config)))
 
 
 @router.delete("/scans/{scan_id}", status_code=204, tags=["scans"])
@@ -514,16 +531,30 @@ async def spec_preview(body: SpecPreviewRequest, state: State) -> SpecPreview:
 
     With only ``base_url``, look for the spec at the target's well-known
     locations first (``source`` in the response says where it was found).
+    With ``mcp_endpoints`` (and ``base_url``), list those MCP servers' tools
+    through the scan's scoped HTTP client and add them; without a spec that
+    is an MCP-only preview, as a scan would be.
     """
     content = (
         body.spec_content if body.spec_content and body.spec_content.strip() else None
     )
     url = body.spec_url.strip() if body.spec_url and body.spec_url.strip() else None
     has_base = bool(body.base_url and body.base_url.strip())
+    wants_mcp = bool(body.mcp_endpoints)
     if content is None and url is None and not has_base:
+        if wants_mcp:
+            raise validation_error(
+                "Give base_url (the target) to list the tools of MCP endpoints.",
+                loc=("body", "base_url"),
+            )
         raise validation_error(
             "Provide spec_content or spec_url (or base_url to look for a spec there).",
             loc=("body", "spec_content"),
+        )
+    if wants_mcp and not has_base:
+        raise validation_error(
+            "Give base_url (the target) to list the tools of MCP endpoints.",
+            loc=("body", "base_url"),
         )
     field = "spec_content" if content is not None else "spec_url" if url else "base_url"
     try:
@@ -537,6 +568,16 @@ async def spec_preview(body: SpecPreviewRequest, state: State) -> SpecPreview:
     except ValueError as exc:
         where = "base_url" if "base_url" in str(exc) else "spec_url"
         raise validation_error(str(exc), loc=("body", where)) from exc
+    mcp: McpPreview | None = None
+    if wants_mcp and base_url is not None:
+        config = state.manager.preview_config(body, base_url=base_url)
+        mcp = McpPreview(
+            config,
+            executor_factory=state.manager.executor_factory,
+            timeout=2 * state.fetcher.timeout,
+        )
+        if content is None and url is None:
+            field = "mcp_endpoints"
     try:
         return await preview_spec(
             spec_content=content,
@@ -544,7 +585,10 @@ async def spec_preview(body: SpecPreviewRequest, state: State) -> SpecPreview:
             base_url=base_url,
             fmt=body.spec_format or "auto",
             fetcher=state.fetcher,
+            mcp=mcp,
         )
+    except AuthError as exc:  # the default identity could not log in
+        raise validation_error(spec_error_message(exc), loc=("body", "auth")) from exc
     except ChaosKittenError as exc:
         raise validation_error(spec_error_message(exc), loc=("body", field)) from exc
 

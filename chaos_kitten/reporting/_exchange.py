@@ -9,6 +9,7 @@ escape it.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -26,6 +27,8 @@ from chaos_kitten.reporting.poc import serialize_spec_body
 __all__ = ["ExchangeText", "exchange_text"]
 
 _PRETTY_JSON_MAX = 512 * 1024
+_PRETTY_SSE_EVENTS = 3
+_LINE_RE = re.compile(r"\r\n|\r|\n")
 
 
 @dataclass(frozen=True)
@@ -79,19 +82,59 @@ def _spec_request_lines(spec: RequestSpec) -> tuple[list[str], str]:
     return lines, body or ""
 
 
+def _keeps_focus(raw: str, pretty: str, focus: Sequence[str]) -> bool:
+    low_raw, low_pretty = raw.lower(), pretty.lower()
+    for needle in focus:
+        n = needle.lower()
+        if len(n) >= 2 and n in low_raw and n not in low_pretty:
+            return False  # pretty-printing would hide a highlighted match
+    return True
+
+
+def _pretty_sse(body: str) -> str:
+    """Indent the JSON of each ``data:`` line of a server-sent event stream.
+
+    MCP servers answer a JSON-RPC request with a short stream of
+    ``data: {...}`` messages. The result is still a valid stream: every line
+    of the indented document keeps its ``data: `` prefix, which SSE joins back
+    with newlines. Long streams (LLM token deltas) stay one event per line,
+    which reads better than hundreds of indented fragments.
+    """
+    out: list[str] = []
+    events = 0
+    for line in _LINE_RE.split(body):
+        name, sep, value = line.partition(":")
+        if name == "data" and sep:
+            raw = value[1:] if value.startswith(" ") else value
+            try:
+                doc = json.loads(raw)
+            except (ValueError, RecursionError):
+                doc = None
+            if isinstance(doc, (dict, list)) and doc:
+                events += 1
+                if events > _PRETTY_SSE_EVENTS:
+                    return body
+                out.extend(
+                    "data: " + part for part in json_text(doc, indent=2).split("\n")
+                )
+                continue
+        out.append(line)
+    return "\n".join(out) if events else body
+
+
 def _pretty_json(body: str, response: ResponseRecord, focus: Sequence[str]) -> str:
-    if not response.is_json or response.body_truncated or len(body) > _PRETTY_JSON_MAX:
+    if response.body_truncated or len(body) > _PRETTY_JSON_MAX:
+        return body
+    if response.content_type == "text/event-stream":
+        pretty = _pretty_sse(body)
+        return pretty if _keeps_focus(body, pretty, focus) else body
+    if not response.is_json:
         return body
     try:
         pretty = json_text(json.loads(body), indent=2)
     except (ValueError, RecursionError):
         return body
-    low_raw, low_pretty = body.lower(), pretty.lower()
-    for needle in focus:
-        n = needle.lower()
-        if len(n) >= 2 and n in low_raw and n not in low_pretty:
-            return body  # pretty-printing would hide a highlighted match
-    return pretty
+    return pretty if _keeps_focus(body, pretty, focus) else body
 
 
 def _with_body(head: list[str], body: str, limit: int, focus: Sequence[str]) -> Excerpt:

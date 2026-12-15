@@ -46,9 +46,7 @@ def _all_profiles() -> list[AttackProfile]:
     from chaos_kitten.profiles import builtin_profile_dir
 
     ids = [
-        e.name[:-5]
-        for e in builtin_profile_dir().iterdir()
-        if e.name.endswith(".yaml")
+        e.name[:-5] for e in builtin_profile_dir().iterdir() if e.name.endswith(".yaml")
     ]
     return load_profiles(include=ids)
 
@@ -101,10 +99,7 @@ def test_destructive_payloads_only_when_marked() -> None:
     # Positive control: the one destructive payload we ship (billion laughs)
     # is explicitly flagged.
     marked = [
-        (p.id, pl.value)
-        for p in _all_profiles()
-        for pl in p.payloads
-        if pl.destructive
+        (p.id, pl.value) for p in _all_profiles() for pl in p.payloads if pl.destructive
     ]
     assert any(p_id == "xxe" for p_id, _ in marked)
 

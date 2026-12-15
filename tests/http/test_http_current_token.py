@@ -28,13 +28,18 @@ def _identities(**identities: dict[str, Any]) -> dict[str, Any]:
         ({"type": "bearer", "token": " static-tok "}, "static-tok"),
         ({"type": "api_key", "name": "X-Api-Key", "value": "key-1"}, "key-1"),
         ({"type": "api_key", "name": "k", "value": "key-1", "location": "query"}, None),
-        ({"type": "api_key", "name": "k", "value": "key-1", "location": "cookie"}, None),
+        (
+            {"type": "api_key", "name": "k", "value": "key-1", "location": "cookie"},
+            None,
+        ),
         ({"type": "basic", "username": "u", "password": "p"}, None),
         ({"type": "cookie", "cookies": {"sid": "c-1"}}, None),
         ({"type": "none"}, None),
     ],
 )
-async def test_static_identities(identity: dict[str, Any], expected: str | None) -> None:
+async def test_static_identities(
+    identity: dict[str, Any], expected: str | None
+) -> None:
     config = make_config(auth=_identities(default=identity))
     async with executor_for(MockServer(), config) as http:
         assert await http.current_token("default") == expected
@@ -44,7 +49,9 @@ async def test_static_identities(identity: dict[str, Any], expected: str | None)
 async def test_login_identity_token_after_bootstrap() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/login":
-            return httpx.Response(200, json={"data": {"token": f"Bearer {LOGIN_TOKEN}"}})
+            return httpx.Response(
+                200, json={"data": {"token": f"Bearer {LOGIN_TOKEN}"}}
+            )
         return httpx.Response(200, text="ok")
 
     login = {"path": "/login", "token_path": "data.token", "header_name": "X-Auth"}

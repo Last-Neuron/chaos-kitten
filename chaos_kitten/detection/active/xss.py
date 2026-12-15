@@ -51,7 +51,7 @@ _TEMPLATES: tuple[str, ...] = (
     '"><svg onload={c}>',
     "<img src=x onerror={c}>",
     "'><script>{c}</script>",
-    "\"><script>{c}</script>",
+    '"><script>{c}</script>',
 )
 
 
@@ -73,16 +73,26 @@ def _looks_like_html(response: ResponseRecord) -> bool:
 
 
 def _unencoded_in_html(response: ResponseRecord | None, payload: str) -> bool:
-    return response is not None and _looks_like_html(response) and payload in (response.body or "")
+    return (
+        response is not None
+        and _looks_like_html(response)
+        and payload in (response.body or "")
+    )
 
 
 def _in_baseline(baseline: Exchange | None, payload: str) -> bool:
-    return baseline is not None and baseline.response is not None and payload in (baseline.response.body or "")
+    return (
+        baseline is not None
+        and baseline.response is not None
+        and payload in (baseline.response.body or "")
+    )
 
 
 def _created_id(response: ResponseRecord | None) -> str | None:
     """The identifier of the object a write created, read from a JSON response."""
-    if response is None or not (response.is_json or (response.body or "").lstrip().startswith("{")):
+    if response is None or not (
+        response.is_json or (response.body or "").lstrip().startswith("{")
+    ):
         return None
     try:
         data: Any = json.loads(response.body[:65536])
@@ -93,14 +103,21 @@ def _created_id(response: ResponseRecord | None) -> str | None:
             continue
         for key in _ID_KEYS:
             value = container.get(key)
-            if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
+            if (
+                isinstance(value, (str, int))
+                and not isinstance(value, bool)
+                and str(value).strip()
+            ):
                 return str(value)
     return None
 
 
 def _same_origin(a: str, b: str) -> bool:
     sa, sb = urlsplit(a), urlsplit(b)
-    return (sa.scheme.lower(), sa.netloc.lower()) == (sb.scheme.lower(), sb.netloc.lower())
+    return (sa.scheme.lower(), sa.netloc.lower()) == (
+        sb.scheme.lower(),
+        sb.netloc.lower(),
+    )
 
 
 class XssCheck(ActiveCheck):
@@ -176,13 +193,17 @@ class XssCheck(ActiveCheck):
     ) -> Finding | None:
         point = case.injection
         assert point is not None
-        for spec, page_baseline, label in self._follow_ups(case, endpoint, ctx, accepted):
+        for spec, page_baseline, label in self._follow_ups(
+            case, endpoint, ctx, accepted
+        ):
             page = await ctx.send(spec)
             response = page.response
             if response is None or not 200 <= response.status < 300:
                 continue
             for payload, write in accepted:
-                if not _unencoded_in_html(response, payload) or _in_baseline(page_baseline, payload):
+                if not _unencoded_in_html(response, payload) or _in_baseline(
+                    page_baseline, payload
+                ):
                     continue
                 return make_finding(
                     rule_id="xss.stored",
@@ -226,7 +247,11 @@ class XssCheck(ActiveCheck):
             response = write.response
             location = response.header("location") if response is not None else None
             request_url = write.request.url if write.request is not None else ""
-            if not location or response is None or response.status not in _CREATED_STATUSES:
+            if (
+                not location
+                or response is None
+                or response.status not in _CREATED_STATUSES
+            ):
                 continue
             if not request_url:
                 continue
@@ -236,7 +261,12 @@ class XssCheck(ActiveCheck):
             seen.add(url)
             out.append(
                 (
-                    RequestSpec(method="GET", path=url, identity=identity, follow_redirects=False),
+                    RequestSpec(
+                        method="GET",
+                        path=url,
+                        identity=identity,
+                        follow_redirects=False,
+                    ),
                     None,
                     f"GET {urlsplit(url).path or '/'}",
                 )
@@ -250,7 +280,8 @@ class XssCheck(ActiveCheck):
         if len(segments) > 1 and _PARAM_SEGMENT.match(segments[-1]):
             same_or_parent.add("/".join(segments[:-1]) or "/")
         created = next(
-            (cid for _p, w in accepted if (cid := _created_id(w.response)) is not None), None
+            (cid for _p, w in accepted if (cid := _created_id(w.response)) is not None),
+            None,
         )
         for candidate in ctx.surface.endpoints:
             if len(out) >= _MAX_FOLLOW_UPS:
@@ -260,9 +291,16 @@ class XssCheck(ActiveCheck):
             path = candidate.path.rstrip("/") or "/"
             child_param: str | None = None
             if path not in same_or_parent:
-                rest = path[len(write_path) :] if path.startswith(write_path + "/") else ""
+                rest = (
+                    path[len(write_path) :] if path.startswith(write_path + "/") else ""
+                )
                 tail = rest.lstrip("/")
-                if not tail or "/" in tail or not _PARAM_SEGMENT.match(tail) or created is None:
+                if (
+                    not tail
+                    or "/" in tail
+                    or not _PARAM_SEGMENT.match(tail)
+                    or created is None
+                ):
                     continue
                 child_param = tail[1:-1]
             if candidate.key in seen:
@@ -272,7 +310,8 @@ class XssCheck(ActiveCheck):
                 continue
             shared = case.base_request.path_params
             spec.path_params = {
-                name: shared.get(name, value) for name, value in spec.path_params.items()
+                name: shared.get(name, value)
+                for name, value in spec.path_params.items()
             }
             if child_param is not None and created is not None:
                 spec.path_params[child_param] = created

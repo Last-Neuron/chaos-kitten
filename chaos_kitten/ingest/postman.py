@@ -81,9 +81,18 @@ _SECRET_TOKENS: Final = frozenset(
         "pin",
     }
 )
-_SECRET_PAIRS: Final = (("api", "key"), ("access", "key"), ("private", "key"), ("client", "secret"))
-_CREDENTIAL_HEADERS: Final = frozenset({"authorization", "proxy-authorization", "cookie"})
-_SKIP_HEADERS: Final = frozenset({"content-type", "content-length", "host", "accept-encoding"})
+_SECRET_PAIRS: Final = (
+    ("api", "key"),
+    ("access", "key"),
+    ("private", "key"),
+    ("client", "secret"),
+)
+_CREDENTIAL_HEADERS: Final = frozenset(
+    {"authorization", "proxy-authorization", "cookie"}
+)
+_SKIP_HEADERS: Final = frozenset(
+    {"content-type", "content-length", "host", "accept-encoding"}
+)
 _SECRET_VALUE: Final = re.compile(
     r"^(?:Bearer|Basic|Token|Digest)\s+\S+"
     r"|^eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$"
@@ -245,7 +254,9 @@ class _PostmanParser:
             self.warn("the collection contains no requests")
         return ApiSurface(
             title=_text(info.get("name"), 200),
-            version=_text(info.get("version"), 100) if isinstance(info.get("version"), str) else None,
+            version=_text(info.get("version"), 100)
+            if isinstance(info.get("version"), str)
+            else None,
             spec_format="postman-2.1",
             servers=self.servers,
             endpoints=self.endpoints,
@@ -254,7 +265,9 @@ class _PostmanParser:
             warnings=self.warnings,
         )
 
-    def _walk(self, items: list[Any], *, tags: list[str], auth: Any, depth: int) -> None:
+    def _walk(
+        self, items: list[Any], *, tags: list[str], auth: Any, depth: int
+    ) -> None:
         if depth > _MAX_DEPTH:
             self.warn(f"folders nested deeper than {_MAX_DEPTH} levels were ignored")
             return
@@ -269,16 +282,24 @@ class _PostmanParser:
             item_auth = auth if _inherits(item.get("auth")) else item.get("auth")
             if isinstance(item.get("item"), list):
                 folder_tags = [*tags, name] if name else tags
-                self._walk(item["item"], tags=folder_tags, auth=item_auth, depth=depth + 1)
+                self._walk(
+                    item["item"], tags=folder_tags, auth=item_auth, depth=depth + 1
+                )
             elif "request" in item:
                 try:
                     self._request(item, name, tags, item_auth)
-                except Exception as exc:  # one broken request must not sink the collection
-                    self.warn(f"request {name or '?'!r} skipped ({type(exc).__name__}: {str(exc)[:200]})")
+                except (
+                    Exception
+                ) as exc:  # one broken request must not sink the collection
+                    self.warn(
+                        f"request {name or '?'!r} skipped ({type(exc).__name__}: {str(exc)[:200]})"
+                    )
 
     # -- one request ------------------------------------------------------------
 
-    def _request(self, item: dict[str, Any], name: str | None, tags: list[str], auth: Any) -> None:
+    def _request(
+        self, item: dict[str, Any], name: str | None, tags: list[str], auth: Any
+    ) -> None:
         request = item["request"]
         if isinstance(request, str):
             request = {"url": request, "method": "GET"}
@@ -325,7 +346,9 @@ class _PostmanParser:
             lower = key.lower()
             value = header.get("value")
             if lower == "content-type":
-                content_type = self.vars.resolve(str(value or "")).split(";", 1)[0].strip().lower()
+                content_type = (
+                    self.vars.resolve(str(value or "")).split(";", 1)[0].strip().lower()
+                )
                 continue
             if lower in _SKIP_HEADERS:
                 continue
@@ -338,7 +361,9 @@ class _PostmanParser:
                     "configure an auth identity instead"
                 )
                 continue
-            if is_secret_name(key) or looks_secret(self.vars.resolve(str(value or ""), allow_secrets=True)):
+            if is_secret_name(key) or looks_secret(
+                self.vars.resolve(str(value or ""), allow_secrets=True)
+            ):
                 extra_schemes.append(self._api_key_scheme(key, ParamLocation.HEADER))
                 continue
             params.append(
@@ -369,7 +394,9 @@ class _PostmanParser:
             source="postman-2.1",
         )
         if endpoint.security is not None:
-            endpoint.security_requirements = [{n: [] for n in req} for req in endpoint.security]
+            endpoint.security_requirements = [
+                {n: [] for n in req} for req in endpoint.security
+            ]
         if endpoint.key in self._seen:
             self.warn(f"duplicate request {endpoint.key!r}; kept the first one")
             return
@@ -398,9 +425,15 @@ class _PostmanParser:
         if isinstance(url, str):
             raw = url
         elif isinstance(url, dict):
-            raw = url.get("raw") if isinstance(url.get("raw"), str) else self._raw_from_parts(url)
+            raw = (
+                url.get("raw")
+                if isinstance(url.get("raw"), str)
+                else self._raw_from_parts(url)
+            )
             for var in _kv_list(url.get("variable")):
-                path_examples[str(var["key"])] = self.vars.example(var.get("value"), str(var["key"]))
+                path_examples[str(var["key"])] = self.vars.example(
+                    var.get("value"), str(var["key"])
+                )
             if isinstance(url.get("query"), list):
                 for q in _kv_list(url["query"]):
                     value = q.get("value")
@@ -417,13 +450,20 @@ class _PostmanParser:
         rest_path, _, rest_query = rest.partition("?")
         rest_query = rest_query.split("#", 1)[0]
         if not query and rest_query:
-            query = [(k, v) for k, v in parse_qsl(self.vars.resolve(rest_query), keep_blank_values=True)]
+            query = [
+                (k, v)
+                for k, v in parse_qsl(
+                    self.vars.resolve(rest_query), keep_blank_values=True
+                )
+            ]
         path = self._path(rest_path.split("#", 1)[0], name, path_examples)
         if server and self.base_url:
             server, path = self._rebase_hardcoded(server, path)
         return server, path, query, path_examples
 
-    def _split_server(self, raw: str, name: str | None) -> tuple[str | None, str] | None:
+    def _split_server(
+        self, raw: str, name: str | None
+    ) -> tuple[str | None, str] | None:
         """Split a raw Postman URL into ``(server or None, rest with path and query)``.
 
         Returns ``None`` (with a warning) for URLs that are not http(s).
@@ -476,12 +516,16 @@ class _PostmanParser:
         segments = []
         if isinstance(path, list):
             for seg in path:
-                segments.append(str(seg.get("value", "")) if isinstance(seg, dict) else str(seg))
+                segments.append(
+                    str(seg.get("value", "")) if isinstance(seg, dict) else str(seg)
+                )
         elif isinstance(path, str):
             segments = [path.strip("/")]
         if not isinstance(host_text, str) or not host_text:
             return "/" + "/".join(segments) if segments else None
-        protocol = url.get("protocol") if isinstance(url.get("protocol"), str) else "https"
+        protocol = (
+            url.get("protocol") if isinstance(url.get("protocol"), str) else "https"
+        )
         port = f":{url['port']}" if url.get("port") else ""
         prefix = "" if host_text.startswith("{{") else f"{protocol}://"
         return f"{prefix}{host_text}{port}/" + "/".join(segments)
@@ -508,7 +552,12 @@ class _PostmanParser:
                 continue
             resolved = self.vars.resolve(segment)
             whole = _VAR.fullmatch(segment)
-            if whole and examples is not None and resolved and not _VAR.search(resolved):
+            if (
+                whole
+                and examples is not None
+                and resolved
+                and not _VAR.search(resolved)
+            ):
                 var = re.sub(r"[^A-Za-z0-9_.-]", "_", whole.group(1).strip())
                 template = "{" + var + "}"
                 if var and "/" not in resolved and template not in segments:
@@ -517,7 +566,10 @@ class _PostmanParser:
                     continue
             unresolved = _VAR.fullmatch(resolved)
             if unresolved:
-                var = re.sub(r"[^A-Za-z0-9_.-]", "_", unresolved.group(1).strip()) or "param"
+                var = (
+                    re.sub(r"[^A-Za-z0-9_.-]", "_", unresolved.group(1).strip())
+                    or "param"
+                )
                 self.warn(
                     f"unresolved variable {{{{{unresolved.group(1)}}}}} in {name or 'a request'!r} "
                     f"became path parameter {{{var}}}"
@@ -567,9 +619,13 @@ class _PostmanParser:
             return None
         lowered = value.strip().lower()
         if lowered.startswith("bearer"):
-            return self._register(SecurityScheme(name="bearerAuth", type="http", scheme="bearer"))
+            return self._register(
+                SecurityScheme(name="bearerAuth", type="http", scheme="bearer")
+            )
         if lowered.startswith("basic"):
-            return self._register(SecurityScheme(name="basicAuth", type="http", scheme="basic"))
+            return self._register(
+                SecurityScheme(name="basicAuth", type="http", scheme="basic")
+            )
         if header == "authorization":
             return self._register(
                 SecurityScheme(
@@ -591,9 +647,13 @@ class _PostmanParser:
         if kind == "noauth":
             return False
         if kind == "bearer":
-            return self._register(SecurityScheme(name="bearerAuth", type="http", scheme="bearer"))
+            return self._register(
+                SecurityScheme(name="bearerAuth", type="http", scheme="bearer")
+            )
         if kind == "basic":
-            return self._register(SecurityScheme(name="basicAuth", type="http", scheme="basic"))
+            return self._register(
+                SecurityScheme(name="basicAuth", type="http", scheme="basic")
+            )
         if kind == "apikey":
             attrs = _auth_attributes(auth.get("apikey"))
             key = str(attrs.get("key") or "X-API-Key")
@@ -603,7 +663,11 @@ class _PostmanParser:
         if kind == "oauth2":
             return self._register(SecurityScheme(name="oauth2Auth", type="oauth2"))
         return self._register(
-            SecurityScheme(name=f"{re.sub(r'[^a-z0-9]', '', kind)}Auth", type="http", scheme=kind[:40])
+            SecurityScheme(
+                name=f"{re.sub(r'[^a-z0-9]', '', kind)}Auth",
+                type="http",
+                scheme=kind[:40],
+            )
         )
 
     def _security(self, auth: Any, extra: list[str]) -> list[list[str]] | None:
@@ -642,7 +706,9 @@ class _PostmanParser:
             return None, self._graphql(body.get("graphql"), name)
         return None, None
 
-    def _raw_body(self, body: dict[str, Any], content_type: str | None) -> RequestBody | None:
+    def _raw_body(
+        self, body: dict[str, Any], content_type: str | None
+    ) -> RequestBody | None:
         raw = body.get("raw")
         if not isinstance(raw, str) or not raw.strip():
             return None
@@ -659,7 +725,9 @@ class _PostmanParser:
                 # The schema keeps every field (types only, no values); the
                 # example drops secrets, so baselines regenerate those fields.
                 return RequestBody(
-                    media_type=content_type if content_type and is_json_type else "application/json",
+                    media_type=content_type
+                    if content_type and is_json_type
+                    else "application/json",
                     schema=infer_schema(parsed, with_examples=False),
                     required=True,
                     example=_scrub(parsed),
@@ -694,11 +762,17 @@ class _PostmanParser:
         if not properties:
             return None
         media = (
-            "multipart/form-data" if multipart or has_file else "application/x-www-form-urlencoded"
+            "multipart/form-data"
+            if multipart or has_file
+            else "application/x-www-form-urlencoded"
         )
         return RequestBody(
             media_type=media,
-            schema={"type": "object", "properties": properties, "required": list(properties)},
+            schema={
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+            },
             required=True,
         )
 
@@ -718,8 +792,10 @@ class _PostmanParser:
         schema = infer_schema(variables, with_examples=False)
         scrubbed = _scrub(variables)
         for key, prop in object_properties(schema).items():
-            if isinstance(scrubbed, dict) and key in scrubbed and not isinstance(
-                scrubbed[key], (dict, list)
+            if (
+                isinstance(scrubbed, dict)
+                and key in scrubbed
+                and not isinstance(scrubbed[key], (dict, list))
             ):
                 prop["example"] = scrubbed[key]
         return GraphQLOperation(
@@ -802,7 +878,11 @@ def _scrub_value(value: Any, key: str | None, depth: int) -> Any:
                 out[str(k)] = item
         return out
     if isinstance(value, list):
-        return [item for v in value if (item := _scrub_value(v, None, depth + 1)) is not _DROP]
+        return [
+            item
+            for v in value
+            if (item := _scrub_value(v, None, depth + 1)) is not _DROP
+        ]
     if value is None:
         return _DROP
     if isinstance(value, str) and (looks_secret(value) or _VAR.search(value)):
@@ -814,7 +894,10 @@ def _inherits(auth: Any) -> bool:
     """True when an item's ``auth`` defers to its parent (absent, ``null``, ``inherit``)."""
     if auth is None:
         return True
-    return isinstance(auth, dict) and str(auth.get("type") or "inherit").lower() == "inherit"
+    return (
+        isinstance(auth, dict)
+        and str(auth.get("type") or "inherit").lower() == "inherit"
+    )
 
 
 def _auth_attributes(raw: Any) -> dict[str, Any]:
@@ -831,7 +914,11 @@ def _auth_attributes(raw: Any) -> dict[str, Any]:
 
 def _is_http_url(value: str) -> bool:
     parts = urlsplit(value.strip())
-    return parts.scheme in ("http", "https") and bool(parts.netloc) and "{{" not in parts.netloc
+    return (
+        parts.scheme in ("http", "https")
+        and bool(parts.netloc)
+        and "{{" not in parts.netloc
+    )
 
 
 def _graphql_root(query: str) -> tuple[Any, str | None]:
@@ -883,7 +970,9 @@ def parse_postman(
         SpecError: for non-collections and v1 collections.
     """
     if not isinstance(doc, dict):
-        raise SpecError(f"Postman collection must be an object, got {type(doc).__name__}")
+        raise SpecError(
+            f"Postman collection must be an object, got {type(doc).__name__}"
+        )
     info = _as_dict(doc.get("info"))
     schema = str(info.get("schema") or "")
     if "requests" in doc and "item" not in doc:

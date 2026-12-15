@@ -486,7 +486,13 @@ _MAX_SECRET_HITS: Final = 50
 # token boundary *after* it (``eyJ(?<![…]eyJ)`` ≡ ``(?<![…])eyJ``), so the
 # regex engine's literal-prefix search skips ordinary text at C speed.
 _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]] = (
-    ("AWS Access Key ID", re.compile(r"(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|ASCA)(?<!\w....)[0-9A-Z]{16}\b"), None),
+    (
+        "AWS Access Key ID",
+        re.compile(
+            r"(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|ASCA)(?<!\w....)[0-9A-Z]{16}\b"
+        ),
+        None,
+    ),
     # ``aws_secret_access_key = "<40 chars>"``: validated around the assigned
     # 40-character value (the rare part), not from every "aws" in the text.
     (
@@ -510,12 +516,32 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
         re.compile(r"\"private_key_id\"\s{0,5}:\s{0,5}\"([0-9a-f]{40})\""),
         re.compile(r"\"type\"\s{0,5}:\s{0,5}\"service_account\""),
     ),
-    ("Stripe Secret Key", re.compile(r"[rs]k_(?<!\w[rs]k_)(?:live|test)_[0-9a-zA-Z]{10,247}\b"), None),
+    (
+        "Stripe Secret Key",
+        re.compile(r"[rs]k_(?<!\w[rs]k_)(?:live|test)_[0-9a-zA-Z]{10,247}\b"),
+        None,
+    ),
     ("GitHub Token", re.compile(r"gh[pousr]_(?<!\w....)[0-9A-Za-z]{30,255}\b"), None),
-    ("GitHub Fine-grained Token", re.compile(r"github_pat_(?<!\wgithub_pat_)[0-9A-Za-z_]{40,255}\b"), None),
-    ("Slack Token", re.compile(r"xox(?<![0-9A-Za-z-]xox)[baprs]-[0-9A-Za-z-]{10,255}"), None),
-    ("Slack Webhook", re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,255}"), None),
-    ("Google OAuth Token", re.compile(r"ya29\.(?<![0-9A-Za-z_-]ya29\.)[0-9A-Za-z_\-]{20,2048}"), None),
+    (
+        "GitHub Fine-grained Token",
+        re.compile(r"github_pat_(?<!\wgithub_pat_)[0-9A-Za-z_]{40,255}\b"),
+        None,
+    ),
+    (
+        "Slack Token",
+        re.compile(r"xox(?<![0-9A-Za-z-]xox)[baprs]-[0-9A-Za-z-]{10,255}"),
+        None,
+    ),
+    (
+        "Slack Webhook",
+        re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,255}"),
+        None,
+    ),
+    (
+        "Google OAuth Token",
+        re.compile(r"ya29\.(?<![0-9A-Za-z_-]ya29\.)[0-9A-Za-z_\-]{20,2048}"),
+        None,
+    ),
     # The whole PEM block when present, so redacting the hit removes the key material.
     (
         "Private Key",
@@ -534,7 +560,11 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
         None,
     ),
     ("Twilio API Key", re.compile(r"SK(?<!\wSK)[0-9a-fA-F]{32}\b"), None),
-    ("SendGrid API Key", re.compile(r"SG\.(?<!\wSG\.)[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b"), None),
+    (
+        "SendGrid API Key",
+        re.compile(r"SG\.(?<!\wSG\.)[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b"),
+        None,
+    ),
 )
 
 
@@ -542,7 +572,10 @@ _SECRET_PATTERNS: Final[tuple[tuple[str, Searcher, re.Pattern[str] | None], ...]
 #: C-speed ``in`` test that skips most of the ~15 regex passes on ordinary
 #: bodies). ``(literals, ignore_case)``; kinds not listed always run.
 _SECRET_LITERALS: Final[dict[str, tuple[tuple[str, ...], bool]]] = {
-    "AWS Access Key ID": (("AKIA", "ASIA", "AGPA", "AIDA", "AROA", "ANPA", "ANVA", "ASCA"), False),
+    "AWS Access Key ID": (
+        ("AKIA", "ASIA", "AGPA", "AIDA", "AROA", "ANPA", "ANVA", "ASCA"),
+        False,
+    ),
     "AWS Secret Access Key": (("aws",), True),
     "GCP API Key": (("AIza",), False),
     "GCP Service Account Key": (('"private_key_id"',), False),
@@ -603,7 +636,12 @@ def find_secrets(text: str) -> list[SecretHit]:
                 continue
             seen.add(key)
             out.append(
-                SecretHit(kind=kind, matched=raw, redacted=redact_secret(raw), start=match.start(group))
+                SecretHit(
+                    kind=kind,
+                    matched=raw,
+                    redacted=redact_secret(raw),
+                    start=match.start(group),
+                )
             )
             if len(out) >= _MAX_SECRET_HITS:
                 return out
@@ -681,7 +719,9 @@ def sensitive_label(key: str) -> str:
 def is_sensitive_field(key: str) -> bool:
     """Whether ``key`` names sensitive data (normalization-insensitive)."""
     norm = re.sub(r"[\s_\-.]", "", str(key)).lower()
-    return any(re.sub(r"[\s_\-.]", "", n).lower() == norm for n in SENSITIVE_FIELD_NAMES)
+    return any(
+        re.sub(r"[\s_\-.]", "", n).lower() == norm for n in SENSITIVE_FIELD_NAMES
+    )
 
 
 #: ``Server``/``X-Powered-By`` banner carrying a version number

@@ -39,6 +39,8 @@ export interface TimelineOptions {
   failureKind?: FailureKind;
   dryRun?: boolean;
   budget?: number;
+  /** Discovery log line (default: an OpenAPI spec was parsed). */
+  discoveryMessage?: string;
 }
 
 export interface Scheduler {
@@ -117,7 +119,9 @@ function addFinding(record: MockScanRecord, finding: Finding, ts: number) {
   const r = record.result;
   if (r.findings.some((f) => f.id === finding.id)) return;
   r.findings.push(finding);
-  const cov = r.coverage.find((c) => c.method === finding.method && c.path === finding.path);
+  // Like the engine: by endpoint key (`POST /mcp`, not one of its `#tool.` rows), else method + path.
+  const cov =
+    r.coverage.find((c) => c.key === finding.endpoint) ?? r.coverage.find((c) => c.method === finding.method && c.path === finding.path);
   if (cov) cov.findings += 1;
   refreshStats(record, ts);
   emit(record, "finding", wireFinding(finding), ts);
@@ -171,7 +175,7 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
 
   at(0.02, (ts) => {
     r.stats.endpoints = n;
-    log(record, "info", `Parsed OpenAPI 3.0 '${r.api_title ?? "API"}' v1.2.0 — ${n} endpoints, 1 security scheme (bearer)`, ts);
+    log(record, "info", opts.discoveryMessage ?? `Parsed OpenAPI 3.0 '${r.api_title ?? "API"}' v1.2.0 — ${n} endpoints, 1 security scheme (bearer)`, ts);
     if (opts.dryRun) log(record, "warning", "Dry run: requests are planned and audited but never sent", ts);
     const skipped = opts.coverage.filter((c) => c.skipped_reason).length;
     phaseFinished(record, "discovery", ts, { endpoints: n - skipped, skipped });

@@ -29,7 +29,9 @@ def _inspect(body: Any, status: int = 200) -> list[Finding]:
         raise AssertionError("passive checks never send")
 
     ctx = CheckContext(
-        config=ChaosKittenConfig.model_validate({"target": {"base_url": "http://api.test"}}),
+        config=ChaosKittenConfig.model_validate(
+            {"target": {"base_url": "http://api.test"}}
+        ),
         surface=ApiSurface(),
         send=never,
     )
@@ -49,11 +51,17 @@ class TestNotExposures:
         assert _inspect({"password": ["This field is required."]}, status=400) == []
 
     def test_laravel_validation_error(self) -> None:
-        body = {"message": "The given data was invalid.", "errors": {"password": ["The password must be 8 characters."]}}
+        body = {
+            "message": "The given data was invalid.",
+            "errors": {"password": ["The password must be 8 characters."]},
+        }
         assert _inspect(body, status=422) == []
 
     def test_error_subtree_in_a_200_body(self) -> None:
-        body = {"ok": False, "errors": {"password": "too short", "card_number": "4111111111111111"}}
+        body = {
+            "ok": False,
+            "errors": {"password": "too short", "card_number": "4111111111111111"},
+        }
         assert _inspect(body) == []
 
     @pytest.mark.parametrize(
@@ -103,7 +111,13 @@ class TestRealExposures:
         assert "alice" in dumped  # non-sensitive evidence is kept
 
     def test_valid_card_and_ssn_are_reported(self) -> None:
-        findings = _inspect({"customers": [{"card_number": "4111 1111 1111 1111", "ssn": "123-45-6789"}]})
+        findings = _inspect(
+            {
+                "customers": [
+                    {"card_number": "4111 1111 1111 1111", "ssn": "123-45-6789"}
+                ]
+            }
+        )
         assert len(findings) == 1
         assert set(findings[0].evidence.matched) == {"card_number", "ssn"}
         dumped = findings[0].model_dump_json()

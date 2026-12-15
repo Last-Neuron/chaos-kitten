@@ -31,9 +31,13 @@ EXPECTED_CHECKS = {
     "jwt",
     "race",
     "fuzz",
+    "prompt_injection",
+    "mcp_auth_missing",
 }
+#: Passive checks with no profile: they run on every response.
+EXPECTED_PASSIVE_CHECKS = {"mcp_tool_poisoning", "mcp_dangerous_capability"}
 
-OWASP_RE = re.compile(r"^(API([1-9]|10):2023|A(0[1-9]|10):2021)\b")
+OWASP_RE = re.compile(r"^(API([1-9]|10):2023|A(0[1-9]|10):2021|LLM(0[1-9]|10):2025)\b")
 CWE_RE = re.compile(r"^CWE-\d+$")
 
 
@@ -45,6 +49,23 @@ def test_every_expected_check_has_a_profile(all_builtin: list[AttackProfile]) ->
     present = {p.check for p in all_builtin}
     missing = EXPECTED_CHECKS - present
     assert not missing, f"no built-in profile for checks: {sorted(missing)}"
+
+
+def test_mcp_passive_checks_are_registered() -> None:
+    from chaos_kitten.detection import registry
+
+    passive = {check.id for check in registry.passive_checks()}
+    assert EXPECTED_PASSIVE_CHECKS <= passive
+
+
+def test_agentic_profiles_carry_their_owasp_ids(
+    all_builtin: list[AttackProfile],
+) -> None:
+    by_id = {p.id: p for p in all_builtin}
+    assert by_id["prompt-injection"].check == "prompt_injection"
+    assert any(o.startswith("LLM01:2025") for o in by_id["prompt-injection"].owasp)
+    assert by_id["mcp-auth-missing"].check == "mcp_auth_missing"
+    assert any(o.startswith("API2:2023") for o in by_id["mcp-auth-missing"].owasp)
 
 
 @pytest.mark.parametrize("field", ["cwe", "owasp"])
@@ -98,6 +119,7 @@ def test_injection_checks_have_payloads(all_builtin: list[AttackProfile]) -> Non
         "command_injection",
         "ssrf",
         "open_redirect",
+        "prompt_injection",
     }
     for p in all_builtin:
         if p.check in injection_checks:
@@ -174,6 +196,7 @@ def test_injection_profiles_have_enough_payloads(
         "command_injection",
         "ssrf",
         "open_redirect",
+        "prompt_injection",
     }
     for p in all_builtin:
         if p.check in injection_checks:

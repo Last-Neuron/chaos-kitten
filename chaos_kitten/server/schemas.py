@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from chaos_kitten.engine.store import ScanSummary
 from chaos_kitten.models.common import ParamLocation
+from chaos_kitten.models.scan import EndpointCoverage, ScanResult
 
 #: Largest accepted inline spec (characters).
 MAX_SPEC_CHARS: Final = 10 * 1024 * 1024
@@ -26,6 +27,8 @@ _IDENTITY_NAME_RE: Final = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
 
 SpecFormatName = Literal["auto", "openapi", "postman", "graphql"]
 IntensityName = Literal["low", "medium", "high"]
+#: Most MCP endpoints a scan or a preview accepts (``target.mcp_endpoints``).
+MAX_MCP_ENDPOINTS: Final = 20
 
 
 class _Strict(BaseModel):
@@ -149,7 +152,7 @@ class ScanRequest(_Strict):
     graphql_endpoint: str | None = Field(default=None, max_length=512)
     mcp_endpoints: list[str] | None = Field(
         default=None,
-        max_length=20,
+        max_length=MAX_MCP_ENDPOINTS,
         description="Streamable HTTP MCP endpoints (paths like /mcp or in-scope URLs).",
     )
     headers: dict[str, str] | None = None
@@ -219,18 +222,62 @@ class SpecPreviewRequest(_Strict):
     With only ``base_url``, the spec is discovered at the target's well-known
     locations, like a scan submitted without a spec (an extension of the
     contract).
+
+    ``mcp_endpoints`` (with ``base_url``) lists the tools of those MCP
+    servers live, exactly as a scan's discovery phase does: through the
+    scan's scoped HTTP client (scope, safety, rate limit, request budget),
+    sending only ``initialize`` and ``tools/list``. Without a spec it is an
+    MCP-only preview (no well-known spec probing, like the scan). ``auth``
+    supplies the ``default`` identity for servers that need credentials and
+    ``allowed_domains`` puts absolute MCP URLs on other hosts in scope; both
+    mean the same as in :class:`ScanRequest`.
     """
 
     spec_content: str | None = Field(default=None, max_length=MAX_SPEC_CHARS)
     spec_url: str | None = Field(default=None, max_length=4096)
     base_url: str | None = Field(default=None, max_length=2048)
     spec_format: SpecFormatName | None = None
+    mcp_endpoints: list[str] | None = Field(
+        default=None,
+        max_length=MAX_MCP_ENDPOINTS,
+        description="Streamable HTTP MCP endpoints to list (paths like /mcp or in-scope URLs).",
+    )
+    auth: AuthOptions | None = None
+    allowed_domains: list[str] | None = Field(default=None, max_length=100)
 
 
 class PreviewParameter(BaseModel):
     name: str
     location: ParamLocation
     required: bool
+
+
+class McpRef(BaseModel):
+    """Which MCP server (and tool) an endpoint is.
+
+    ``kind="server"`` is the endpoint itself (``POST /mcp``, anchoring
+    endpoint-wide checks such as missing authentication); ``kind="tool"`` is
+    one tool of its ``tools/list`` (``POST /mcp#tool.<name>``).
+    """
+
+    #: The MCP endpoint as configured (``/mcp`` or an absolute in-scope URL).
+    endpoint: str
+    kind: Literal["server", "tool"]
+    #: The tool name (``None`` for the server itself).
+    tool: str | None = None
+
+
+class PreviewMcp(McpRef):
+    """An MCP endpoint in a spec preview, with what a safe scan will do with it."""
+
+    title: str | None = None
+    #: ``readOnlyHint: true`` and not destructive, as the server annotates it.
+    read_only: bool = False
+    #: A safe scan skips the tool (it may change state; ``--allow-destructive``).
+    may_change_state: bool = False
+    #: Server name and version from ``initialize`` (``kind="server"`` only).
+    server: str | None = None
+    protocol_version: str | None = None
 
 
 class PreviewEndpoint(BaseModel):
@@ -240,6 +287,8 @@ class PreviewEndpoint(BaseModel):
     summary: str | None = None
     requires_auth: bool = False
     parameters: list[PreviewParameter] = Field(default_factory=list)
+    #: Set for MCP endpoints (``None`` for REST and GraphQL operations).
+    mcp: PreviewMcp | None = None
 
 
 class SpecPreview(BaseModel):
@@ -255,6 +304,23 @@ class SpecPreview(BaseModel):
 
 
 # ------------------------------------------------------------------ responses
+
+
+class CoverageEntry(EndpointCoverage):
+    """:class:`EndpointCoverage` plus, for MCP endpoints, the server and tool."""
+
+    mcp: McpRef | None = None
+
+
+class ScanDetail(ScanResult):
+    """``GET /api/v1/scans/{id}``: the :class:`ScanResult`, MCP endpoints labelled.
+
+    Coverage entries of MCP endpoints carry ``mcp`` (server and tool name),
+    so clients do not have to parse endpoint keys (an extension of the
+    contract; every :class:`ScanResult` field is unchanged).
+    """
+
+    coverage: list[CoverageEntry] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class HealthResponse(BaseModel):
@@ -305,18 +371,23 @@ class ProfileSummary(BaseModel):
 
 
 __all__ = [
+    "MAX_MCP_ENDPOINTS",
     "MAX_SPEC_CHARS",
     "AuthOptions",
+    "CoverageEntry",
     "ExecutorOptions",
     "ExtrasInfo",
     "HealthResponse",
     "LLMInfo",
     "LLMOptions",
+    "McpRef",
     "PreviewEndpoint",
+    "PreviewMcp",
     "PreviewParameter",
     "ProfileSummary",
     "RetryOptions",
     "SafetyOptions",
+    "ScanDetail",
     "ScanOptions",
     "ScanPage",
     "ScanRequest",

@@ -44,7 +44,9 @@ class TestParsing:
         assert safe_load_document(b"a: 1") == {"a": 1}
 
     def test_unquoted_int_keys_become_strings(self) -> None:
-        doc = safe_load_document("responses:\n  200: {description: ok}\n  404: {description: nope}\n")
+        doc = safe_load_document(
+            "responses:\n  200: {description: ok}\n  404: {description: nope}\n"
+        )
         assert list(doc["responses"]) == ["200", "404"]
 
     def test_keys_keep_their_source_text(self) -> None:
@@ -99,7 +101,11 @@ class TestParsing:
 
     @pytest.mark.parametrize(
         "data",
-        ["﻿{\"a\": 1}", codecs.BOM_UTF8 + b'{"a": 1}', codecs.BOM_UTF16_LE + '{"a": 1}'.encode("utf-16-le")],
+        [
+            '﻿{"a": 1}',
+            codecs.BOM_UTF8 + b'{"a": 1}',
+            codecs.BOM_UTF16_LE + '{"a": 1}'.encode("utf-16-le"),
+        ],
     )
     def test_byte_order_marks(self, data: str | bytes) -> None:
         assert safe_load_document(data) == {"a": 1}

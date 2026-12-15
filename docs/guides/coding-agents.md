@@ -150,6 +150,14 @@ A typical session:
 5. It opens the pull request only when the scan is clean, or explains in the
    PR description why a remaining finding is a false positive.
 
+If the project is itself an MCP server or an LLM app, the same loop applies:
+pass `mcp_endpoints=["/mcp"]` (with or without a spec) to test the server's
+tools, and the prompt-injection checks run on chat-like endpoints in the spec
+by default. A finding about one tool is located on the tool
+(`POST /mcp#tool.lookup_order`, parameter `params.arguments.order_id`), and in
+safe mode the scan calls only tools annotated read-only; see
+[Scope and safety](scope-and-safety.md#mcp-servers).
+
 To make your agent follow this loop, add instructions to the file it reads
 for every task: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex, Cursor and
 others, or `.github/copilot-instructions.md`. A ready-to-copy snippet is in

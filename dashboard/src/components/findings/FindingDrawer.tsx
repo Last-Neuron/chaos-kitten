@@ -6,6 +6,7 @@ import { useApi } from "../../api/apiContext";
 import type { Finding } from "../../api/types";
 import { curlFromExchange } from "../../lib/curl";
 import { formatDateTime } from "../../lib/format";
+import { findingMcp, highlightTerms, isMcpFinding } from "../../lib/mcp";
 import { categoryLabel } from "../../lib/severity";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -13,11 +14,12 @@ import { CodeBlock } from "../ui/CodeBlock";
 import { ConfidenceBadge } from "../ui/ConfidenceBadge";
 import { CopyButton } from "../ui/CopyButton";
 import { Drawer } from "../ui/Drawer";
-import { MethodBadge } from "../ui/MethodBadge";
 import { RichText } from "../ui/RichText";
 import { SeverityBadge } from "../ui/SeverityBadge";
 import { Skeleton } from "../ui/Spinner";
+import { TaxonomyChip } from "../ui/TaxonomyChip";
 import { ExchangeViewer } from "./ExchangeViewer";
+import { FindingLocation, ParameterLabel } from "./FindingsTable";
 
 function Section({ title, icon, children, aside }: { title: string; icon: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
@@ -29,29 +31,6 @@ function Section({ title, icon, children, aside }: { title: string; icon: ReactN
       </div>
       {children}
     </section>
-  );
-}
-
-function cweUrl(cwe: string): string | null {
-  const m = /^CWE-(\d+)$/i.exec(cwe);
-  return m ? `https://cwe.mitre.org/data/definitions/${m[1] ?? ""}.html` : null;
-}
-
-function owaspUrl(owasp: string): string | null {
-  if (/^API\d+:2023/i.test(owasp)) return "https://owasp.org/API-Security/editions/2023/en/0x11-t10/";
-  if (/^A\d+:2021/i.test(owasp)) return "https://owasp.org/Top10/";
-  return null;
-}
-
-function TagLink({ href, children }: { href: string | null; children: ReactNode }) {
-  if (!href) return <Badge mono>{children}</Badge>;
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="rounded-md focus-visible:outline-2 focus-visible:outline-ring">
-      <Badge mono className="hover:text-fg">
-        {children}
-        <ExternalLink className="size-3 opacity-60" aria-hidden />
-      </Badge>
-    </a>
   );
 }
 
@@ -98,8 +77,10 @@ export function FindingDrawer({
 
   if (!full) return null;
 
-  const highlight = [...full.evidence.matched, ...(full.payload && full.payload.length >= 3 ? [full.payload] : [])];
+  const highlight = highlightTerms(full);
   const exchanges = full.evidence.exchanges;
+  const mcp = isMcpFinding(full);
+  const tool = findingMcp(full)?.tool ?? null;
   const poc = full.poc ?? (exchanges[0] ? curlFromExchange(exchanges[0]) : null);
 
   return (
@@ -110,11 +91,10 @@ export function FindingDrawer({
       title={full.title}
       subtitle={
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {full.method ? <MethodBadge method={full.method} /> : null}
-          <span className="min-w-0 truncate font-mono text-[13px] text-fg/90">{full.path ?? "host-wide"}</span>
-          {full.parameter ? (
-            <span className="font-mono text-xs text-subtle">
-              {full.location ?? "param"}: <span className="text-muted">{full.parameter}</span>
+          <FindingLocation finding={full} className="min-w-0" />
+          {full.parameter && full.parameter !== tool ? (
+            <span className="text-xs text-subtle">
+              <ParameterLabel finding={full} fallbackLocation="param" />
             </span>
           ) : null}
         </div>
@@ -127,14 +107,10 @@ export function FindingDrawer({
           </span>
           <Badge size="md">{categoryLabel(full.category)}</Badge>
           {full.cwe.map((c) => (
-            <TagLink key={c} href={cweUrl(c)}>
-              {c}
-            </TagLink>
+            <TaxonomyChip key={c} value={c} kind="cwe" />
           ))}
           {full.owasp.map((o) => (
-            <TagLink key={o} href={owaspUrl(o)}>
-              {o}
-            </TagLink>
+            <TaxonomyChip key={o} value={o} kind="owasp" />
           ))}
         </div>
       }
@@ -205,6 +181,7 @@ export function FindingDrawer({
               title={exchanges.length > 1 ? `Attack exchange ${i + 1} of ${exchanges.length}` : "Attack exchange"}
               highlight={highlight}
               baseline={i === 0 ? (full.evidence.baseline ?? null) : null}
+              tool={tool}
             />
           ))}
         </Section>
@@ -213,8 +190,15 @@ export function FindingDrawer({
           <Section title="Proof of concept" icon={<SquareTerminal className="size-4" aria-hidden />}>
             <CodeBlock code={poc} label="curl" copyLabel="Copy curl" maxHeight="12rem" />
             <p className="text-xs text-subtle">
-              Credentials are replaced by <code className="font-mono">$TOKEN</code>. Only run this against systems you are authorised to test.
+              Credentials are replaced by environment-variable placeholders such as <code className="font-mono">$CHAOS_TOKEN</code>. Only run this
+              against systems you are authorised to test.
             </p>
+            {mcp ? (
+              <p className="text-xs text-subtle">
+                MCP servers hand out a session on <code className="font-mono">initialize</code>: send that request first and put the{" "}
+                <code className="font-mono">Mcp-Session-Id</code> it returns in the header of this one.
+              </p>
+            ) : null}
           </Section>
         ) : null}
 

@@ -74,10 +74,18 @@ def test_scan_exit_code_matrix(
     ("failure", "errors", "expected"),
     [
         ("auth", ["login returned 401"], ExitCode.USAGE),
-        ("spec", ["GraphQL introspection of /graphql returned HTTP 403"], ExitCode.USAGE),
+        (
+            "spec",
+            ["GraphQL introspection of /graphql returned HTTP 403"],
+            ExitCode.USAGE,
+        ),
         ("config", ["a scan with id 'x' already exists"], ExitCode.USAGE),
         ("target_unreachable", ["the target is unreachable"], ExitCode.INCOMPLETE),
-        ("no_endpoints", ["the API specification describes no endpoints"], ExitCode.INCOMPLETE),
+        (
+            "no_endpoints",
+            ["the API specification describes no endpoints"],
+            ExitCode.INCOMPLETE,
+        ),
         ("internal", ["internal error: ValueError: boom"], ExitCode.INCOMPLETE),
         # the structured kind wins over a misleading message prefix
         ("internal", ["authentication failed: bug"], ExitCode.INCOMPLETE),

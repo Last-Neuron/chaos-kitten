@@ -1,5 +1,5 @@
 name: Chaos Kitten API Security Scan
-description: Scan a REST or GraphQL API (OpenAPI, Postman, GraphQL) for security issues and report them to GitHub code scanning
+description: Scan a REST or GraphQL API and its MCP servers for security issues and report them to GitHub code scanning
 author: Chaos Kitten contributors
 branding:
   icon: shield
@@ -28,6 +28,13 @@ inputs:
     default: ""
   spec:
     description: OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL file path or URL.
+    required: false
+    default: ""
+  mcp-endpoints:
+    description: >-
+      MCP servers (Streamable HTTP) to scan, comma- or newline-separated: paths on the target such as /mcp, or
+      in-scope URLs. Each one is passed as `--mcp` and the list replaces `target.mcp_endpoints` of the config.
+      Works without a spec: with no `spec` input and no spec in the config, only the MCP servers are scanned.
     required: false
     default: ""
   config:
@@ -213,6 +220,7 @@ runs:
         CK_PYTHON: ${{ steps.install.outputs.python }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_SPEC: ${{ inputs.spec }}
+        INPUT_MCP_ENDPOINTS: ${{ inputs.mcp-endpoints }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_PROFILES: ${{ inputs.profiles }}
         INPUT_EXCLUDE_PROFILES: ${{ inputs.exclude-profiles }}
@@ -258,6 +266,7 @@ runs:
           ""|none) args+=(--no-llm) ;;
           *) args+=(--llm-provider "$INPUT_LLM_PROVIDER") ;;
         esac
+        while IFS= read -r item; do args+=(--mcp "$item"); done < <(split_list "$INPUT_MCP_ENDPOINTS")
         while IFS= read -r item; do args+=(--profile "$item"); done < <(split_list "$INPUT_PROFILES")
         while IFS= read -r item; do args+=(--exclude-profile "$item"); done < <(split_list "$INPUT_EXCLUDE_PROFILES")
         while IFS= read -r item; do args+=(--format "$item"); done < <(split_list "$INPUT_FORMATS")

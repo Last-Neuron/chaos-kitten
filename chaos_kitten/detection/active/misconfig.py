@@ -58,7 +58,11 @@ class CorsCheck(ActiveCheck):
             if response is None:
                 continue
             acao = response.header("access-control-allow-origin")
-            acac = (response.header("access-control-allow-credentials") or "").strip().lower()
+            acac = (
+                (response.header("access-control-allow-credentials") or "")
+                .strip()
+                .lower()
+            )
             if acao is None:
                 continue
             acao = acao.strip()
@@ -74,7 +78,10 @@ class CorsCheck(ActiveCheck):
                     f"The server reflected the origin {origin!r} in Access-Control-Allow-Origin and "
                     "set Access-Control-Allow-Credentials: true, so any website can read "
                     "authenticated responses from this API.",
-                    [f"Access-Control-Allow-Origin: {acao}", "Access-Control-Allow-Credentials: true"],
+                    [
+                        f"Access-Control-Allow-Origin: {acao}",
+                        "Access-Control-Allow-Credentials: true",
+                    ],
                     attack,
                     endpoint,
                     profile,
@@ -102,14 +109,19 @@ class CorsCheck(ActiveCheck):
                     severity,
                     Confidence.FIRM if credentials else Confidence.TENTATIVE,
                     "Access-Control-Allow-Origin is a wildcard"
-                    + (" combined with credentials (an invalid, dangerous combination)." if credentials
-                       else " (acceptable only for genuinely public, non-credentialed data)."),
+                    + (
+                        " combined with credentials (an invalid, dangerous combination)."
+                        if credentials
+                        else " (acceptable only for genuinely public, non-credentialed data)."
+                    ),
                     ["Access-Control-Allow-Origin: *"],
                     attack,
                     endpoint,
                     profile,
                 )
-            if candidate is not None and (best is None or _cors_rank(candidate) > _cors_rank(best)):
+            if candidate is not None and (
+                best is None or _cors_rank(candidate) > _cors_rank(best)
+            ):
                 best = candidate
         return [best] if best is not None else []
 
@@ -135,14 +147,22 @@ class HttpMethodsCheck(ActiveCheck):
         profile: AttackProfile,
         ctx: CheckContext,
     ) -> list[Finding]:
-        methods = [m for m in profile.options.get("probe_methods", ["TRACE", "TRACK"]) if m in ("TRACE", "TRACK")]
+        methods = [
+            m
+            for m in profile.options.get("probe_methods", ["TRACE", "TRACK"])
+            if m in ("TRACE", "TRACK")
+        ]
         for index, method in enumerate(methods):
             canary = ctx.canary(case, 900 + index)
             spec = case.base_request.model_copy(deep=True)
             spec.method = method
             spec.body = None
             spec.follow_redirects = False
-            spec.headers = {k: v for k, v in spec.headers.items() if k.lower() != _TRACE_HEADER.lower()}
+            spec.headers = {
+                k: v
+                for k, v in spec.headers.items()
+                if k.lower() != _TRACE_HEADER.lower()
+            }
             spec.headers[_TRACE_HEADER] = canary
             attack = await ctx.send(spec)
             response = attack.response
@@ -166,7 +186,10 @@ class HttpMethodsCheck(ActiveCheck):
                     ),
                     evidence=Evidence(
                         summary=f"{method} echoed the request (status {response.status}).",
-                        matched=[f"{method} -> {response.status}", f"{_TRACE_HEADER}: {canary} echoed"],
+                        matched=[
+                            f"{method} -> {response.status}",
+                            f"{_TRACE_HEADER}: {canary} echoed",
+                        ],
                         exchanges=[attack],
                         baseline=ctx.baseline(case.endpoint_key),
                     ),
@@ -228,7 +251,9 @@ class RateLimitCheck(ActiveCheck):
                     ),
                     evidence=Evidence(
                         summary=f"{len(responded)} rapid requests, none throttled.",
-                        matched=[f"statuses: {sorted({e.response.status for e in responded if e.response})}"],
+                        matched=[
+                            f"statuses: {sorted({e.response.status for e in responded if e.response})}"
+                        ],
                         exchanges=responded[:1],
                         baseline=ctx.baseline(case.endpoint_key),
                     ),
@@ -265,7 +290,9 @@ def _cors_finding(
         severity=severity,
         confidence=confidence,
         description=description,
-        evidence=Evidence(summary=description.split(".")[0] + ".", matched=matched, exchanges=[attack]),
+        evidence=Evidence(
+            summary=description.split(".")[0] + ".", matched=matched, exchanges=[attack]
+        ),
         method=None,
         path=None,
         profile=profile,

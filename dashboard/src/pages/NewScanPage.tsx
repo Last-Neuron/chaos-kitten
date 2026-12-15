@@ -28,6 +28,7 @@ import { useConfigDefaults, useCreateScan, usePreviewSpec, useProfiles, useServe
 import { PageHeader } from "../components/layout/PageHeader";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
 import { IdentityFields } from "../components/scans/IdentityFields";
+import { McpEndpointsField } from "../components/scans/McpEndpointsField";
 import { ProfilePicker } from "../components/scans/ProfilePicker";
 import { SpecPreviewPanel } from "../components/scans/SpecPreviewPanel";
 import { Badge } from "../components/ui/Badge";
@@ -46,10 +47,11 @@ import { formatBytes, formatNumber, hostOf } from "../lib/format";
 import {
   buildPreviewRequest,
   buildScanRequest,
+  formFieldFor,
+  mcpEndpointList,
   destructivePhrase,
   initialScanForm,
   MAX_SPEC_BYTES,
-  SERVER_FIELD_MAP,
   validateScanForm,
   type ScanFormErrors,
   type ScanFormState,
@@ -77,6 +79,7 @@ const SECTION_OF: Record<string, string> = {
 
 function sectionFor(key: string): string {
   if (key.startsWith("auth")) return "sec-auth";
+  if (key.startsWith("mcpEndpoints")) return "sec-spec";
   return SECTION_OF[key] ?? "sec-target";
 }
 
@@ -205,9 +208,11 @@ function ChecklistItem({ ok, warn = false, label, value }: { ok: boolean; warn?:
 
 /** The checklist line for the spec section. */
 function specSummary(form: ScanFormState, preview: SpecPreview | null, previewFailed: boolean): string {
-  const count = preview ? ` · ${String(preview.endpoints.length)} endpoint${preview.endpoints.length === 1 ? "" : "s"}` : "";
+  const restCount = preview ? preview.endpoints.filter((e) => !e.mcp).length : 0;
+  const count = preview ? ` · ${String(restCount)} endpoint${restCount === 1 ? "" : "s"}` : "";
   switch (form.specMode) {
     case "auto":
+      if (mcpEndpointList(form).length) return "None (only the MCP servers are scanned)";
       if (preview) return `Found ${preview.source ? pathOf(preview.source) : "a spec"}${count}`;
       return previewFailed ? "Auto-discover (nothing found yet)" : "Auto-discover on the target";
     case "url":
@@ -216,6 +221,13 @@ function specSummary(form: ScanFormState, preview: SpecPreview | null, previewFa
     case "paste":
       return form.specContent ? (form.specFileName || "Pasted spec") + count : "Not set";
   }
+}
+
+/** The checklist line for the MCP servers. */
+function mcpSummary(form: ScanFormState, preview: SpecPreview | null): string {
+  const list = mcpEndpointList(form);
+  const tools = preview ? preview.endpoints.filter((e) => e.mcp?.kind === "tool").length : 0;
+  return list.join(", ") + (preview && tools ? ` · ${String(tools)} tool${tools === 1 ? "" : "s"}` : "");
 }
 
 function pathOf(url: string): string {
@@ -277,7 +289,11 @@ export function NewScanPage() {
   const runPreview = () => {
     if (previewRequest) preview.mutate(previewRequest);
   };
-  const canPreview = previewRequest !== null;
+  // Invalid MCP endpoints would only earn a 422: fix them first.
+  const mcpInvalid = Object.keys(clientErrors).some((k) => k.startsWith("mcpEndpoints"));
+  const canPreview = previewRequest !== null && !mcpInvalid;
+  const mcpCount = mcpEndpointList(form).length;
+  const mcpOnly = form.specMode === "auto" && mcpCount > 0;
 
   const focusSection = (key: string) => {
     const section = document.getElementById(sectionFor(key));
@@ -308,7 +324,7 @@ export function NewScanPage() {
         const mapped: ScanFormErrors = {};
         const unmapped: string[] = [];
         for (const [path, msg] of Object.entries(byField)) {
-          const key = SERVER_FIELD_MAP[path];
+          const key = formFieldFor(path);
           if (key) mapped[key] = msg;
           else unmapped.push(`${path}: ${msg}`);
         }
@@ -393,7 +409,7 @@ export function NewScanPage() {
             description={
               <>
                 OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL: the spec tells the kitten every endpoint and parameter to play with. Without one, the
-                kitten looks for a spec on the target at well-known URLs ({WELL_KNOWN_SPEC_HINT}, …).
+                kitten looks for a spec on the target at well-known URLs ({WELL_KNOWN_SPEC_HINT}, …). MCP servers for AI agents are added below.
               </>
             }
           >
@@ -410,7 +426,7 @@ export function NewScanPage() {
                 { value: "paste", label: "Paste", icon: <ClipboardPaste className="size-4" aria-hidden /> },
               ]}
             />
-            {form.specMode === "auto" ? (
+            {form.specMode === "auto" && !mcpOnly ? (
               <p className="rounded-xl border border-line bg-surface-2/50 px-4 py-3 text-[13px] text-muted">
                 No spec needed. When the scan starts, the kitten tries <span className="font-mono text-fg">{WELL_KNOWN_SPEC_HINT}</span> and a few
                 more paths on the target (then on its origin) and uses the first spec it can read.{" "}
@@ -461,6 +477,14 @@ export function NewScanPage() {
                 )}
               </Field>
             ) : null}
+            <McpEndpointsField
+              values={form.mcpEndpoints}
+              onChange={(mcpEndpoints) => {
+                updateSpec({ mcpEndpoints });
+              }}
+              errors={errors}
+              autoSpec={form.specMode === "auto"}
+            />
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 variant="outline"
@@ -472,14 +496,20 @@ export function NewScanPage() {
                 Preview endpoints
               </Button>
               <span className="text-[13px] text-subtle">
-                {form.specMode === "auto" ? "Look for a spec on the target now, as the scan will." : "Check what the kitten will see before launching."}
+                {mcpOnly
+                  ? "List the MCP servers' tools now, as the scan will."
+                  : form.specMode === "auto"
+                    ? `Look for a spec on the target now, as the scan will${mcpCount ? ", and list the MCP tools" : ""}.`
+                    : `Check what the kitten will see before launching${mcpCount ? ", MCP tools included" : ""}.`}
               </span>
             </div>
             {preview.isError ? (
               <div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/8 px-4 py-3 text-sm">
                 <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                 <div>
-                  <p className="font-medium">{form.specMode === "auto" ? "No spec found on the target" : "The spec could not be read"}</p>
+                  <p className="font-medium">
+                    {mcpOnly ? "The MCP servers could not be listed" : form.specMode === "auto" ? "No spec found on the target" : "The spec could not be read"}
+                  </p>
                   <p className="mt-0.5 text-[13px] text-muted">{errorMessage(preview.error)}</p>
                 </div>
               </div>
@@ -760,6 +790,13 @@ export function NewScanPage() {
                   label="Spec"
                   value={specSummary(form, preview.data ?? null, preview.isError)}
                 />
+                {mcpCount ? (
+                  <ChecklistItem
+                    ok={!mcpInvalid && !clientErrors.mcpEndpoints}
+                    label="MCP servers"
+                    value={<span className="font-mono">{mcpSummary(form, preview.data ?? null)}</span>}
+                  />
+                ) : null}
                 <ChecklistItem ok={form.profiles.length > 0} label="Profiles" value={`${form.profiles.length} selected · ${form.intensity} intensity`} />
                 <ChecklistItem ok warn={form.destructive} label="Safety" value={<span className={cn(form.destructive && "text-danger")}>{safetyLabel}</span>} />
                 <ChecklistItem

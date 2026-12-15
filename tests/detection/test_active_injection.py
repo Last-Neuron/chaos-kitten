@@ -42,7 +42,7 @@ from chaos_kitten.models.http import JsonBody, RawBody, RequestSpec
 
 MYSQL_ERROR = (
     "You have an error in your SQL syntax; check the manual that corresponds to your "
-    "MySQL server version for the right syntax near \"'\""
+    'MySQL server version for the right syntax near "\'"'
 )
 
 
@@ -121,7 +121,9 @@ class TestSqliBoolean:
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
             base_request=RequestSpec(
-                method="POST", path="/api/login", body=JsonBody(value={"username": "alice", "password": "x"})
+                method="POST",
+                path="/api/login",
+                body=JsonBody(value={"username": "alice", "password": "x"}),
             ),
             point=point("body", "/username"),
             profile=profile("sqli"),
@@ -134,14 +136,18 @@ class TestSqliBoolean:
         def handler(request: httpx.Request) -> httpx.Response:
             counter["n"] += 1
             # Every response differs, so the baseline is never stable.
-            return json_response({"nonce": counter["n"], "items": list(range(counter["n"]))})
+            return json_response(
+                {"nonce": counter["n"], "items": list(range(counter["n"]))}
+            )
 
         findings = await run_active(
             SqliCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
             base_request=RequestSpec(
-                method="POST", path="/api/login", body=JsonBody(value={"username": "alice", "password": "x"})
+                method="POST",
+                path="/api/login",
+                body=JsonBody(value={"username": "alice", "password": "x"}),
             ),
             point=point("body", "/username"),
             profile=profile("sqli"),
@@ -210,7 +216,9 @@ class TestXss:
 
 class TestCommandInjection:
     def _base(self):
-        return RequestSpec(method="GET", path="/api/ping", query=[("host", "example.com")])
+        return RequestSpec(
+            method="GET", path="/api/ping", query=[("host", "example.com")]
+        )
 
     async def test_true_positive_marker(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -234,7 +242,9 @@ class TestCommandInjection:
     async def test_no_fp_when_payload_only_reflected(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             host = query_value(request, "host") or ""
-            return text_response(f"cannot resolve host: {host}")  # echoes, never evaluates
+            return text_response(
+                f"cannot resolve host: {host}"
+            )  # echoes, never evaluates
 
         findings = await run_active(
             CommandInjectionCheck(),
@@ -304,14 +314,18 @@ class TestPathTraversal:
         def handler(request: httpx.Request) -> httpx.Response:
             name = query_value(request, "name") or ""
             if "passwd" in name or "../" in name or "..%2f" in name.lower():
-                return text_response("root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin")
+                return text_response(
+                    "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin"
+                )
             return text_response("report body")
 
         findings = await run_active(
             PathTraversalCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/files"),
-            base_request=RequestSpec(method="GET", path="/api/files", query=[("name", "report.txt")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/files", query=[("name", "report.txt")]
+            ),
             point=point("query", "name"),
             profile=profile("path-traversal"),
         )
@@ -325,7 +339,9 @@ class TestPathTraversal:
             PathTraversalCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/files"),
-            base_request=RequestSpec(method="GET", path="/api/files", query=[("name", "report.txt")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/files", query=[("name", "report.txt")]
+            ),
             point=point("query", "name"),
             profile=profile("path-traversal"),
         )
@@ -337,14 +353,18 @@ class TestXxe:
         from chaos_kitten.models.surface import RequestBody
 
         return make_endpoint(
-            "POST", "/api/import", request_body=RequestBody(media_type="application/xml", json_schema={})
+            "POST",
+            "/api/import",
+            request_body=RequestBody(media_type="application/xml", json_schema={}),
         )
 
     async def test_true_positive_file_read(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             body = request.content.decode("utf-8", "replace")
             if "ENTITY" in body or "SYSTEM" in body:
-                return text_response("root:x:0:0:root:/root:/bin/bash", content_type="application/xml")
+                return text_response(
+                    "root:x:0:0:root:/root:/bin/bash", content_type="application/xml"
+                )
             return text_response("<ok/>", content_type="application/xml")
 
         findings = await run_active(
@@ -354,7 +374,9 @@ class TestXxe:
             base_request=RequestSpec(
                 method="POST",
                 path="/api/import",
-                body=RawBody(content="<note><to>x</to></note>", content_type="application/xml"),
+                body=RawBody(
+                    content="<note><to>x</to></note>", content_type="application/xml"
+                ),
             ),
             point=point("body", ""),
             profile=profile("xxe"),
@@ -381,7 +403,9 @@ class TestNosqli:
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
             base_request=RequestSpec(
-                method="POST", path="/api/login", body=JsonBody(value={"username": "alice", "password": "x"})
+                method="POST",
+                path="/api/login",
+                body=JsonBody(value={"username": "alice", "password": "x"}),
             ),
             point=point("body", "/username", json_type="string"),
             profile=profile("nosqli"),
@@ -402,7 +426,9 @@ class TestOpenRedirect:
             OpenRedirectCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/redirect"),
-            base_request=RequestSpec(method="GET", path="/api/redirect", query=[("next", "/home")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/redirect", query=[("next", "/home")]
+            ),
             point=point("query", "next"),
             profile=profile("open-redirect"),
         )
@@ -410,13 +436,17 @@ class TestOpenRedirect:
 
     async def test_no_fp_on_fixed_destination(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(302, headers={"location": "/dashboard"})  # ignores next
+            return httpx.Response(
+                302, headers={"location": "/dashboard"}
+            )  # ignores next
 
         findings = await run_active(
             OpenRedirectCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/redirect"),
-            base_request=RequestSpec(method="GET", path="/api/redirect", query=[("next", "/home")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/redirect", query=[("next", "/home")]
+            ),
             point=point("query", "next"),
             profile=profile("open-redirect"),
         )
@@ -425,7 +455,11 @@ class TestOpenRedirect:
 
 class TestSsrf:
     def _base(self):
-        return RequestSpec(method="GET", path="/api/fetch", query=[("url", "https://example.com/logo.png")])
+        return RequestSpec(
+            method="GET",
+            path="/api/fetch",
+            query=[("url", "https://example.com/logo.png")],
+        )
 
     async def test_true_positive_metadata(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:

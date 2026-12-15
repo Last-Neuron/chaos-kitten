@@ -46,18 +46,28 @@ def _elapsed(fn: Any, *args: Any, **kwargs: Any) -> float:
 class TestHostilePatterns:
     @pytest.mark.parametrize("pattern", HOSTILE_PATTERNS)
     def test_example_generation_is_fast(self, pattern: str) -> None:
-        assert _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+        assert (
+            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+        )
 
     @pytest.mark.parametrize("pattern", HOSTILE_PATTERNS)
     def test_with_huge_length_bounds(self, pattern: str) -> None:
-        schema = {"type": "string", "pattern": pattern, "minLength": HUGE, "maxLength": HUGE}
+        schema = {
+            "type": "string",
+            "pattern": pattern,
+            "minLength": HUGE,
+            "maxLength": HUGE,
+        }
         started = time.perf_counter()
         value = example_for_schema(schema)
         assert time.perf_counter() - started < 0.5
         assert isinstance(value, str)
 
     def test_baseline_request_is_fast(self) -> None:
-        props = {f"f{i}": {"type": "string", "pattern": p} for i, p in enumerate(HOSTILE_PATTERNS)}
+        props = {
+            f"f{i}": {"type": "string", "pattern": p}
+            for i, p in enumerate(HOSTILE_PATTERNS)
+        }
         doc = {
             "openapi": "3.0.3",
             "info": {"title": "t", "version": "1"},
@@ -65,10 +75,32 @@ class TestHostilePatterns:
                 "/x/{id}": {
                     "post": {
                         "parameters": [
-                            {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "pattern": r"^(?:a|a){30}$x"}},
-                            {"name": "q", "in": "query", "schema": {"type": "string", "pattern": r"^(a+)+$", "minLength": HUGE}},
+                            {
+                                "name": "id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {
+                                    "type": "string",
+                                    "pattern": r"^(?:a|a){30}$x",
+                                },
+                            },
+                            {
+                                "name": "q",
+                                "in": "query",
+                                "schema": {
+                                    "type": "string",
+                                    "pattern": r"^(a+)+$",
+                                    "minLength": HUGE,
+                                },
+                            },
                         ],
-                        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": props}}}},
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object", "properties": props}
+                                }
+                            }
+                        },
                         "responses": {"200": {"description": "ok"}},
                     }
                 }
@@ -81,7 +113,9 @@ class TestHostilePatterns:
 
     def test_over_long_pattern_is_ignored(self) -> None:
         pattern = "(a|a)" * (HUGE // 5)
-        assert _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+        assert (
+            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+        )
 
     @pytest.mark.parametrize(
         "pattern",
@@ -107,13 +141,19 @@ class TestPatternWithLength:
             ({"pattern": "^[0-9]{6}$", "minLength": 6}, "111111"),
         ],
     )
-    def test_value_is_stretched_not_padded(self, schema: dict[str, Any], expected: str) -> None:
+    def test_value_is_stretched_not_padded(
+        self, schema: dict[str, Any], expected: str
+    ) -> None:
         assert example_for_schema({"type": "string", **schema}) == expected
 
     @pytest.mark.parametrize(
         "schema",
         [
-            {"pattern": "^[A-Z]{2}[0-9]{2}[A-Z0-9]+$", "minLength": 15, "maxLength": 34},
+            {
+                "pattern": "^[A-Z]{2}[0-9]{2}[A-Z0-9]+$",
+                "minLength": 15,
+                "maxLength": 34,
+            },
             {"pattern": "^#?[0-9a-fA-F]+$", "minLength": 6},
             {"pattern": "^[a-z]+(-[a-z]+)*$", "minLength": 20, "maxLength": 40},
             {"pattern": r"^\d+$", "minLength": 1000},
@@ -127,12 +167,22 @@ class TestPatternWithLength:
         assert len(value) <= schema.get("maxLength", len(value))
 
     def test_preferred_value_kept_when_valid(self) -> None:
-        schema = {"type": "string", "format": "email", "pattern": "^[^@]+@[^@]+$", "minLength": 5}
-        assert example_for_schema(schema) == example_for_schema({"type": "string", "format": "email"})
+        schema = {
+            "type": "string",
+            "format": "email",
+            "pattern": "^[^@]+@[^@]+$",
+            "minLength": 5,
+        }
+        assert example_for_schema(schema) == example_for_schema(
+            {"type": "string", "format": "email"}
+        )
 
     def test_invalid_pattern_still_padded(self) -> None:
         # A pattern that does not compile is ignored, so minLength still applies.
-        assert example_for_schema({"type": "string", "pattern": "([", "minLength": 10}) == "testxxxxxx"
+        assert (
+            example_for_schema({"type": "string", "pattern": "([", "minLength": 10})
+            == "testxxxxxx"
+        )
 
     def test_non_word_class(self) -> None:
         value = example_for_schema({"type": "string", "pattern": r"^\W\w$"})

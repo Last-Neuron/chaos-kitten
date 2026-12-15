@@ -51,18 +51,24 @@ def test_backoff_full_jitter_never_exceeds_cap() -> None:
     delays = [policy.backoff(a, rng) for a in range(20) for _ in range(50)]
     assert max(delays) <= 10.0 and min(delays) >= 0.0
     assert RetryPolicy(base_backoff=1, max_backoff=10, jitter=False).backoff(2) == 4.0
-    assert RetryPolicy(base_backoff=1, max_backoff=10, jitter=False).backoff(500) == 10.0
+    assert (
+        RetryPolicy(base_backoff=1, max_backoff=10, jitter=False).backoff(500) == 10.0
+    )
 
 
 def test_429_with_retry_after_retries_and_pauses_host() -> None:
-    d = RetryPolicy().on_status(method="POST", status=429, retry_after="3", attempt=0, now=NOW)
+    d = RetryPolicy().on_status(
+        method="POST", status=429, retry_after="3", attempt=0, now=NOW
+    )
     assert d.retry and d.delay == 3.0 and d.pause_host == 3.0
 
 
 def test_retry_after_above_cap_gives_up_and_pauses_for_cap() -> None:
     policy = RetryPolicy(max_retry_after=120)
     for header in ("86400", "Wed, 21 Oct 2099 07:28:00 GMT"):
-        d = policy.on_status(method="GET", status=429, retry_after=header, attempt=0, now=NOW)
+        d = policy.on_status(
+            method="GET", status=429, retry_after=header, attempt=0, now=NOW
+        )
         assert not d.retry
         assert d.pause_host == 120
         assert d.give_up == ErrorKind.RATE_LIMITED
@@ -72,22 +78,37 @@ def test_retry_after_above_cap_gives_up_and_pauses_for_cap() -> None:
 @pytest.mark.parametrize("header", ["inf", "nan", "-1", "bogus"])
 def test_invalid_retry_after_falls_back_to_backoff(header: str) -> None:
     policy = RetryPolicy(base_backoff=0.5, max_backoff=4, jitter=False)
-    d = policy.on_status(method="GET", status=429, retry_after=header, attempt=1, now=NOW)
+    d = policy.on_status(
+        method="GET", status=429, retry_after=header, attempt=1, now=NOW
+    )
     assert d.retry and d.delay == 1.0
 
 
 def test_503_retried_502_only_for_idempotent() -> None:
     policy = RetryPolicy(jitter=False)
-    assert policy.on_status(method="POST", status=503, retry_after=None, attempt=0).retry
+    assert policy.on_status(
+        method="POST", status=503, retry_after=None, attempt=0
+    ).retry
     assert policy.on_status(method="GET", status=502, retry_after=None, attempt=0).retry
-    assert not policy.on_status(method="POST", status=502, retry_after=None, attempt=0).retry
-    assert not policy.on_status(method="GET", status=500, retry_after=None, attempt=0).retry
-    assert policy.on_status(method="GET", status=502, retry_after=None, attempt=0).pause_host == 0
+    assert not policy.on_status(
+        method="POST", status=502, retry_after=None, attempt=0
+    ).retry
+    assert not policy.on_status(
+        method="GET", status=500, retry_after=None, attempt=0
+    ).retry
+    assert (
+        policy.on_status(
+            method="GET", status=502, retry_after=None, attempt=0
+        ).pause_host
+        == 0
+    )
 
 
 def test_retry_disabled_or_exhausted_still_reports_rate_limit() -> None:
     policy = RetryPolicy(max_retries=2)
-    d = policy.on_status(method="GET", status=429, retry_after="1", attempt=0, allowed=False)
+    d = policy.on_status(
+        method="GET", status=429, retry_after="1", attempt=0, allowed=False
+    )
     assert not d.retry and d.give_up == ErrorKind.RATE_LIMITED and d.pause_host == 1.0
     d = policy.on_status(method="GET", status=429, retry_after="1", attempt=2)
     assert not d.retry and d.give_up == ErrorKind.RATE_LIMITED
@@ -98,15 +119,29 @@ def test_retry_disabled_or_exhausted_still_reports_rate_limit() -> None:
 def test_error_retry_rules() -> None:
     policy = RetryPolicy(jitter=False)
     # never delivered → safe to retry any method
-    assert policy.on_error(method="POST", kind=ErrorKind.CONNECT, maybe_delivered=False, attempt=0).retry
+    assert policy.on_error(
+        method="POST", kind=ErrorKind.CONNECT, maybe_delivered=False, attempt=0
+    ).retry
     # maybe delivered → only idempotent
-    assert not policy.on_error(method="POST", kind=ErrorKind.PROTOCOL, maybe_delivered=True, attempt=0).retry
-    assert policy.on_error(method="GET", kind=ErrorKind.PROTOCOL, maybe_delivered=True, attempt=0).retry
+    assert not policy.on_error(
+        method="POST", kind=ErrorKind.PROTOCOL, maybe_delivered=True, attempt=0
+    ).retry
+    assert policy.on_error(
+        method="GET", kind=ErrorKind.PROTOCOL, maybe_delivered=True, attempt=0
+    ).retry
     # timeouts / TLS / invalid requests are final
     for kind in (ErrorKind.TIMEOUT, ErrorKind.TLS, ErrorKind.INVALID_REQUEST):
-        assert not policy.on_error(method="GET", kind=kind, maybe_delivered=False, attempt=0).retry
+        assert not policy.on_error(
+            method="GET", kind=kind, maybe_delivered=False, attempt=0
+        ).retry
     # spec.retry=False and exhaustion
     assert not policy.on_error(
-        method="GET", kind=ErrorKind.CONNECT, maybe_delivered=False, attempt=0, allowed=False
+        method="GET",
+        kind=ErrorKind.CONNECT,
+        maybe_delivered=False,
+        attempt=0,
+        allowed=False,
     ).retry
-    assert not policy.on_error(method="GET", kind=ErrorKind.CONNECT, maybe_delivered=False, attempt=3).retry
+    assert not policy.on_error(
+        method="GET", kind=ErrorKind.CONNECT, maybe_delivered=False, attempt=3
+    ).retry

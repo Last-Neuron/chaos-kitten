@@ -119,9 +119,13 @@ def _absolutize(document: Any, base_uri: str, *, remote: bool) -> Any:
         ref = node.get("$ref")
         if not isinstance(ref, str):
             continue
-        absolute = urljoin(base_uri, ref) if not ref.startswith(_REFUSED_PREFIX) else ref
-        if remote and _scheme(absolute) not in _REMOTE_SCHEMES and not absolute.startswith(
-            _REFUSED_PREFIX
+        absolute = (
+            urljoin(base_uri, ref) if not ref.startswith(_REFUSED_PREFIX) else ref
+        )
+        if (
+            remote
+            and _scheme(absolute) not in _REMOTE_SCHEMES
+            and not absolute.startswith(_REFUSED_PREFIX)
         ):
             absolute = _REFUSED_PREFIX + ref
         node["$ref"] = absolute
@@ -142,7 +146,9 @@ class _DocumentStore:
         max_documents: int,
     ) -> None:
         self.root = root
-        self.root_dir = Path(os.path.realpath(source_dir)) if source_dir is not None else None
+        self.root_dir = (
+            Path(os.path.realpath(source_dir)) if source_dir is not None else None
+        )
         if source_url:
             self.root_base: str | None = source_url
         elif self.root_dir is not None:
@@ -162,7 +168,9 @@ class _DocumentStore:
     def split(self, ref: str) -> tuple[str | None, str]:
         """Return ``(document uri or None for the root, fragment)``."""
         if ref.startswith(_REFUSED_PREFIX):
-            raise _RefFailure("documents fetched from the network may not reference local files")
+            raise _RefFailure(
+                "documents fetched from the network may not reference local files"
+            )
         uri, _, fragment = ref.partition("#")
         if uri == "":
             return None, fragment
@@ -213,14 +221,18 @@ class _DocumentStore:
 
     def _load_file(self, uri: str) -> Any:
         if self.root_dir is None:
-            raise _RefFailure("file references are only followed for specs loaded from disk")
+            raise _RefFailure(
+                "file references are only followed for specs loaded from disk"
+            )
         parts = urlsplit(uri)
         if parts.netloc not in ("", "localhost"):
             raise _RefFailure("file references to other hosts are refused")
         real = os.path.realpath(url2pathname(parts.path))
         root = str(self.root_dir)
         if os.path.commonpath([root, real]) != root:
-            raise _RefFailure("file reference points outside the spec directory; refused")
+            raise _RefFailure(
+                "file reference points outside the spec directory; refused"
+            )
         path = Path(real)
         if path.suffix.lower() not in _FILE_SUFFIXES:
             raise _RefFailure("only .json, .yaml and .yml files may be referenced")
@@ -228,7 +240,9 @@ class _DocumentStore:
             raise _RefFailure(f"more than {self.max_documents} referenced documents")
         try:
             data = read_file_bytes(path, max_bytes=self.max_bytes)
-            document = load_document_any(data, max_bytes=self.max_bytes, source=path.name)
+            document = load_document_any(
+                data, max_bytes=self.max_bytes, source=path.name
+            )
         except SpecError as exc:
             raise _RefFailure(str(exc)) from exc
         key = path.as_uri()
@@ -341,7 +355,11 @@ class RefResolver:
             )
 
     def _annotated(self, ref: str, resolved: Any) -> Any:
-        if not self._annotations or not isinstance(resolved, dict) or is_marker(resolved):
+        if (
+            not self._annotations
+            or not isinstance(resolved, dict)
+            or is_marker(resolved)
+        ):
             return resolved
         key = self._annotation_key(ref)
         extra = self._annotations.get(key) if key is not None else None
@@ -371,7 +389,9 @@ class RefResolver:
             raw_branches, branches = node.get(keyword), out.get(keyword)
             if not (isinstance(raw_branches, list) and isinstance(branches, list)):
                 continue
-            for index, (raw, branch) in enumerate(zip(raw_branches, branches, strict=False)):
+            for index, (raw, branch) in enumerate(
+                zip(raw_branches, branches, strict=False)
+            ):
                 if not (isinstance(raw, dict) and isinstance(raw.get("$ref"), str)):
                     continue
                 if not isinstance(branch, dict) or is_marker(branch):
@@ -397,10 +417,13 @@ class RefResolver:
             self._warn(f"ref:{ref}", f"$ref {ref!r} not resolved: {exc}")
         except ValueError:
             self._warn(
-                f"ref:{ref}", f"$ref {ref!r} not resolved: only JSON-pointer fragments are supported"
+                f"ref:{ref}",
+                f"$ref {ref!r} not resolved: only JSON-pointer fragments are supported",
             )
         except (KeyError, IndexError, TypeError):
-            self._warn(f"ref:{ref}", f"$ref {ref!r} not resolved: target does not exist")
+            self._warn(
+                f"ref:{ref}", f"$ref {ref!r} not resolved: target does not exist"
+            )
         return _MISSING
 
     def lookup(self, ref: str) -> Any:
@@ -479,14 +502,22 @@ class RefResolver:
         if not isinstance(node, (dict, list)):
             return node
         if depth > self.max_depth:
-            self._warn("depth", f"structure deeper than {self.max_depth} levels was truncated")
+            self._warn(
+                "depth", f"structure deeper than {self.max_depth} levels was truncated"
+            )
             return self._truncated(state, contextual=False)
-        if isinstance(node, dict) and not schema_map and isinstance(node.get("$ref"), str):
+        if (
+            isinstance(node, dict)
+            and not schema_map
+            and isinstance(node.get("$ref"), str)
+        ):
             return self._deref_ref(node, depth, stack, state)
         if not state.take():
             return self._truncated(state)
         if isinstance(node, list):
-            return [self._deref(v, depth + 1, stack, state, schema_map=False) for v in node]
+            return [
+                self._deref(v, depth + 1, stack, state, schema_map=False) for v in node
+            ]
         out: dict[str, Any] = {}
         for key, value in node.items():
             if not schema_map and (key in _DATA_KEYS or key.startswith("x-")):
@@ -504,7 +535,11 @@ class RefResolver:
         return out
 
     def _deref_ref(
-        self, node: dict[str, Any], depth: int, stack: tuple[str, ...], state: _DerefState
+        self,
+        node: dict[str, Any],
+        depth: int,
+        stack: tuple[str, ...],
+        state: _DerefState,
     ) -> Any:
         ref: str = node["$ref"]
         key = self._store.canonical(ref)
@@ -610,7 +645,9 @@ async def fetch_remote_documents(
             seen.add(uri)
             if _scheme(uri) in _REMOTE_SCHEMES:
                 if len(fetched) >= max_documents:
-                    warnings.append(f"not fetching {uri}: more than {max_documents} remote documents")
+                    warnings.append(
+                        f"not fetching {uri}: more than {max_documents} remote documents"
+                    )
                     continue
                 try:
                     text = await fetch(uri)
@@ -619,7 +656,9 @@ async def fetch_remote_documents(
                     warnings.append(f"remote $ref {uri} not loaded: {exc}")
                     continue
                 except Exception as exc:  # fetcher failures must not abort parsing
-                    warnings.append(f"remote $ref {uri} not loaded: {type(exc).__name__}: {exc}")
+                    warnings.append(
+                        f"remote $ref {uri} not loaded: {type(exc).__name__}: {exc}"
+                    )
                     continue
                 fetched[uri] = store.add_remote(uri, loaded)
                 queue.append(fetched[uri])

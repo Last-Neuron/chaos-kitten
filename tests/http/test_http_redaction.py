@@ -113,7 +113,10 @@ def test_aws_keys_and_private_keys_masked() -> None:
 
 def test_redact_header_keeps_scheme() -> None:
     r = Redactor()
-    assert r.redact_header("Authorization", "Bearer abc", credential=True) == f"Bearer {REDACTED}"
+    assert (
+        r.redact_header("Authorization", "Bearer abc", credential=True)
+        == f"Bearer {REDACTED}"
+    )
     assert r.redact_header("X-Api-Key", "k123", credential=True) == REDACTED
     assert r.redact_header("X-Forwarded-For", "1.2.3.4") == "1.2.3.4"
 
@@ -121,7 +124,9 @@ def test_redact_header_keeps_scheme() -> None:
 def test_redact_spec_masks_secrets_but_returns_same_object_when_clean() -> None:
     secret = "topsecretpassword"
     r = Redactor([secret])
-    clean = RequestSpec(method="POST", path="/x", body=JsonBody(value={"q": "' OR 1=1--"}))
+    clean = RequestSpec(
+        method="POST", path="/x", body=JsonBody(value={"q": "' OR 1=1--"})
+    )
     assert r.redact_spec(clean) is clean
     dirty = RequestSpec(
         method="POST",
@@ -133,8 +138,12 @@ def test_redact_spec_masks_secrets_but_returns_same_object_when_clean() -> None:
     red = r.redact_spec(dirty)
     assert secret not in red.model_dump_json()
     assert red.body is not None and red.body.value["user"] == "admin"  # type: ignore[union-attr]
-    form = r.redact_spec(RequestSpec(method="POST", path="/", body=FormBody(fields=[("p", secret)])))
-    raw = r.redact_spec(RequestSpec(method="POST", path="/", body=RawBody(content=f"<p>{secret}</p>")))
+    form = r.redact_spec(
+        RequestSpec(method="POST", path="/", body=FormBody(fields=[("p", secret)]))
+    )
+    raw = r.redact_spec(
+        RequestSpec(method="POST", path="/", body=RawBody(content=f"<p>{secret}</p>"))
+    )
     assert secret not in form.model_dump_json() and secret not in raw.model_dump_json()
 
 
@@ -153,7 +162,10 @@ def test_redact_record() -> None:
 
 def test_config_secrets_collects_everything() -> None:
     cfg = make_config(
-        target={"base_url": "http://api.test", "headers": {"Authorization": "Bearer statictoken", "X-Tenant": "acme"}},
+        target={
+            "base_url": "http://api.test",
+            "headers": {"Authorization": "Bearer statictoken", "X-Tenant": "acme"},
+        },
         auth={
             "identities": {
                 "default": {"type": "bearer", "token": "tok-default-123"},
@@ -168,7 +180,10 @@ def test_config_secrets_collects_everything() -> None:
                 },
                 "l": {
                     "type": "login",
-                    "login": {"path": "/login", "body": {"user": "u", "password": "loginpassword"}},
+                    "login": {
+                        "path": "/login",
+                        "body": {"user": "u", "password": "loginpassword"},
+                    },
                     "totp_secret": "JBSWY3DPEHPK3PXP",
                 },
             }

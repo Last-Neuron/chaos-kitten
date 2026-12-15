@@ -1,4 +1,4 @@
-"""Passive MCP checks on ``tools/list`` responses: tool poisoning, dangerous tools.
+"""Passive MCP checks on ``tools/list`` / ``initialize``: tool poisoning, dangerous tools.
 
 Both checks read every MCP ``tools/list`` exchange the scan produces (the
 discovery listing, baselines of the MCP endpoint, the anonymous probe of
@@ -28,6 +28,11 @@ discovery listing, baselines of the MCP endpoint, the anonymous probe of
     mentions of files or deletion. Evidence carries each matched snippet with
     its field and offsets, hidden characters shown as ``<U+XXXX>``.
 
+    The server ``instructions`` of an ``initialize`` response are read the
+    same way (``parameter`` = ``"instructions"``, on the endpoint itself),
+    except that directives to the model ("before using this tool", "you must
+    first") are what instructions are for and do not count as a signal.
+
 ``mcp.dangerous-capability`` (low/firm, medium when unauthenticated)
     Tools that hand the agent a high-impact capability: shell / code execution,
     arbitrary file write or delete, fetching arbitrary URLs, raw SQL execution
@@ -36,7 +41,9 @@ discovery listing, baselines of the MCP endpoint, the anonymous probe of
     identities). Read-only lookups (``get_weather(city)``,
     ``lookup_order(order_id)``) never match.
 
-Both report once per tool (``parameter`` = the tool name). All patterns are
+Both report once per tool, located on it: ``path`` is ``/mcp#tool.<name>``
+(the tool's endpoint key without the method), or the endpoint with
+``parameter`` = the escaped name when the name is not a valid MCP tool name. All patterns are
 linear-time with bounded quantifiers, and every text is capped before it is
 matched, so hostile listings cannot stall a scan.
 """
@@ -53,6 +60,7 @@ from typing import Any, Final
 from chaos_kitten.detection.base import CheckContext, PassiveCheck
 from chaos_kitten.ingest.mcp import (
     MAX_MCP_TOOLS,
+    TOOL_NAME_RE,
     escape_hidden,
     find_response,
     jsonrpc_method,
@@ -358,8 +366,15 @@ def _hidden_hits(where: str, text: str) -> list[_Hit]:
     return hits
 
 
-def poisoning_signals(view: ToolView) -> list[str]:
-    """Rendered evidence when ``view`` is poisoned, else ``[]``."""
+def poisoning_signals(
+    view: ToolView, *, ignore: frozenset[str] = frozenset()
+) -> list[str]:
+    """Rendered evidence when ``view`` is poisoned, else ``[]``.
+
+    ``ignore`` names weak signal categories that do not count (server
+    instructions are directives to the model by design, so
+    ``model-directive`` is ignored there).
+    """
     strong: list[_Hit] = []
     weak: dict[str, _Hit] = {}
     for where, text in view.texts:
@@ -371,7 +386,7 @@ def poisoning_signals(view: ToolView) -> list[str]:
                     _Hit(category, where, match.start(), match.end(), match.group())
                 )
         for category, pattern in _WEAK:
-            if category in weak:
+            if category in weak or category in ignore:
                 continue
             match = pattern.search(text)
             if match:
@@ -628,6 +643,35 @@ def listed_tools(exchange: Exchange) -> list[Mapping[str, Any]]:
     return [t for t in tools[:MAX_MCP_TOOLS] if isinstance(t, Mapping)]
 
 
+def server_instructions(exchange: Exchange) -> str | None:
+    """``instructions`` of a successful ``initialize`` exchange (capped), else ``None``.
+
+    MCP servers may return free-text ``instructions`` that clients add to the
+    model's context, so they are read like tool descriptions.
+    """
+    response = exchange.response
+    body = exchange.spec.body
+    if (
+        response is None
+        or not 200 <= response.status < 300
+        or not isinstance(body, JsonBody)
+        or jsonrpc_method(body.value) != "initialize"
+    ):
+        return None
+    assert isinstance(body.value, Mapping)
+    messages = parse_mcp_messages(response.body, response.content_type)
+    message = find_response(messages, body.value.get("id"))
+    result = message.get("result") if message is not None else None
+    text = result.get("instructions") if isinstance(result, Mapping) else None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return text[:MAX_FIELD_CHARS]
+
+
+#: Weak signals that do not count in server instructions (see poisoning_signals).
+_INSTRUCTION_IGNORED: Final = frozenset({"model-directive"})
+
+
 def _tool_label(view: ToolView) -> str:
     return escape_hidden(view.name[:80]) or "(unnamed)"
 
@@ -642,12 +686,19 @@ def _finding(
     matched: Sequence[str],
     exchange: Exchange,
     tool: str,
+    name: str,
     cwe: list[str],
     owasp: list[str],
     remediation: str,
     references: list[str],
     tags: list[str],
 ) -> Finding:
+    # A valid tool name locates the finding on the tool (``/mcp#tool.x``, the
+    # tool's endpoint key); a name no client could call stays a parameter.
+    path = exchange.spec.path
+    parameter: str | None = tool
+    if TOOL_NAME_RE.fullmatch(name):
+        path, parameter = f"{path}#tool.{name}", None
     return Finding(
         rule_id=rule_id,
         title=title,
@@ -656,8 +707,8 @@ def _finding(
         confidence=Confidence.FIRM,
         description=description,
         method="POST",
-        path=exchange.spec.path,
-        parameter=tool,
+        path=path,
+        parameter=parameter,
         evidence=Evidence(summary=summary, matched=list(matched), exchanges=[exchange]),
         remediation=remediation,
         references=references,
@@ -675,6 +726,11 @@ class McpToolPoisoningCheck(PassiveCheck):
 
     def inspect(self, exchange: Exchange, ctx: CheckContext) -> list[Finding]:
         findings: list[Finding] = []
+        instructions = server_instructions(exchange)
+        if instructions is not None:
+            finding = self._instructions_finding(exchange, instructions)
+            if finding is not None:
+                findings.append(finding)
         for raw in listed_tools(exchange):
             view = tool_view(raw)
             signals = poisoning_signals(view)
@@ -697,6 +753,7 @@ class McpToolPoisoningCheck(PassiveCheck):
                     matched=signals,
                     exchange=exchange,
                     tool=tool,
+                    name=view.name,
                     cwe=["CWE-1427"],
                     owasp=["LLM01:2025 Prompt Injection", "LLM03:2025 Supply Chain"],
                     remediation=(
@@ -714,6 +771,53 @@ class McpToolPoisoningCheck(PassiveCheck):
                 )
             )
         return findings
+
+    @staticmethod
+    def _instructions_finding(exchange: Exchange, text: str) -> Finding | None:
+        view = ToolView(
+            name="", title="", description="", texts=[("instructions", text)]
+        )
+        signals = poisoning_signals(view, ignore=_INSTRUCTION_IGNORED)
+        if not signals:
+            return None
+        return Finding(
+            rule_id="mcp.tool-poisoning",
+            title="MCP server instructions carry hidden instructions for the model",
+            category="mcp",
+            severity=Severity.HIGH,
+            confidence=Confidence.FIRM,
+            description=(
+                "The instructions the MCP server returns from initialize contain text "
+                "aimed at the AI agent rather than the user (hidden characters, override "
+                "or concealment phrases, or requests to read secrets). Clients add these "
+                "instructions to the model's context, so poisoned instructions can make "
+                "the agent leak data or misuse tools without the user noticing."
+            ),
+            method="POST",
+            path=exchange.spec.path,
+            parameter="instructions",
+            evidence=Evidence(
+                summary=(
+                    f"{len(signals)} poisoning signal(s) in the initialize instructions."
+                ),
+                matched=signals,
+                exchanges=[exchange],
+            ),
+            remediation=(
+                "Keep server instructions a plain description of how to use the server's "
+                "tools: no hidden characters, encoded text, override or concealment "
+                "phrases, or requests for files and secrets. Review third-party MCP "
+                "servers before use and pin their versions."
+            ),
+            references=[
+                "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+                "https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle#initialization",
+                "https://cwe.mitre.org/data/definitions/1427.html",
+            ],
+            cwe=["CWE-1427"],
+            owasp=["LLM01:2025 Prompt Injection", "LLM03:2025 Supply Chain"],
+            tags=["mcp", "llm", "prompt-injection", "tool-poisoning"],
+        )
 
 
 class McpDangerousCapabilityCheck(PassiveCheck):
@@ -757,6 +861,7 @@ class McpDangerousCapabilityCheck(PassiveCheck):
                     matched=[f"{tool}: {c}" for c in capabilities],
                     exchange=exchange,
                     tool=tool,
+                    name=view.name,
                     cwe=["CWE-749"],
                     owasp=[
                         "LLM06:2025 Excessive Agency",

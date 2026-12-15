@@ -115,14 +115,14 @@ What was tested on one endpoint.
 
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
-| `key` | string | yes | `METHOD /path`, for example `GET /users/{id}`. |
+| `key` | string | yes | `METHOD /path`, for example `GET /users/{id}`. GraphQL operations and MCP tools share one HTTP endpoint and add a suffix: `POST /graphql#query.user`, `POST /mcp#tool.lookup_order` (the MCP server itself is `POST /mcp`). |
 | `method` | string | yes | HTTP method. |
-| `path` | string | yes | Path template. |
+| `path` | string | yes | Path template (for an MCP tool, the MCP endpoint). |
 | `requires_auth` | boolean | no | Whether the spec says the endpoint needs credentials. |
 | `requests` | integer | no | Requests sent to this endpoint. |
 | `attack_cases` | integer | no | Attack cases run against it. |
 | `findings` | integer | no | Findings on it. |
-| `skipped_reason` | string \| null | no | Why it was not tested, if it was skipped. |
+| `skipped_reason` | string \| null | no | Why it was not tested, if it was skipped, for example `destructive operation skipped (enable safety.destructive_mode / --allow-destructive to test it)` or, for an MCP tool that is not provably read-only in safe mode, `mcp tool may change state; use --allow-destructive`. |
 | `notes` | list of string | no | Short notes from the optional phases (fuzz, stateful, race): what was tested and why a test was skipped. |
 
 ### `Finding`
@@ -134,20 +134,20 @@ One security issue.
 | `id` | string | no | Stable fingerprint of rule, method, path, location and parameter. The same issue keeps the same id across scans. |
 | `rule_id` | string | yes | Rule that fired, see the [rules reference](rules.md). |
 | `title` | string | yes | Short title. |
-| `category` | string | yes | Profile category, for example `injection`. |
+| `category` | string | yes | Finding category, for example `injection`; `llm` for prompt injection and `mcp` for MCP server findings. |
 | `severity` | `info` \| `low` \| `medium` \| `high` \| `critical` | yes | `info`, `low`, `medium`, `high` or `critical`. |
 | `confidence` | `tentative` \| `firm` \| `certain` | no | `tentative`, `firm` or `certain`. |
 | `description` | string | no | What was found and why it matters. |
 | `method` | string \| null | no | HTTP method. `null` for host-wide findings. |
-| `path` | string \| null | no | Path template. `null` for host-wide findings. |
-| `parameter` | string \| null | no | Injected parameter, if any. |
+| `path` | string \| null | no | Path template. `null` for host-wide findings. A finding about one MCP tool carries the tool: `/mcp#tool.lookup_order`. |
+| `parameter` | string \| null | no | Injected parameter, if any. MCP tool arguments are `params.arguments.<name>`. |
 | `location` | `path` \| `query` \| `header` \| `cookie` \| `body` \| null | no | Where the parameter lives: `path`, `query`, `header`, `cookie`, `body`. |
 | `payload` | string \| null | no | The payload that triggered the finding, if any. |
 | `evidence` | object | yes | Proof, see `Evidence`. |
 | `remediation` | string | no | How to fix it. |
 | `references` | list of string | no | Links for further reading. |
 | `cwe` | list of string | no | CWE ids, for example `CWE-89`. |
-| `owasp` | list of string | no | OWASP API Top 10 ids, for example `API1:2023`. |
+| `owasp` | list of string | no | OWASP ids with their names: API Security Top 10 (`API1:2023`), Top 10 (`A03:2021`) and Top 10 for LLM Applications (`LLM01:2025`). |
 | `profile_id` | string \| null | no | Profile that produced the finding. |
 | `poc` | string \| null | no | A `curl` command that reproduces it, with credentials replaced by placeholders. |
 | `tags` | list of string | no | Free-form tags, for example `ai-triaged`. |

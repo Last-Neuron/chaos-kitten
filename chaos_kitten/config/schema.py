@@ -77,7 +77,8 @@ class TargetConfig(_Section):
     )
     spec_format: Literal["auto", "openapi", "postman", "graphql"] = "auto"
     graphql_endpoint: str | None = Field(
-        default=None, description="GraphQL endpoint path for introspection, e.g. /graphql."
+        default=None,
+        description="GraphQL endpoint path for introspection, e.g. /graphql.",
     )
     postman_environment: str | None = None
     allow_remote_refs: bool = Field(
@@ -176,7 +177,10 @@ class IdentityConfig(_Section):
         missing = [f for f in need.get(self.type, ()) if not getattr(self, f)]
         if missing:
             raise ValueError(f"auth type {self.type!r} requires: {', '.join(missing)}")
-        if self.type == "api_key" and self.location in (ParamLocation.PATH, ParamLocation.BODY):
+        if self.type == "api_key" and self.location in (
+            ParamLocation.PATH,
+            ParamLocation.BODY,
+        ):
             raise ValueError("api_key location must be header, query or cookie")
         return self
 
@@ -218,7 +222,9 @@ class RetryConfig(_Section):
 class ExecutorConfig(_Section):
     max_concurrency: int = Field(default=5, ge=1, le=256)
     per_host_concurrency: int = Field(default=5, ge=1, le=256)
-    rate_limit: float = Field(default=10.0, gt=0, description="Requests per second per host.")
+    rate_limit: float = Field(
+        default=10.0, gt=0, description="Requests per second per host."
+    )
     burst: int = Field(default=10, ge=1)
     timeout: TimeoutConfig = Field(default_factory=TimeoutConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)
@@ -227,7 +233,9 @@ class ExecutorConfig(_Section):
     max_redirects: int = Field(default=5, ge=0, le=20)
     verify_tls: bool = True
     ca_bundle: str | None = None
-    proxy: str | None = Field(default=None, description="e.g. http://127.0.0.1:8080 for Burp/ZAP.")
+    proxy: str | None = Field(
+        default=None, description="e.g. http://127.0.0.1:8080 for Burp/ZAP."
+    )
     http2: bool = False
     user_agent: str | None = None
 
@@ -250,7 +258,8 @@ class SafetyConfig(_Section):
     max_requests: int | None = Field(default=10_000, ge=1)
     max_duration: float | None = Field(default=None, gt=0, description="Seconds.")
     exclude_paths: list[str] = Field(
-        default_factory=list, description="Glob patterns of paths never to touch, e.g. /logout."
+        default_factory=list,
+        description="Glob patterns of paths never to touch, e.g. /logout.",
     )
     dry_run: bool = False
 
@@ -267,11 +276,13 @@ class ScanConfig(_Section):
     )
     exclude_profiles: list[str] = Field(default_factory=list)
     profile_dirs: list[str] = Field(
-        default_factory=list, description="Extra directories with custom attack profiles."
+        default_factory=list,
+        description="Extra directories with custom attack profiles.",
     )
     intensity: Intensity = "medium"
     include_endpoints: list[str] = Field(
-        default_factory=list, description="Glob patterns like 'GET /api/*' or '/users/*'."
+        default_factory=list,
+        description="Glob patterns like 'GET /api/*' or '/users/*'.",
     )
     exclude_endpoints: list[str] = Field(default_factory=list)
     passive_checks: bool = True
@@ -279,7 +290,9 @@ class ScanConfig(_Section):
     bola_checks: bool = True
     mass_assignment_checks: bool = True
     cors_checks: bool = True
-    fuzz: bool = Field(default=False, description="Schema-aware negative fuzzing (chaos mode).")
+    fuzz: bool = Field(
+        default=False, description="Schema-aware negative fuzzing (chaos mode)."
+    )
     fuzz_level: int = Field(default=3, ge=1, le=5)
     stateful: bool = Field(default=False, description="Multi-step state-machine tests.")
     race: bool = Field(default=False, description="Concurrency/race-condition bursts.")
@@ -301,7 +314,9 @@ class LLMConfig(_Section):
     base_url: str | None = None
     temperature: float = Field(default=0.2, ge=0, le=2)
     timeout: float = Field(default=60.0, gt=0)
-    max_calls: int = Field(default=50, ge=0, description="Hard budget of LLM calls per scan.")
+    max_calls: int = Field(
+        default=50, ge=0, description="Hard budget of LLM calls per scan."
+    )
     augment_planning: bool = True
     triage_findings: bool = True
 
@@ -319,7 +334,8 @@ class ReportingConfig(_Section):
     formats: list[ReportFormat] = Field(default_factory=_default_formats)
     output_dir: str = "./chaos-kitten-reports"
     fail_on: Severity | None = Field(
-        default=None, description="Exit non-zero when a finding is at or above this severity."
+        default=None,
+        description="Exit non-zero when a finding is at or above this severity.",
     )
     min_confidence: Literal["tentative", "firm", "certain"] = "tentative"
     include_poc: bool = True
@@ -353,7 +369,9 @@ class ChaosKittenConfig(_Section):
         try:
             scope = ScopePolicy.from_config(self)
         except ChaosKittenError as exc:
-            raise ValueError(f"cannot check MCP endpoints against the scope: {exc}") from exc
+            raise ValueError(
+                f"cannot check MCP endpoints against the scope: {exc}"
+            ) from exc
         for url in absolute:
             decision = scope.check(url)
             if not decision.allowed:

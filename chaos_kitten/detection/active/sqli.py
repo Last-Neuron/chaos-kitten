@@ -19,7 +19,11 @@ rate-limited — is never flagged:
   non-matching control and the true branch must succeed differently. The pair
   must reproduce over interleaved rounds against a stable reference, and
   quota / gateway / auth-failure answers (429, 502-504, 401 …) are never
-  read as the false branch (:mod:`.differential`) → firm.
+  read as the false branch (:mod:`.differential`) → firm. Skipped when the
+  error phase showed the input to be inert: every error payload — they
+  include replace-mode tautologies and contradictions — was answered like the
+  baseline (same status, same body with reflections removed), so no appended
+  condition can produce a differential.
 * **time-based** — only at ``intensity=high``: an appended ``AND SLEEP(n)`` /
   ``pg_sleep`` / ``WAITFOR`` probe reproduces an ``n``-second delay twice while
   a zero-delay control does not → firm.
@@ -30,22 +34,24 @@ writes, deletes or stacks a data-modifying statement.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal
 
 from chaos_kitten.detection.active.differential import (
     Outcome,
+    Sample,
     confirm_differential,
+    same_answer,
     stable_reference,
     usable,
 )
 from chaos_kitten.detection.base import (
     ActiveCheck,
     CheckContext,
+    effective_text,
     make_finding,
     payload_text,
     response_status,
-    response_text,
 )
 from chaos_kitten.detection.signatures import SignatureHit, find_sql_syntax_errors
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
@@ -54,7 +60,7 @@ from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.surface import Endpoint
-from chaos_kitten.planning.requests import inject
+from chaos_kitten.planning.requests import inject, point_value
 
 InjectMode = Literal["append", "replace"]
 
@@ -78,8 +84,20 @@ _OR_QUOTED = _BooleanProbe("' OR '1'='1'-- -", "' OR '1'='2'-- -", "replace", "o
 _OR_NUMERIC = _BooleanProbe("' OR 1=1-- -", "' OR 1=2-- -", "replace", "or")
 
 #: Probe order per injection-point type: the context-matching AND pair first.
-_NUMERIC_PROBES: Final = (_AND_NUMERIC, _AND_QUOTED, _OR_QUOTED, _OR_NUMERIC, _AND_DOUBLE_QUOTED)
-_STRING_PROBES: Final = (_AND_QUOTED, _OR_QUOTED, _AND_NUMERIC, _OR_NUMERIC, _AND_DOUBLE_QUOTED)
+_NUMERIC_PROBES: Final = (
+    _AND_NUMERIC,
+    _AND_QUOTED,
+    _OR_QUOTED,
+    _OR_NUMERIC,
+    _AND_DOUBLE_QUOTED,
+)
+_STRING_PROBES: Final = (
+    _AND_QUOTED,
+    _OR_QUOTED,
+    _AND_NUMERIC,
+    _OR_NUMERIC,
+    _AND_DOUBLE_QUOTED,
+)
 
 #: Time-based probes, appended to the original value. ``AND`` (not ``OR``) so
 #: the delay applies to the matching row(s) only, never once per table row.
@@ -120,6 +138,35 @@ def _control_value(case: AttackCase, point: InjectionPoint) -> str:
     return "ck" + stable_id(case.id, "sqli-control", length=10)
 
 
+#: Error-phase answers needed before the input may be judged inert.
+_MIN_INERT_ANSWERS: Final = 3
+
+
+@dataclass
+class _ErrorProbe:
+    """What the error-based phase learnt, reused by the boolean phase."""
+
+    answers: list[Sample] = field(default_factory=list)
+    control: tuple[RequestSpec, Exchange] | None = None
+
+    def inert(self, baseline: Exchange | None, original: str | None) -> bool:
+        """Every error payload was answered like the baseline (reflections ignored).
+
+        Each answer has its payload's reflections removed and the baseline its
+        ``original`` value's, so an endpoint that merely echoes the input is
+        still inert. Needs a usable baseline and at least
+        :data:`_MIN_INERT_ANSWERS` usable answers; any failed, throttled or
+        different answer means no.
+        """
+        if not usable(baseline) or len(self.answers) < _MIN_INERT_ANSWERS:
+            return False
+        assert baseline is not None
+        reference = Sample(baseline, (original,) if original else ())
+        return all(
+            usable(a.exchange) and same_answer(a, reference) for a in self.answers
+        )
+
+
 class SqliCheck(ActiveCheck):
     id = "sqli"
     name = "SQL Injection"
@@ -136,14 +183,23 @@ class SqliCheck(ActiveCheck):
         if point is None:
             return []
         baseline = ctx.baseline(case.endpoint_key)
+        probe = _ErrorProbe()
 
-        error = await self._error_based(case, endpoint, profile, ctx, baseline)
+        error = await self._error_based(case, endpoint, profile, ctx, baseline, probe)
         if error is not None:
             return [error]
 
-        boolean = await self._boolean_based(case, endpoint, profile, ctx, baseline)
-        if boolean is not None:
-            return [boolean]
+        # The error payloads include replace-mode tautologies and contradictions
+        # (' OR '1'='1, ' AND '1'='2, 1 OR 1=1 ...). When every one of them was
+        # answered exactly like the baseline, the value demonstrably does not
+        # influence the answer, and the boolean probes (the same conditions,
+        # appended) cannot produce a differential either.
+        if not probe.inert(baseline, point_value(case.base_request, point)):
+            boolean = await self._boolean_based(
+                case, endpoint, profile, ctx, baseline, probe.control
+            )
+            if boolean is not None:
+                return [boolean]
 
         if ctx.intensity == "high":
             timed = await self._time_based(case, endpoint, profile, ctx, baseline)
@@ -160,10 +216,13 @@ class SqliCheck(ActiveCheck):
         profile: AttackProfile,
         ctx: CheckContext,
         baseline: Exchange | None,
+        probe: _ErrorProbe,
     ) -> Finding | None:
         point = case.injection
         assert point is not None
-        base_labels = {h.label for h in find_sql_syntax_errors(response_text(baseline))}
+        base_labels = {
+            h.label for h in find_sql_syntax_errors(effective_text(baseline))
+        }
         payloads = [
             payload_text(p.value)
             for p in profile.payloads
@@ -173,6 +232,7 @@ class SqliCheck(ActiveCheck):
         control_ex: Exchange | None = None
         for value in payloads[: ctx.max_payloads()]:
             attack = await ctx.send(inject(case.base_request, point, value))
+            probe.answers.append(Sample(attack, (value,)))
             hits = _new_syntax_hits(attack, base_labels)
             if not hits:
                 continue
@@ -180,10 +240,16 @@ class SqliCheck(ActiveCheck):
             # same error: otherwise the request shape (a replayed unique field,
             # a broken query on every change) is the cause, not the payload.
             if control_labels is None:
-                control_ex = await ctx.send(inject(case.base_request, point, _control_value(case, point)))
+                control_spec = inject(
+                    case.base_request, point, _control_value(case, point)
+                )
+                control_ex = await ctx.send(control_spec)
+                probe.control = (control_spec, control_ex)
                 if control_ex.response is None:
                     return None  # cannot tell the payload from the request shape
-                control_labels = {h.label for h in find_sql_syntax_errors(response_text(control_ex))}
+                control_labels = {
+                    h.label for h in find_sql_syntax_errors(effective_text(control_ex))
+                }
             hits = [h for h in hits if h.label not in control_labels]
             if not hits:
                 continue
@@ -232,6 +298,7 @@ class SqliCheck(ActiveCheck):
         profile: AttackProfile,
         ctx: CheckContext,
         baseline: Exchange | None,
+        control: tuple[RequestSpec, Exchange] | None = None,
     ) -> Finding | None:
         point = case.injection
         assert point is not None
@@ -243,7 +310,8 @@ class SqliCheck(ActiveCheck):
             return None
         probes = _NUMERIC_PROBES if _is_numeric(point) else _STRING_PROBES
         budget = max(2, ctx.max_payloads() // 2)
-        control: tuple[RequestSpec, Exchange] | None = None
+        if control is not None and not usable(control[1]):
+            control = None  # the error phase's control is reused only if usable
         for probe in probes[:budget]:
             true_spec = inject(case.base_request, point, probe.true, mode=probe.mode)
             false_spec = inject(case.base_request, point, probe.false, mode=probe.mode)
@@ -260,7 +328,9 @@ class SqliCheck(ActiveCheck):
                 )
             else:
                 if control is None:
-                    control_spec = inject(case.base_request, point, _control_value(case, point))
+                    control_spec = inject(
+                        case.base_request, point, _control_value(case, point)
+                    )
                     control = (control_spec, await ctx.send(control_spec))
                 control_spec, control_ex = control
                 control_value = _control_value(case, point)
@@ -335,12 +405,18 @@ class SqliCheck(ActiveCheck):
         threshold_ms = _TIME_SECONDS * 1000 * 0.8
 
         def spec_for(template: str, seconds: int) -> RequestSpec:
-            spec = inject(case.base_request, point, template.format(n=seconds), mode="append")
+            spec = inject(
+                case.base_request, point, template.format(n=seconds), mode="append"
+            )
             return spec.model_copy(update={"retry": False})
 
         for template in templates:
             first = await ctx.send(spec_for(template, _TIME_SECONDS))
-            if not usable(first) or first.response is None or first.response.elapsed_ms < threshold_ms:
+            if (
+                not usable(first)
+                or first.response is None
+                or first.response.elapsed_ms < threshold_ms
+            ):
                 continue  # not delayed: cheapest possible negative
             control_ex = await ctx.send(spec_for(template, 0))
             second = await ctx.send(spec_for(template, _TIME_SECONDS))
@@ -378,14 +454,13 @@ class SqliCheck(ActiveCheck):
         return None
 
 
-
 def _new_syntax_hits(exchange: Exchange, base_labels: set[str]) -> list[SignatureHit]:
     """Parser-level SQL errors in ``exchange`` that the baseline does not show."""
     if exchange.response is None:
         return []
     return [
         h
-        for h in find_sql_syntax_errors(response_text(exchange))
+        for h in find_sql_syntax_errors(effective_text(exchange))
         if h.label not in base_labels
     ]
 

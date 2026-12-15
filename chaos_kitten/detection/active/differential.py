@@ -222,7 +222,10 @@ async def confirm_differential(
         if not usable(true_ex) or not usable(false_ex):
             return DifferentialResult(Outcome.INCONCLUSIVE)
         verdict = _round_verdict(
-            mode, Sample(true_ex, tuple(true_strip)), Sample(false_ex, tuple(false_strip)), ref
+            mode,
+            Sample(true_ex, tuple(true_strip)),
+            Sample(false_ex, tuple(false_strip)),
+            ref,
         )
         if verdict is not Outcome.CONFIRMED:
             return DifferentialResult(verdict)
@@ -240,7 +243,9 @@ def stable_reference(first: Exchange | None, second: Exchange) -> bool:
     """Whether two answers to the same benign request agree (status and body)."""
     if not usable(first) or not usable(second):
         return False
-    assert first is not None and first.response is not None and second.response is not None
+    assert (
+        first is not None and first.response is not None and second.response is not None
+    )
     if first.response.status != second.response.status:
         return False
     return _ratio(first.response.body or "", second.response.body or "") >= SAME_RATIO

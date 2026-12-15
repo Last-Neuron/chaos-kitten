@@ -5,6 +5,7 @@
  * strings (secret *types*, never the secrets), curl PoCs with `$TOKEN`.
  */
 import type { EndpointCoverage, Finding, SpecPreview } from "../types";
+import { assistantCoverage, llmFindings } from "./agentic";
 import { coverage, curl, exchange, finding, iso } from "./builders";
 
 export const DEMO_TARGET = "http://localhost:5000";
@@ -33,6 +34,7 @@ export function demoCoverage(): EndpointCoverage[] {
     coverage("GET", "/api/admin/users", true),
     coverage("DELETE", "/api/admin/users/{id}", true, "destructive mode is off (DELETE requests are never sent)"),
     coverage("GET", "/api/health", false),
+    ...assistantCoverage(),
   ];
 }
 
@@ -50,7 +52,7 @@ export interface PlannedFinding {
  * All findings for a full medium-intensity scan of the lab.
  * `t0` is the scan start (ms since epoch); timestamps are offsets from it.
  */
-export function demoFindings(base: string, t0: number, durationMs: number): PlannedFinding[] {
+export function demoFindings(base: string, t0: number, durationMs: number, opts: { mcpTools?: boolean } = {}): PlannedFinding[] {
   const at = (phase: "baseline" | "active", frac: number) =>
     t0 + durationMs * (phase === "baseline" ? 0.03 + frac * 0.15 : 0.22 + frac * 0.72);
   const list: PlannedFinding[] = [];
@@ -1099,6 +1101,8 @@ export function demoFindings(base: string, t0: number, durationMs: number): Plan
     }),
   );
 
+  // The "Whiskers" assistant: prompt injection + system-prompt leakage (LLM01/LLM07:2025).
+  list.push(...llmFindings(base, t0, durationMs, { toolsInSurface: opts.mcpTools === true }));
   return list;
 }
 
@@ -1138,6 +1142,8 @@ export function demoSpecPreview(base: string = DEMO_TARGET): SpecPreview {
       ep("GET", "/api/admin/users", "Admin: list users", true),
       ep("DELETE", "/api/admin/users/{id}", "Admin: delete a user", true, [p("id", "path", true)]),
       ep("GET", "/api/health", "Health check", false),
+      ep("POST", "/api/assistant/chat", "Chat with Whiskers, the AI support assistant", false, [p("message", "body", true)]),
+      ep("POST", "/api/assistant/faq", "Ask the FAQ bot a question", false, [p("question", "body", true)]),
     ],
     warnings: [],
   };

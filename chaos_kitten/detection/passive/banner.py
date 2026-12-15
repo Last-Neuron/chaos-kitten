@@ -53,7 +53,10 @@ class BannerCheck(PassiveCheck):
                 method=None,
                 path=None,
                 cwe=["CWE-200"],
-                owasp=["API8:2023 Security Misconfiguration", "A05:2021 Security Misconfiguration"],
+                owasp=[
+                    "API8:2023 Security Misconfiguration",
+                    "A05:2021 Security Misconfiguration",
+                ],
                 remediation="Suppress or genericise Server/X-Powered-By headers at the proxy or framework.",
                 references=["https://cwe.mitre.org/data/definitions/200.html"],
                 tags=["banner", "disclosure"],

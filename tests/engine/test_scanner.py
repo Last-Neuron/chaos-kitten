@@ -202,7 +202,9 @@ def test_invalid_scan_id_is_rejected() -> None:
 
 def test_event_bus_of_another_scan_is_rejected() -> None:
     with pytest.raises(ValueError, match="belongs to scan"):
-        ScanEngine(make_config(), scan_id="mine", events=EventBus("theirs"), persist=False)
+        ScanEngine(
+            make_config(), scan_id="mine", events=EventBus("theirs"), persist=False
+        )
     bus = EventBus()
     engine = ScanEngine(make_config(), scan_id="mine", events=bus, persist=False)
     assert bus.scan_id == "mine" and engine.events is bus

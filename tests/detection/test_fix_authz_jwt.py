@@ -35,7 +35,11 @@ def _b64(data: bytes) -> str:
 
 
 def make_jwt(secret: str, alg: str = "HS256", sub: str = "alice") -> str:
-    digest = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}[alg]
+    digest = {
+        "HS256": hashlib.sha256,
+        "HS384": hashlib.sha384,
+        "HS512": hashlib.sha512,
+    }[alg]
     head = _b64(json.dumps({"alg": alg, "typ": "JWT"}).encode())
     body = _b64(json.dumps({"sub": sub, "role": "user"}).encode())
     sig = _b64(hmac.new(secret.encode(), f"{head}.{body}".encode(), digest).digest())
@@ -62,7 +66,9 @@ LOGIN_AUTH = {
 def _alg(token: str) -> str | None:
     try:
         head = token.split(".")[0]
-        return str(json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))["alg"])
+        return str(
+            json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))["alg"]
+        )
     except Exception:  # noqa: BLE001
         return None
 
@@ -133,8 +139,16 @@ class TestLiveTokens:
             make_endpoint("GET", "/api/profile", requires_auth=True),
             lookup=lookup,
         )
-        assert sorted(f.rule_id for f in findings) == ["jwt.alg_none", "jwt.weak_secret"]
-        forged = [r for r in api.seen if r.url.path == "/api/profile" and r.headers.get("x-auth") != f"Token {WEAK}"]
+        assert sorted(f.rule_id for f in findings) == [
+            "jwt.alg_none",
+            "jwt.weak_secret",
+        ]
+        forged = [
+            r
+            for r in api.seen
+            if r.url.path == "/api/profile"
+            and r.headers.get("x-auth") != f"Token {WEAK}"
+        ]
         assert forged, "forged tokens were sent"
         for request in forged:
             # The identity's own header and prefix, and no stray Authorization header.
@@ -153,7 +167,11 @@ class TestLiveTokens:
 
     async def test_header_api_key_jwt_uses_its_header_without_prefix(self) -> None:
         api = _Api("X-Api-Key", "")
-        auth = {"identities": {"default": {"type": "api_key", "name": "X-Api-Key", "value": WEAK}}}
+        auth = {
+            "identities": {
+                "default": {"type": "api_key", "name": "X-Api-Key", "value": WEAK}
+            }
+        }
         findings = await _run_jwt(
             FakeTarget(handler=api, config=make_config(auth=auth)),
             make_endpoint("GET", "/api/profile", requires_auth=True),
@@ -181,13 +199,36 @@ class TestIdentityToken:
         async def never(spec: RequestSpec) -> Any:
             raise AssertionError("no request expected")
 
-        return CheckContext(config=make_config(auth=auth), surface=ApiSurface(), send=never, credential_lookup=lookup)
+        return CheckContext(
+            config=make_config(auth=auth),
+            surface=ApiSurface(),
+            send=never,
+            credential_lookup=lookup,
+        )
 
     async def test_static_fallbacks(self) -> None:
-        assert await self._ctx({"identities": {"default": {"type": "bearer", "token": " t1 "}}}).identity_token() == "t1"
-        header_key = {"identities": {"default": {"type": "api_key", "name": "X-Key", "value": "k1"}}}
+        assert (
+            await self._ctx(
+                {"identities": {"default": {"type": "bearer", "token": " t1 "}}}
+            ).identity_token()
+            == "t1"
+        )
+        header_key = {
+            "identities": {
+                "default": {"type": "api_key", "name": "X-Key", "value": "k1"}
+            }
+        }
         assert await self._ctx(header_key).identity_token() == "k1"
-        query_key = {"identities": {"default": {"type": "api_key", "name": "key", "value": "k1", "location": "query"}}}
+        query_key = {
+            "identities": {
+                "default": {
+                    "type": "api_key",
+                    "name": "key",
+                    "value": "k1",
+                    "location": "query",
+                }
+            }
+        }
         assert await self._ctx(query_key).identity_token() is None
         assert await self._ctx(LOGIN_AUTH).identity_token() is None
         assert await self._ctx(LOGIN_AUTH).identity_token("nobody") is None
@@ -232,7 +273,9 @@ class TestWeakSecretFinding:
         target = FakeTarget(handler=handler, config=make_config(auth=auth))
         ids = set()
         for path in ("/api/a", "/api/b", "/api/c"):
-            findings = await _run_jwt(target, make_endpoint("GET", path, requires_auth=True))
+            findings = await _run_jwt(
+                target, make_endpoint("GET", path, requires_auth=True)
+            )
             assert [f.rule_id for f in findings] == ["jwt.weak_secret"]
             weak = findings[0]
             assert weak.method is None and weak.path is None

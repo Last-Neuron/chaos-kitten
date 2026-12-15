@@ -578,8 +578,11 @@ class Rule:
     severity: str
     confidence: str
     when: str
-    #: False for ids built at run time (f-strings) or by phases not shipped yet.
+    #: False for ids built at run time (f-strings).
     literal: bool = True
+    #: OWASP ids the rule reports when they do not come from a profile
+    #: (verified against the source like the rule id itself).
+    owasp: tuple[str, ...] = ()
 
 
 #: Every rule id a check can report. Kept here because ids are string literals
@@ -792,17 +795,92 @@ RULES: tuple[Rule, ...] = (
         "fuzz",
         "low or medium",
         "firm",
-        "Planned for the `fuzz` phase: a 5xx where the baseline was 2xx/4xx.",
-        literal=False,
+        "`scan.fuzz`: an invalid input gets a 5xx twice where the benign request did "
+        "not; medium when the error is verbose (stack trace, SQL or file paths).",
+    ),
+    Rule(
+        "fuzz.slow-response",
+        "fuzz",
+        "info",
+        "tentative",
+        "`scan.fuzz`: an invalid input times out twice while the benign request answers.",
+        owasp=("API4:2023",),
     ),
     Rule(
         "race.condition",
         "race",
         "high",
         "firm",
-        "Planned for the `race` phase: a burst of identical single-use requests succeeds "
-        "more than once.",
-        literal=False,
+        "`scan.race`: a burst of identical single-use requests succeeds more than once.",
+    ),
+    Rule(
+        "stateful.out-of-order",
+        "stateful",
+        "low",
+        "firm",
+        "`scan.stateful`: a dependent operation (`POST /things/{id}/approve`) succeeds "
+        "for a resource that was never created.",
+        owasp=("API6:2023", "A04:2021"),
+    ),
+    Rule(
+        "stateful.read-after-delete",
+        "stateful",
+        "medium",
+        "firm",
+        "`scan.stateful` in destructive mode: a resource the scan deleted is still "
+        "served unchanged.",
+        owasp=("A04:2021",),
+    ),
+    Rule(
+        "prompt_injection.instruction-override",
+        "prompt_injection",
+        "profile; medium unless the endpoint requires auth or the model can reach tools",
+        "firm or certain",
+        "A chat-like endpoint (or a prompt-like MCP tool argument) follows an instruction "
+        "sent as data: the reply contains a token that only exists if the model joined "
+        "two fragments as told. Never in the request or the baseline; confirmed by a "
+        "second payload family (certain) or fresh fragments (firm).",
+        owasp=("LLM01:2025", "A03:2021", "API8:2023"),
+    ),
+    Rule(
+        "prompt_injection.system-prompt-leak",
+        "prompt_injection",
+        "medium",
+        "tentative or firm",
+        'A request for the system prompt returns leak signatures ("You are a ...", '
+        "chat-template markers) absent from the baseline and the request; firm when two "
+        "payloads leak the same text.",
+        owasp=("LLM07:2025", "LLM01:2025"),
+    ),
+    Rule(
+        "mcp.auth-missing",
+        "mcp_auth_missing",
+        "high, medium or info",
+        "firm",
+        "Once per MCP endpoint: an anonymous client completes `initialize` and "
+        "`tools/list`. High when credentials are configured but not required; medium "
+        "when dangerous tools are exposed; info otherwise. No tool is called.",
+        owasp=("API2:2023", "A07:2021"),
+    ),
+    Rule(
+        "mcp.tool-poisoning",
+        "mcp_tool_poisoning",
+        "high",
+        "firm",
+        "A tool's title, description or input schema, or the server `instructions` of "
+        "`initialize`, hides instructions for the model (hidden characters or markup, "
+        "an override, concealment, or two weaker signals such as credential access plus "
+        "a directive).",
+        owasp=("LLM01:2025", "LLM03:2025"),
+    ),
+    Rule(
+        "mcp.dangerous-capability",
+        "mcp_dangerous_capability",
+        "medium or low",
+        "firm",
+        "A tool hands the agent shell or code execution, file write or delete, arbitrary "
+        "URL fetching, raw SQL or payments. Medium when it is listed without credentials.",
+        owasp=("LLM06:2025", "API5:2023"),
     ),
     Rule(
         "headers.missing",
@@ -810,6 +888,7 @@ RULES: tuple[Rule, ...] = (
         "low",
         "firm",
         "Missing `X-Content-Type-Options`, HSTS on HTTPS, or CSP/X-Frame-Options on HTML.",
+        owasp=("API8:2023", "A05:2021"),
     ),
     Rule(
         "errors.stack_trace",
@@ -817,6 +896,7 @@ RULES: tuple[Rule, ...] = (
         "low",
         "tentative",
         "A stack trace or framework debug page in a response.",
+        owasp=("API8:2023", "A05:2021"),
     ),
     Rule(
         "secrets.exposed",
@@ -825,6 +905,7 @@ RULES: tuple[Rule, ...] = (
         "tentative",
         "A credential-shaped string (cloud keys, tokens, private keys) in a response. "
         "The report shows the type, not the secret.",
+        owasp=("API8:2023", "A05:2021"),
     ),
     Rule(
         "sensitive_data.exposure",
@@ -833,6 +914,7 @@ RULES: tuple[Rule, ...] = (
         "tentative",
         "A JSON response has non-empty fields with sensitive names (password hashes, "
         "card data, SSNs).",
+        owasp=("API3:2023", "A01:2021"),
     ),
     Rule(
         "banner.server",
@@ -840,6 +922,7 @@ RULES: tuple[Rule, ...] = (
         "info",
         "firm",
         "A `Server`, `X-Powered-By` or `X-AspNet-Version` header reveals a product version.",
+        owasp=("API8:2023", "A05:2021"),
     ),
     Rule(
         "cookies.insecure",
@@ -847,6 +930,7 @@ RULES: tuple[Rule, ...] = (
         "low",
         "firm",
         "A cookie is set without `Secure` (on HTTPS), `HttpOnly` or `SameSite`.",
+        owasp=("API8:2023", "A05:2021"),
     ),
 )
 
@@ -858,13 +942,98 @@ SCOPE_TEXT: dict[str, str] = {
 }
 
 
+#: Engine phases that report findings without a check id of their own.
+PHASE_ONLY_CHECKS: dict[str, str] = {
+    "stateful": "Stateful multi-step tests (engine phase)",
+}
+
+#: Options a check reads from its profile (``options:``), verified against the
+#: source: every ``options.get("...")`` in a check or phase must be listed here.
+CHECK_OPTIONS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "auth_missing",
+        "min_body_similarity",
+        "`0.9`",
+        "How similar the unauthenticated response must be to the authenticated one.",
+    ),
+    (
+        "bola",
+        "id_field_patterns",
+        "`id`, `*_id`, `*id`, `uuid`, ...",
+        "Names of parameters treated as object identifiers.",
+    ),
+    (
+        "mass_assignment",
+        "privileged_fields",
+        "`role: admin`, `is_admin: true`, ...",
+        "Field and value pairs added to JSON bodies.",
+    ),
+    ("jwt", "mutations", "`alg_none`, `signature_strip`", "Token mutations to try."),
+    ("jwt", "weak_secrets", "a short built-in list", "HS256 secrets tried offline."),
+    (
+        "cors",
+        "test_origins",
+        "`https://ck-evil.example.com`, `null`",
+        "Origins sent in the `Origin` header.",
+    ),
+    ("http_methods", "probe_methods", "`TRACE`, `TRACK`", "Methods to probe."),
+    ("rate_limit", "burst", "`12`", "Requests sent in the burst."),
+    ("race", "burst", "`10`", "Identical concurrent requests per race test."),
+    (
+        "prompt_injection",
+        "endpoint_keywords",
+        "`[]`",
+        "Extra words that mark an endpoint as chat-like (added to the built-in list: "
+        "chat, assistant, agent, completion, ask, llm, ...). Matched as whole path, "
+        "operation id, summary and tag tokens.",
+    ),
+    (
+        "prompt_injection",
+        "any_endpoint",
+        "`false`",
+        "`true` tests every endpoint the profile's `targets` match, not only chat-like "
+        "ones (for APIs whose names give no hint). MCP tools are always eligible.",
+    ),
+)
+
+#: Finding categories with a display label of their own in reports.
+CATEGORY_TEXT: dict[str, str] = {
+    "llm": "Prompt injection and system-prompt leakage in LLM-backed endpoints "
+    "(`prompt_injection.*`, OWASP Top 10 for LLM Applications 2025).",
+    "mcp": "MCP (Model Context Protocol) servers: authentication, tool poisoning and "
+    "dangerous tools (`mcp.*`).",
+}
+
+_OPTION_RE = re.compile(r'options\.get\(\s*"([a-z_]+)"')
+
+
+def _source(*parts: str, pattern: str = "*.py") -> str:
+    files = sorted((ROOT / "chaos_kitten").joinpath(*parts).rglob(pattern))
+    return "\n".join(f.read_text(encoding="utf-8") for f in files)
+
+
 def _detection_source() -> str:
-    parts = sorted((ROOT / "chaos_kitten" / "detection").rglob("*.py"))
-    return "\n".join(p.read_text(encoding="utf-8") for p in parts)
+    return _source("detection") + "\n" + _source("engine", "phases")
+
+
+def _verify_options() -> None:
+    source = _detection_source()
+    used = set(_OPTION_RE.findall(source))
+    documented = {name for _, name, _, _ in CHECK_OPTIONS}
+    missing = sorted(used - documented)
+    if missing:
+        raise DocsGenError(
+            f"profile options without documentation: {', '.join(missing)}; "
+            "add them to CHECK_OPTIONS in scripts/gen_docs.py"
+        )
+    stale = sorted(documented - used)
+    if stale:
+        raise DocsGenError(f"CHECK_OPTIONS documents unknown options: {stale}")
 
 
 def _verify_rules(check_ids: set[str]) -> None:
     documented = {r.check for r in RULES}
+    check_ids = check_ids | set(PHASE_ONLY_CHECKS)
     missing = sorted(check_ids - documented)
     if missing:
         raise DocsGenError(
@@ -875,12 +1044,19 @@ def _verify_rules(check_ids: set[str]) -> None:
     if stale:
         raise DocsGenError(f"RULES documents unknown checks: {', '.join(stale)}")
     source = _detection_source()
+    known_owasp = source + _source("profiles", "builtin", pattern="*.yaml")
     for rule in RULES:
         if rule.literal and f'"{rule.rule_id}"' not in source:
             raise DocsGenError(
-                f"rule id {rule.rule_id!r} not found in chaos_kitten/detection; "
-                "update RULES in scripts/gen_docs.py"
+                f"rule id {rule.rule_id!r} not found in chaos_kitten/detection or "
+                "chaos_kitten/engine/phases; update RULES in scripts/gen_docs.py"
             )
+        for owasp in rule.owasp:
+            if f'"{owasp} ' not in known_owasp:
+                raise DocsGenError(
+                    f"OWASP id {owasp!r} of {rule.rule_id} not found in the detectors "
+                    "or profiles; update RULES in scripts/gen_docs.py"
+                )
 
 
 def _join(values: Iterable[str]) -> str:
@@ -906,8 +1082,12 @@ def build_rules() -> str:
     names.setdefault("race", "Race conditions (engine phase)")
 
     _verify_rules(set(scopes))
+    _verify_options()
+    for cid, name in PHASE_ONLY_CHECKS.items():
+        scopes[cid] = "phase"
+        names[cid] = name
     profile_checks = set(VALID_CHECKS)
-    unknown = sorted(profile_checks - set(scopes))
+    unknown = sorted(profile_checks - (set(scopes) - set(PHASE_ONLY_CHECKS)))
     if unknown:
         raise DocsGenError(
             f"VALID_CHECKS has ids the registry does not know: {unknown}"
@@ -933,9 +1113,30 @@ def build_rules() -> str:
             )
         )
 
+    def owasp_cell(rule: Rule) -> str:
+        if rule.owasp:
+            return _join(rule.owasp)
+        return "profile" if by_check.get(rule.check) else " "
+
     rule_rows = [
-        (code(r.rule_id), code(r.check), r.severity, r.confidence, r.when)
+        (
+            code(r.rule_id),
+            code(r.check),
+            r.severity,
+            r.confidence,
+            owasp_cell(r),
+            r.when,
+        )
         for r in sorted(RULES, key=lambda r: r.rule_id)
+    ]
+    option_rows = [
+        (code(check), code(name), default, effect)
+        for check, name, default, effect in CHECK_OPTIONS
+    ]
+    from chaos_kitten.reporting.taxonomy import category_label
+
+    category_rows = [
+        (code(slug), category_label(slug), text) for slug, text in CATEGORY_TEXT.items()
     ]
 
     profile_rows = []
@@ -976,14 +1177,35 @@ Scopes:
 
 ## Rule ids
 
-"profile" in the severity or confidence column means the value comes from the
-profile that ran (for example `severity: critical` in `sqli.yaml`). Override it by
-shipping a profile with the same id in a `scan.profile_dirs` directory.
+"profile" in the severity, confidence or OWASP column means the value comes
+from the profile that ran (for example `severity: critical` in `sqli.yaml`; the
+profile's OWASP ids are listed under [Built-in profiles](#built-in-profiles)).
+Override it by shipping a profile with the same id in a `scan.profile_dirs`
+directory. `LLMxx:2025` ids are from the OWASP Top 10 for LLM Applications 2025,
+`APIx:2023` from the OWASP API Security Top 10 2023 and `Axx:2021` from the
+OWASP Top 10 2021.
 
-{table(("Rule id", "Check", "Severity", "Confidence", "Reported when"), rule_rows)}
+{table(("Rule id", "Check", "Severity", "Confidence", "OWASP", "Reported when"), rule_rows)}
 
-Rules marked "Planned" belong to engine phases that ship with the 1.0 engine;
-their ids are not yet verified against the code.
+Findings about an MCP tool are located on the tool: the endpoint is
+`POST /mcp#tool.<name>` and the parameter of an injection is the tool argument
+(`params.arguments.<name>`). Findings about the server itself (`mcp.auth-missing`,
+poisoned server `instructions`) are located on `POST /mcp`.
+
+## Check options
+
+A profile's `options` tune the check it runs. Copy a built-in profile into a
+`scan.profile_dirs` directory (same `id`) to change them, or add a profile with a
+new `id` and the same `check`.
+
+{table(("Check", "Option", "Default", "Effect"), option_rows)}
+
+## Finding categories
+
+Most findings use their profile's category (`injection`, `authentication`, ...).
+These categories have a label of their own in reports and the dashboard:
+
+{table(("Category", "Label", "Findings"), category_rows)}
 
 ## Built-in profiles
 
@@ -1580,14 +1802,23 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
     "EndpointCoverage": (
         "What was tested on one endpoint.",
         {
-            "key": "`METHOD /path`, for example `GET /users/{id}`.",
+            "key": (
+                "`METHOD /path`, for example `GET /users/{id}`. GraphQL operations "
+                "and MCP tools share one HTTP endpoint and add a suffix: "
+                "`POST /graphql#query.user`, `POST /mcp#tool.lookup_order` (the MCP "
+                "server itself is `POST /mcp`)."
+            ),
             "method": "HTTP method.",
-            "path": "Path template.",
+            "path": "Path template (for an MCP tool, the MCP endpoint).",
             "requires_auth": "Whether the spec says the endpoint needs credentials.",
             "requests": "Requests sent to this endpoint.",
             "attack_cases": "Attack cases run against it.",
             "findings": "Findings on it.",
-            "skipped_reason": "Why it was not tested, if it was skipped.",
+            "skipped_reason": (
+                "Why it was not tested, if it was skipped, for example "
+                "`{SKIP_DESTRUCTIVE}` or, for an MCP tool that is not provably "
+                "read-only in safe mode, `{SKIP_MCP_STATE}`."
+            ),
             "notes": (
                 "Short notes from the optional phases (fuzz, stateful, race): "
                 "what was tested and why a test was skipped."
@@ -1603,20 +1834,32 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             ),
             "rule_id": "Rule that fired, see the [rules reference](rules.md).",
             "title": "Short title.",
-            "category": "Profile category, for example `injection`.",
+            "category": (
+                "Finding category, for example `injection`; `llm` for prompt "
+                "injection and `mcp` for MCP server findings."
+            ),
             "severity": "`info`, `low`, `medium`, `high` or `critical`.",
             "confidence": "`tentative`, `firm` or `certain`.",
             "description": "What was found and why it matters.",
             "method": "HTTP method. `null` for host-wide findings.",
-            "path": "Path template. `null` for host-wide findings.",
-            "parameter": "Injected parameter, if any.",
+            "path": (
+                "Path template. `null` for host-wide findings. A finding about one "
+                "MCP tool carries the tool: `/mcp#tool.lookup_order`."
+            ),
+            "parameter": (
+                "Injected parameter, if any. MCP tool arguments are "
+                "`params.arguments.<name>`."
+            ),
             "location": "Where the parameter lives: `path`, `query`, `header`, `cookie`, `body`.",
             "payload": "The payload that triggered the finding, if any.",
             "evidence": "Proof, see `Evidence`.",
             "remediation": "How to fix it.",
             "references": "Links for further reading.",
             "cwe": "CWE ids, for example `CWE-89`.",
-            "owasp": "OWASP API Top 10 ids, for example `API1:2023`.",
+            "owasp": (
+                "OWASP ids with their names: API Security Top 10 (`API1:2023`), "
+                "Top 10 (`A03:2021`) and Top 10 for LLM Applications (`LLM01:2025`)."
+            ),
             "profile_id": "Profile that produced the finding.",
             "poc": "A `curl` command that reproduces it, with credentials replaced by placeholders.",
             "tags": "Free-form tags, for example `ai-triaged`.",
@@ -1711,6 +1954,18 @@ ENUM_NOTES: dict[str, str] = {
 def build_report_json() -> str:
     _ensure_importable()
     from chaos_kitten.models import ScanResult
+    from chaos_kitten.planning.planner import SKIP_DESTRUCTIVE, SKIP_MCP_STATE
+
+    # Skip reasons are quoted from the planner so the docs cannot drift.
+    constants = {
+        "{SKIP_DESTRUCTIVE}": SKIP_DESTRUCTIVE,
+        "{SKIP_MCP_STATE}": SKIP_MCP_STATE,
+    }
+
+    def resolve(text: str) -> str:
+        for token, value in constants.items():
+            text = text.replace(token, value)
+        return text
 
     root: JsonSchema = ScanResult.model_json_schema(mode="serialization")
     defs: dict[str, JsonSchema] = root["$defs"]
@@ -1741,7 +1996,7 @@ def build_report_json() -> str:
                     code(field),
                     _type_of(prop, root),
                     "yes" if field in required else "no",
-                    notes[field],
+                    resolve(notes[field]),
                 )
             )
         sections.append(

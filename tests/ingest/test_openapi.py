@@ -22,7 +22,12 @@ def parse_fixture(name: str, **kwargs: Any) -> ApiSurface:
 
 
 def spec(paths: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    return {"openapi": "3.0.3", "info": {"title": "T", "version": "1"}, "paths": paths, **extra}
+    return {
+        "openapi": "3.0.3",
+        "info": {"title": "T", "version": "1"},
+        "paths": paths,
+        **extra,
+    }
 
 
 def op(**fields: Any) -> dict[str, Any]:
@@ -31,7 +36,9 @@ def op(**fields: Any) -> dict[str, Any]:
 
 def endpoint(surface: ApiSurface, method: str, path: str) -> Endpoint:
     found = surface.find(method, path)
-    assert found is not None, f"{method} {path} not in {[e.key for e in surface.endpoints]}"
+    assert found is not None, (
+        f"{method} {path} not in {[e.key for e in surface.endpoints]}"
+    )
     return found
 
 
@@ -39,7 +46,9 @@ def param(ep: Endpoint, name: str, location: ParamLocation | None = None) -> Any
     for p in ep.parameters:
         if p.name == name and (location is None or p.location == location):
             return p
-    raise AssertionError(f"parameter {name!r} not found in {[p.name for p in ep.parameters]}")
+    raise AssertionError(
+        f"parameter {name!r} not found in {[p.name for p in ep.parameters]}"
+    )
 
 
 # --------------------------------------------------------------------------- versions
@@ -71,7 +80,8 @@ class TestVersions:
         assert any("no 'openapi'" in w for w in surface.warnings)
 
     @pytest.mark.parametrize(
-        "doc", [{"openapi": "4.0.0"}, {"swagger": "1.2"}, {"info": {}}, {"openapi": "banana"}]
+        "doc",
+        [{"openapi": "4.0.0"}, {"swagger": "1.2"}, {"info": {}}, {"openapi": "banana"}],
     )
     def test_rejects(self, doc: dict[str, Any]) -> None:
         with pytest.raises(SpecError):
@@ -98,12 +108,29 @@ class TestParameters:
             {
                 "/users/{userId}": {
                     "parameters": [
-                        {"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}, "description": "Path-level"},
-                        {"name": "filter", "in": "query", "schema": {"type": "string"}, "description": "Path-level filter parameter"},
+                        {
+                            "name": "userId",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string"},
+                            "description": "Path-level",
+                        },
+                        {
+                            "name": "filter",
+                            "in": "query",
+                            "schema": {"type": "string"},
+                            "description": "Path-level filter parameter",
+                        },
                     ],
                     "get": op(
                         parameters=[
-                            {"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}, "description": "Operation-level userId parameter (should override)"}
+                            {
+                                "name": "userId",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"},
+                                "description": "Operation-level userId parameter (should override)",
+                            }
                         ]
                     ),
                 }
@@ -113,7 +140,9 @@ class TestParameters:
         assert len(ep.parameters) == 2
         user_id = param(ep, "userId")
         assert user_id.json_schema["type"] == "integer"
-        assert user_id.description == "Operation-level userId parameter (should override)"
+        assert (
+            user_id.description == "Operation-level userId parameter (should override)"
+        )
         assert param(ep, "filter").description == "Path-level filter parameter"
 
     def test_merge_is_by_name_and_location(self) -> None:
@@ -121,8 +150,14 @@ class TestParameters:
         doc = spec(
             {
                 "/items": {
-                    "parameters": [{"name": "id", "in": "header", "schema": {"type": "string"}}],
-                    "get": op(parameters=[{"name": "id", "in": "query", "schema": {"type": "integer"}}]),
+                    "parameters": [
+                        {"name": "id", "in": "header", "schema": {"type": "string"}}
+                    ],
+                    "get": op(
+                        parameters=[
+                            {"name": "id", "in": "query", "schema": {"type": "integer"}}
+                        ]
+                    ),
                 }
             }
         )
@@ -136,8 +171,25 @@ class TestParameters:
         doc = spec(
             {
                 "/v": {
-                    "parameters": [{"name": "apiKey", "in": "header", "required": True, "schema": {"type": "string"}}],
-                    "post": op(parameters=[{"name": "apiKey", "in": "header", "required": False, "description": "optional now", "schema": {"type": "string"}}]),
+                    "parameters": [
+                        {
+                            "name": "apiKey",
+                            "in": "header",
+                            "required": True,
+                            "schema": {"type": "string"},
+                        }
+                    ],
+                    "post": op(
+                        parameters=[
+                            {
+                                "name": "apiKey",
+                                "in": "header",
+                                "required": False,
+                                "description": "optional now",
+                                "schema": {"type": "string"},
+                            }
+                        ]
+                    ),
                 }
             }
         )
@@ -151,7 +203,11 @@ class TestParameters:
                 "/x": {
                     "get": op(
                         parameters=[
-                            {"name": "param1", "in": "query", "schema": {"type": "integer"}},
+                            {
+                                "name": "param1",
+                                "in": "query",
+                                "schema": {"type": "integer"},
+                            },
                             {"in": "query", "schema": {"type": "string"}},
                             {"name": "orphan"},
                             "garbage",
@@ -174,21 +230,59 @@ class TestParameters:
                     "get": op(
                         parameters=[
                             {"$ref": "#/components/parameters/Limit"},
-                            {"name": "filter", "in": "query", "content": {"application/json": {"schema": {"type": "object", "properties": {"a": {"type": "string"}}}}}},
+                            {
+                                "name": "filter",
+                                "in": "query",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {
+                                            "type": "object",
+                                            "properties": {"a": {"type": "string"}},
+                                        }
+                                    }
+                                },
+                            },
                         ]
                     )
                 }
             },
-            components={"parameters": {"Limit": {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer", "maximum": 10}}}},
+            components={
+                "parameters": {
+                    "Limit": {
+                        "name": "limit",
+                        "in": "query",
+                        "required": True,
+                        "schema": {"type": "integer", "maximum": 10},
+                    }
+                }
+            },
         )
         ep = endpoint(parse_openapi(doc), "GET", "/x")
         limit = param(ep, "limit", ParamLocation.QUERY)
         assert limit.required is True
         assert limit.json_schema == {"type": "integer", "maximum": 10}
-        assert param(ep, "filter").json_schema["properties"] == {"a": {"type": "string"}}
+        assert param(ep, "filter").json_schema["properties"] == {
+            "a": {"type": "string"}
+        }
 
     def test_style_and_explode_are_kept_as_extensions(self) -> None:
-        doc = spec({"/x": {"get": op(parameters=[{"name": "f", "in": "query", "style": "deepObject", "explode": True, "schema": {"type": "object"}}])}})
+        doc = spec(
+            {
+                "/x": {
+                    "get": op(
+                        parameters=[
+                            {
+                                "name": "f",
+                                "in": "query",
+                                "style": "deepObject",
+                                "explode": True,
+                                "schema": {"type": "object"},
+                            }
+                        ]
+                    )
+                }
+            }
+        )
         schema = param(endpoint(parse_openapi(doc), "GET", "/x"), "f").json_schema
         assert schema["x-style"] == "deepObject"
         assert schema["x-explode"] is True
@@ -199,9 +293,26 @@ class TestParameters:
                 "/x": {
                     "get": op(
                         parameters=[
-                            {"name": "a", "in": "query", "example": "alpha", "schema": {"type": "string"}},
-                            {"name": "b", "in": "query", "examples": {"one": {"value": "beta"}}, "schema": {"type": "string"}},
-                            {"name": "c", "in": "query", "examples": {"one": {"$ref": "#/components/examples/C"}}, "schema": {"type": "string"}},
+                            {
+                                "name": "a",
+                                "in": "query",
+                                "example": "alpha",
+                                "schema": {"type": "string"},
+                            },
+                            {
+                                "name": "b",
+                                "in": "query",
+                                "examples": {"one": {"value": "beta"}},
+                                "schema": {"type": "string"},
+                            },
+                            {
+                                "name": "c",
+                                "in": "query",
+                                "examples": {
+                                    "one": {"$ref": "#/components/examples/C"}
+                                },
+                                "schema": {"type": "string"},
+                            },
                         ]
                     )
                 }
@@ -213,7 +324,17 @@ class TestParameters:
 
     @pytest.mark.parametrize("name", ["Authorization", "accept", "Content-Type"])
     def test_reserved_header_parameters_are_ignored(self, name: str) -> None:
-        doc = spec({"/x": {"get": op(parameters=[{"name": name, "in": "header", "schema": {"type": "string"}}])}})
+        doc = spec(
+            {
+                "/x": {
+                    "get": op(
+                        parameters=[
+                            {"name": name, "in": "header", "schema": {"type": "string"}}
+                        ]
+                    )
+                }
+            }
+        )
         assert endpoint(parse_openapi(doc), "GET", "/x").parameters == []
 
     def test_path_params_are_required_and_reconciled(self) -> None:
@@ -223,7 +344,12 @@ class TestParameters:
                     "get": op(
                         parameters=[
                             {"name": "id", "in": "path", "schema": {"type": "integer"}},
-                            {"name": "ghost", "in": "path", "required": True, "schema": {"type": "string"}},
+                            {
+                                "name": "ghost",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "string"},
+                            },
                         ]
                     )
                 }
@@ -240,7 +366,13 @@ class TestParameters:
         assert any("'postId' is not declared" in w for w in surface.warnings)
 
     def test_unresolvable_parameter_ref(self) -> None:
-        doc = spec({"/x": {"get": op(parameters=[{"$ref": "#/components/parameters/Missing"}])}})
+        doc = spec(
+            {
+                "/x": {
+                    "get": op(parameters=[{"$ref": "#/components/parameters/Missing"}])
+                }
+            }
+        )
         surface = parse_openapi(doc)
         assert endpoint(surface, "GET", "/x").parameters == []
         assert any("unresolvable parameter" in w for w in surface.warnings)
@@ -255,7 +387,9 @@ class TestParameters:
 
 
 class TestSecurity:
-    def _surface(self, op_security: Any = "absent", global_security: Any = "absent") -> Endpoint:
+    def _surface(
+        self, op_security: Any = "absent", global_security: Any = "absent"
+    ) -> Endpoint:
         operation = op()
         if op_security != "absent":
             operation["security"] = op_security
@@ -270,7 +404,9 @@ class TestSecurity:
         }
         if global_security != "absent":
             extra["security"] = global_security
-        return endpoint(parse_openapi(spec({"/x": {"get": operation}}, **extra)), "GET", "/x")
+        return endpoint(
+            parse_openapi(spec({"/x": {"get": operation}}, **extra)), "GET", "/x"
+        )
 
     def test_undeclared_is_none(self) -> None:
         ep = self._surface()
@@ -298,9 +434,14 @@ class TestSecurity:
         assert ep.requires_auth is False
 
     def test_and_requirements_and_scopes(self) -> None:
-        ep = self._surface(op_security=[{"bearer": [], "key": []}, {"oauth": ["read", "write"]}])
+        ep = self._surface(
+            op_security=[{"bearer": [], "key": []}, {"oauth": ["read", "write"]}]
+        )
         assert ep.security == [["bearer", "key"], ["oauth"]]
-        assert ep.security_requirements == [{"bearer": [], "key": []}, {"oauth": ["read", "write"]}]
+        assert ep.security_requirements == [
+            {"bearer": [], "key": []},
+            {"oauth": ["read", "write"]},
+        ]
 
     @pytest.mark.parametrize("broken", ["bearer", [42], {"bearer": []}])
     def test_malformed_operation_security_keeps_global(self, broken: Any) -> None:
@@ -350,7 +491,10 @@ class TestSecurity:
         )
         surface = parse_openapi(doc)
         assert list(surface.security_schemes) == ["ok"]
-        assert sum("unsupported or invalid security scheme" in w for w in surface.warnings) == 3
+        assert (
+            sum("unsupported or invalid security scheme" in w for w in surface.warnings)
+            == 3
+        )
 
     def test_swagger_schemes(self) -> None:
         surface = parse_fixture("swagger-2.0.json")
@@ -377,7 +521,9 @@ class TestServers:
         assert ep.base_path == "/v1"
 
     def test_base_path_is_relative_to_the_target(self) -> None:
-        surface = parse_fixture("petstore-3.0.yaml", base_url="https://staging.local/v1")
+        surface = parse_fixture(
+            "petstore-3.0.yaml", base_url="https://staging.local/v1"
+        )
         assert endpoint(surface, "GET", "/pets").base_path == ""
 
     def test_operation_level_relative_server(self) -> None:
@@ -389,7 +535,10 @@ class TestServers:
 
     def test_path_item_servers(self) -> None:
         doc = spec(
-            {"/a": {"servers": [{"url": "https://h/pathlevel"}], "get": op()}, "/b": {"get": op()}},
+            {
+                "/a": {"servers": [{"url": "https://h/pathlevel"}], "get": op()},
+                "/b": {"get": op()},
+            },
             servers=[{"url": "https://h/doclevel"}],
         )
         surface = parse_openapi(doc)
@@ -408,21 +557,31 @@ class TestServers:
 
     def test_relative_server_against_remote_source(self) -> None:
         doc = spec({"/x": {"get": op()}}, servers=[{"url": "v2"}])
-        surface = parse_openapi(doc, source_url="https://docs.example/specs/openapi.json")
+        surface = parse_openapi(
+            doc, source_url="https://docs.example/specs/openapi.json"
+        )
         assert surface.servers == ["https://docs.example/specs/v2"]
 
     def test_server_matching_the_target_host_wins(self) -> None:
         doc = spec(
             {"/x": {"get": op()}},
-            servers=[{"url": "https://prod.example/p"}, {"url": "http://localhost:5000/local"}],
+            servers=[
+                {"url": "https://prod.example/p"},
+                {"url": "http://localhost:5000/local"},
+            ],
         )
         ep = endpoint(parse_openapi(doc, base_url="http://localhost:5000"), "GET", "/x")
         assert ep.base_path == "/local"
 
     def test_undefined_server_variable_is_removed(self) -> None:
-        doc = spec({"/x": {"get": op()}}, servers=[{"url": "https://h/{missing}/api"}, {"nourl": 1}])
+        doc = spec(
+            {"/x": {"get": op()}},
+            servers=[{"url": "https://h/{missing}/api"}, {"nourl": 1}],
+        )
         surface = parse_openapi(doc)
-        assert surface.servers == ["https://h//api"] or surface.servers == ["https://h/api"]
+        assert surface.servers == ["https://h//api"] or surface.servers == [
+            "https://h/api"
+        ]
         assert endpoint(surface, "GET", "/x").base_path == "/api"
         assert any("'missing'" in w for w in surface.warnings)
         assert any("without a 'url'" in w for w in surface.warnings)
@@ -440,7 +599,10 @@ class TestSwagger:
     def test_host_base_path_and_schemes(self) -> None:
         surface = parse_fixture("swagger-2.0.json")
         assert surface.spec_format == "openapi-2.0"
-        assert surface.servers == ["https://api.legacy.example/v1", "http://api.legacy.example/v1"]
+        assert surface.servers == [
+            "https://api.legacy.example/v1",
+            "http://api.legacy.example/v1",
+        ]
         assert all(ep.base_path == "/v1" for ep in surface.endpoints)
 
     def test_no_host_uses_the_target(self) -> None:
@@ -466,24 +628,36 @@ class TestSwagger:
         assert body.required is True
         props = body.json_schema["properties"]
         assert props["price"]["nullable"] is True
-        assert props["category"] == {"type": "object", "properties": {"name": {"type": "string"}}}
+        assert props["category"] == {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+        }
         assert param(ep, "id", ParamLocation.PATH).json_schema["format"] == "int64"
 
     def test_form_data_with_file_is_multipart(self) -> None:
-        body = endpoint(parse_fixture("swagger-2.0.json"), "POST", "/upload").request_body
+        body = endpoint(
+            parse_fixture("swagger-2.0.json"), "POST", "/upload"
+        ).request_body
         assert body is not None
         assert body.media_type == "multipart/form-data"
-        assert body.json_schema["properties"]["file"] == {"type": "string", "format": "binary"}
+        assert body.json_schema["properties"]["file"] == {
+            "type": "string",
+            "format": "binary",
+        }
         assert body.json_schema["required"] == ["file"]
 
     def test_form_data_urlencoded(self) -> None:
-        body = endpoint(parse_fixture("swagger-2.0.json"), "POST", "/contact").request_body
+        body = endpoint(
+            parse_fixture("swagger-2.0.json"), "POST", "/contact"
+        ).request_body
         assert body is not None
         assert body.media_type == "application/x-www-form-urlencoded"
         assert body.json_schema["properties"]["email"]["format"] == "email"
 
     def test_head_is_kept(self) -> None:
-        assert parse_fixture("swagger-2.0.json").find("HEAD", "/products/{id}") is not None
+        assert (
+            parse_fixture("swagger-2.0.json").find("HEAD", "/products/{id}") is not None
+        )
 
     def test_body_and_form_data_together_prefers_body(self) -> None:
         doc = {
@@ -511,7 +685,9 @@ class TestSwagger:
 
 class TestRequestBodies:
     def test_json_preferred_over_xml_and_example_kept(self) -> None:
-        body = endpoint(parse_fixture("petstore-3.0.yaml"), "POST", "/pets").request_body
+        body = endpoint(
+            parse_fixture("petstore-3.0.yaml"), "POST", "/pets"
+        ).request_body
         assert body is not None
         assert body.media_type == "application/json"
         assert body.alternative_media_types == ["application/xml"]
@@ -524,13 +700,42 @@ class TestRequestBodies:
         assert props["parent"] == {CIRCULAR_KEY: "#/components/schemas/Pet"}
 
     def test_media_type_parameters_are_normalized(self) -> None:
-        doc = spec({"/x": {"post": op(requestBody={"content": {"Application/JSON; charset=utf-8": {"schema": {"type": "object"}}}})}})
+        doc = spec(
+            {
+                "/x": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "Application/JSON; charset=utf-8": {
+                                    "schema": {"type": "object"}
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        )
         body = endpoint(parse_openapi(doc), "POST", "/x").request_body
         assert body is not None
         assert body.media_type == "application/json"
 
     def test_vendor_json(self) -> None:
-        doc = spec({"/x": {"post": op(requestBody={"content": {"text/plain": {}, "application/vnd.api+json": {"schema": {"type": "object"}}}})}})
+        doc = spec(
+            {
+                "/x": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "text/plain": {},
+                                "application/vnd.api+json": {
+                                    "schema": {"type": "object"}
+                                },
+                            }
+                        }
+                    )
+                }
+            }
+        )
         body = endpoint(parse_openapi(doc), "POST", "/x").request_body
         assert body is not None
         assert body.media_type == "application/vnd.api+json"
@@ -539,7 +744,14 @@ class TestRequestBodies:
     def test_ref_request_body(self) -> None:
         doc = spec(
             {"/x": {"post": op(requestBody={"$ref": "#/components/requestBodies/B"})}},
-            components={"requestBodies": {"B": {"required": True, "content": {"application/json": {"schema": {"type": "array"}}}}}},
+            components={
+                "requestBodies": {
+                    "B": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "array"}}},
+                    }
+                }
+            },
         )
         body = endpoint(parse_openapi(doc), "POST", "/x").request_body
         assert body is not None
@@ -572,7 +784,10 @@ class TestRequestBodies:
         [
             (["application/xml", "application/json"], "application/json"),
             (["text/plain", "multipart/form-data"], "multipart/form-data"),
-            (["*/*", "application/x-www-form-urlencoded"], "application/x-www-form-urlencoded"),
+            (
+                ["*/*", "application/x-www-form-urlencoded"],
+                "application/x-www-form-urlencoded",
+            ),
             (["application/octet-stream", "text/xml"], "text/xml"),
         ],
     )
@@ -580,8 +795,10 @@ class TestRequestBodies:
         assert prefer_media(types) == expected
 
     def test_media_rank_ordering(self) -> None:
-        assert media_rank("application/json") < media_rank("application/problem+json") < media_rank(
-            "application/x-www-form-urlencoded"
+        assert (
+            media_rank("application/json")
+            < media_rank("application/problem+json")
+            < media_rank("application/x-www-form-urlencoded")
         )
 
 
@@ -613,7 +830,9 @@ class TestEndpoints:
         methods = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
         doc = spec({"/x": {m: op() for m in methods}})
         surface = parse_openapi(doc)
-        assert sorted(e.method for e in surface.endpoints) == sorted(m.upper() for m in methods)
+        assert sorted(e.method for e in surface.endpoints) == sorted(
+            m.upper() for m in methods
+        )
 
     def test_petstore_endpoint_list(self) -> None:
         surface = parse_fixture("petstore-3.0.yaml")
@@ -642,7 +861,9 @@ class TestEndpoints:
         assert param(get_pet, "verbose").location == ParamLocation.QUERY
 
     def test_non_method_keys_are_ignored(self) -> None:
-        doc = spec({"/x": {"summary": "s", "description": "d", "x-ext": {}, "get": op()}})
+        doc = spec(
+            {"/x": {"summary": "s", "description": "d", "x-ext": {}, "get": op()}}
+        )
         assert [e.key for e in parse_openapi(doc).endpoints] == ["GET /x"]
 
     def test_hostile_paths(self) -> None:
@@ -663,7 +884,9 @@ class TestEndpoints:
         assert keys == ["GET /ok", "GET /q?x=1", "GET /noslash"]
         assert any("invalid characters" in w for w in surface.warnings)
         pinned = surface.endpoints[1].parameters
-        assert [(p.name, p.location, p.required, p.example) for p in pinned] == [("x", ParamLocation.QUERY, True, "1")]
+        assert [(p.name, p.location, p.required, p.example) for p in pinned] == [
+            ("x", ParamLocation.QUERY, True, "1")
+        ]
 
     def test_integer_keys_and_non_dict_items(self) -> None:
         doc = safe_load_document(
@@ -680,14 +903,21 @@ class TestEndpoints:
         assert any("'paths' is not an object" in w for w in surface.warnings)
 
     def test_bad_operation_does_not_sink_the_spec(self) -> None:
-        doc = spec({"/a": {"get": "nope", "post": op()}, "/b": {"get": op(tags="notalist", operationId=["x"])}})
+        doc = spec(
+            {
+                "/a": {"get": "nope", "post": op()},
+                "/b": {"get": op(tags="notalist", operationId=["x"])},
+            }
+        )
         surface = parse_openapi(doc)
         assert [e.key for e in surface.endpoints] == ["POST /a", "GET /b"]
         assert endpoint(surface, "GET", "/b").tags == []
         assert endpoint(surface, "GET", "/b").operation_id is None
 
     def test_deprecated_and_long_text(self) -> None:
-        doc = spec({"/x": {"get": op(deprecated=True, description="d" * 10_000, summary=123)}})
+        doc = spec(
+            {"/x": {"get": op(deprecated=True, description="d" * 10_000, summary=123)}}
+        )
         ep = endpoint(parse_openapi(doc), "GET", "/x")
         assert ep.deprecated is True
         assert ep.description is not None
@@ -704,10 +934,34 @@ class TestEndpoints:
     def test_endpoints_do_not_share_mutable_top_level_schemas(self) -> None:
         doc = spec(
             {
-                "/a": {"post": op(requestBody={"content": {"application/json": {"schema": {"$ref": "#/components/schemas/S"}}}})},
-                "/b": {"post": op(requestBody={"content": {"application/json": {"schema": {"$ref": "#/components/schemas/S"}}}})},
+                "/a": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "#/components/schemas/S"}
+                                }
+                            }
+                        }
+                    )
+                },
+                "/b": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "#/components/schemas/S"}
+                                }
+                            }
+                        }
+                    )
+                },
             },
-            components={"schemas": {"S": {"type": "object", "properties": {"x": {"type": "string"}}}}},
+            components={
+                "schemas": {
+                    "S": {"type": "object", "properties": {"x": {"type": "string"}}}
+                }
+            },
         )
         surface = parse_openapi(doc)
         a = endpoint(surface, "POST", "/a").request_body
@@ -729,8 +983,24 @@ class TestEndpoints:
         (tmp_path / "secret.yaml").write_text("type: string\ndescription: SECRET\n")
         spec_dir = tmp_path / "spec"
         spec_dir.mkdir()
-        doc = spec({"/x": {"post": op(requestBody={"content": {"application/json": {"schema": {"$ref": "../secret.yaml"}}}})}})
-        surface = parse_openapi(doc, source_dir=spec_dir, source_url=(spec_dir / "api.json").as_uri())
+        doc = spec(
+            {
+                "/x": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "../secret.yaml"}
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        )
+        surface = parse_openapi(
+            doc, source_dir=spec_dir, source_url=(spec_dir / "api.json").as_uri()
+        )
         body = endpoint(surface, "POST", "/x").request_body
         assert body is not None
         assert "SECRET" not in str(body.json_schema)
@@ -751,8 +1021,18 @@ class TestOperationDiscriminators:
                 "get": op(
                     operationId=f"GET_{a}",
                     parameters=[
-                        {"name": "Action", "in": "query", "required": True, "schema": {"type": "string", "enum": [a]}},
-                        {"name": "InstanceId", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {
+                            "name": "Action",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "string", "enum": [a]},
+                        },
+                        {
+                            "name": "InstanceId",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "string"},
+                        },
                     ],
                 ),
                 "post": op(operationId=f"POST_{a}"),
@@ -761,7 +1041,17 @@ class TestOperationDiscriminators:
         }
         paths["/rpc?action=listUsers"] = {"get": op(operationId="listUsers")}
         paths["/rpc?action=getUser"] = {
-            "get": op(operationId="getUser", parameters=[{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}])
+            "get": op(
+                operationId="getUser",
+                parameters=[
+                    {
+                        "name": "id",
+                        "in": "query",
+                        "required": True,
+                        "schema": {"type": "integer"},
+                    }
+                ],
+            )
         }
         return parse_openapi(spec(paths))
 
@@ -770,7 +1060,9 @@ class TestOperationDiscriminators:
         assert len(surface.endpoints) == 2 * len(self.ACTIONS) + 2
         assert len({e.key for e in surface.endpoints}) == len(surface.endpoints)
         assert "GET /#Action=StopInstances" in [e.key for e in surface.endpoints]
-        assert [e.operation_id for e in surface.endpoints if e.path.startswith("/rpc")] == ["listUsers", "getUser"]
+        assert [
+            e.operation_id for e in surface.endpoints if e.path.startswith("/rpc")
+        ] == ["listUsers", "getUser"]
         assert not surface.warnings
 
     def test_declared_parameter_is_pinned(self) -> None:
@@ -785,24 +1077,68 @@ class TestOperationDiscriminators:
         assert action.example == "StopInstances"
         assert action.json_schema == {"type": "string", "enum": ["StopInstances"]}
         rpc = endpoint(self.aws(), "GET", "/rpc?action=getUser")
-        assert [(p.name, p.location) for p in rpc.parameters] == [("id", ParamLocation.QUERY), ("action", ParamLocation.QUERY)]
-
-    def test_header_discriminator_matches_declared_header(self) -> None:
-        doc = spec({"/#X-Amz-Target=Svc.Op": {"post": op(parameters=[{"name": "x-amz-target", "in": "header", "schema": {"type": "string"}}])}})
-        post = parse_openapi(doc).endpoints[0]
-        assert [(p.name, p.location, p.required, p.example) for p in post.parameters] == [
-            ("x-amz-target", ParamLocation.HEADER, True, "Svc.Op")
+        assert [(p.name, p.location) for p in rpc.parameters] == [
+            ("id", ParamLocation.QUERY),
+            ("action", ParamLocation.QUERY),
         ]
 
+    def test_header_discriminator_matches_declared_header(self) -> None:
+        doc = spec(
+            {
+                "/#X-Amz-Target=Svc.Op": {
+                    "post": op(
+                        parameters=[
+                            {
+                                "name": "x-amz-target",
+                                "in": "header",
+                                "schema": {"type": "string"},
+                            }
+                        ]
+                    )
+                }
+            }
+        )
+        post = parse_openapi(doc).endpoints[0]
+        assert [
+            (p.name, p.location, p.required, p.example) for p in post.parameters
+        ] == [("x-amz-target", ParamLocation.HEADER, True, "Svc.Op")]
+
     def test_path_template_with_discriminator(self) -> None:
-        doc = spec({"/c/{id}?op=get": {"get": op(parameters=[{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}])}})
+        doc = spec(
+            {
+                "/c/{id}?op=get": {
+                    "get": op(
+                        parameters=[
+                            {
+                                "name": "id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"},
+                            }
+                        ]
+                    )
+                }
+            }
+        )
         ep = parse_openapi(doc).endpoints[0]
         assert ep.key == "GET /c/{id}?op=get"
-        assert [(p.name, p.location) for p in ep.parameters] == [("id", ParamLocation.PATH), ("op", ParamLocation.QUERY)]
+        assert [(p.name, p.location) for p in ep.parameters] == [
+            ("id", ParamLocation.PATH),
+            ("op", ParamLocation.QUERY),
+        ]
 
     def test_true_duplicates_warn_instead_of_silently_dropping(self) -> None:
-        surface = parse_openapi(spec({"/a": {"get": op(operationId="first")}, "/a?": {"get": op(operationId="second")}}))
-        assert [(e.key, e.operation_id) for e in surface.endpoints] == [("GET /a", "first")]
+        surface = parse_openapi(
+            spec(
+                {
+                    "/a": {"get": op(operationId="first")},
+                    "/a?": {"get": op(operationId="second")},
+                }
+            )
+        )
+        assert [(e.key, e.operation_id) for e in surface.endpoints] == [
+            ("GET /a", "first")
+        ]
         assert any("same method and path" in w for w in surface.warnings)
 
     def test_plain_paths_are_unaffected(self) -> None:
@@ -824,7 +1160,9 @@ class TestOperationDiscriminators:
             ("/a?x={v}", ("/a", "?", [])),
         ],
     )
-    def test_split_operation_path(self, raw: str, expected: tuple[str, str, list[tuple[str, str]]]) -> None:
+    def test_split_operation_path(
+        self, raw: str, expected: tuple[str, str, list[tuple[str, str]]]
+    ) -> None:
         from chaos_kitten.ingest.openapi import split_operation_path
 
         assert split_operation_path(raw) == expected
@@ -833,25 +1171,79 @@ class TestOperationDiscriminators:
 class TestContentParameters:
     """``content``-encoded parameters keep their name and example (OAS 3 ``content`` map)."""
 
-    FILTER_SCHEMA = {"type": "object", "properties": {"type": {"type": "string"}, "color": {"type": "string"}}}
+    FILTER_SCHEMA = {
+        "type": "object",
+        "properties": {"type": {"type": "string"}, "color": {"type": "string"}},
+    }
 
     def test_json_query_parameter(self) -> None:
-        media = {"schema": self.FILTER_SCHEMA, "example": {"type": "t-shirt", "color": "blue"}}
-        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "content": {"application/json": media}}])}})
+        media = {
+            "schema": self.FILTER_SCHEMA,
+            "example": {"type": "t-shirt", "color": "blue"},
+        }
+        doc = spec(
+            {
+                "/q": {
+                    "get": op(
+                        parameters=[
+                            {
+                                "name": "filter",
+                                "in": "query",
+                                "content": {"application/json": media},
+                            }
+                        ]
+                    )
+                }
+            }
+        )
         filt = param(parse_openapi(doc).endpoints[0], "filter", ParamLocation.QUERY)
         assert filt.json_schema["x-content-type"] == "application/json"
         assert filt.example == {"type": "t-shirt", "color": "blue"}
 
     def test_example_from_media_examples(self) -> None:
-        media = {"schema": self.FILTER_SCHEMA, "examples": {"one": {"value": {"type": "a", "color": "b"}}}}
-        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "content": {"application/json; charset=utf-8": media}}])}})
+        media = {
+            "schema": self.FILTER_SCHEMA,
+            "examples": {"one": {"value": {"type": "a", "color": "b"}}},
+        }
+        doc = spec(
+            {
+                "/q": {
+                    "get": op(
+                        parameters=[
+                            {
+                                "name": "filter",
+                                "in": "query",
+                                "content": {"application/json; charset=utf-8": media},
+                            }
+                        ]
+                    )
+                }
+            }
+        )
         filt = param(parse_openapi(doc).endpoints[0], "filter")
         assert filt.json_schema["x-content-type"] == "application/json"
         assert filt.example == {"type": "a", "color": "b"}
 
     def test_schema_parameters_have_no_content_type(self) -> None:
-        doc = spec({"/q": {"get": op(parameters=[{"name": "filter", "in": "query", "schema": self.FILTER_SCHEMA}])}})
-        assert "x-content-type" not in param(parse_openapi(doc).endpoints[0], "filter").json_schema
+        doc = spec(
+            {
+                "/q": {
+                    "get": op(
+                        parameters=[
+                            {
+                                "name": "filter",
+                                "in": "query",
+                                "schema": self.FILTER_SCHEMA,
+                            }
+                        ]
+                    )
+                }
+            }
+        )
+        assert (
+            "x-content-type"
+            not in param(parse_openapi(doc).endpoints[0], "filter").json_schema
+        )
 
 
 class TestPolymorphism:
@@ -867,8 +1259,24 @@ class TestPolymorphism:
         return {
             "schemas": {
                 "Pet": self.PET,
-                "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"type": "object", "properties": {"hunts": {"type": "boolean"}}}]},
-                "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"type": "object", "properties": {"packSize": {"type": "integer"}}}]},
+                "Cat": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Pet"},
+                        {
+                            "type": "object",
+                            "properties": {"hunts": {"type": "boolean"}},
+                        },
+                    ]
+                },
+                "Dog": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Pet"},
+                        {
+                            "type": "object",
+                            "properties": {"packSize": {"type": "integer"}},
+                        },
+                    ]
+                },
                 **extra,
             }
         }
@@ -877,7 +1285,15 @@ class TestPolymorphism:
         from chaos_kitten.planning import build_baseline_request
 
         doc = spec(
-            {"/pets": {"post": op(requestBody={"content": {"application/json": {"schema": schema}}})}},
+            {
+                "/pets": {
+                    "post": op(
+                        requestBody={
+                            "content": {"application/json": {"schema": schema}}
+                        }
+                    )
+                }
+            },
             components=self.components(**extra),
         )
         surface = parse_openapi(doc)
@@ -885,26 +1301,67 @@ class TestPolymorphism:
         assert request.body is not None
         return request.body.value
 
-    ONE_OF = [{"$ref": "#/components/schemas/Cat"}, {"$ref": "#/components/schemas/Dog"}]
+    ONE_OF = [
+        {"$ref": "#/components/schemas/Cat"},
+        {"$ref": "#/components/schemas/Dog"},
+    ]
 
     def test_mapping_key(self) -> None:
         mapping = {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}
-        body = self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": mapping}})
+        body = self.body_for(
+            {
+                "oneOf": self.ONE_OF,
+                "discriminator": {"propertyName": "petType", "mapping": mapping},
+            }
+        )
         assert body["petType"] == "cat"
         assert "hunts" in body
 
     def test_bare_name_mapping(self) -> None:
-        body = self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": {"kitty": "Cat"}}})
+        body = self.body_for(
+            {
+                "oneOf": self.ONE_OF,
+                "discriminator": {
+                    "propertyName": "petType",
+                    "mapping": {"kitty": "Cat"},
+                },
+            }
+        )
         assert body["petType"] == "kitty"
 
     def test_schema_name_without_mapping(self) -> None:
-        assert self.body_for({"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType"}})["petType"] == "Cat"
+        assert (
+            self.body_for(
+                {"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType"}}
+            )["petType"]
+            == "Cat"
+        )
 
     def test_allof_inheritance_from_base_discriminator(self) -> None:
-        pet = {**self.PET, "discriminator": {"propertyName": "petType", "mapping": {"c": "#/components/schemas/Cat"}}}
+        pet = {
+            **self.PET,
+            "discriminator": {
+                "propertyName": "petType",
+                "mapping": {"c": "#/components/schemas/Cat"},
+            },
+        }
         doc = spec(
-            {"/cats": {"post": op(requestBody={"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Cat"}}}})}},
-            components={"schemas": {"Pet": pet, "Cat": self.components()["schemas"]["Cat"]}},
+            {
+                "/cats": {
+                    "post": op(
+                        requestBody={
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "#/components/schemas/Cat"}
+                                }
+                            }
+                        }
+                    )
+                }
+            },
+            components={
+                "schemas": {"Pet": pet, "Cat": self.components()["schemas"]["Cat"]}
+            },
         )
         from chaos_kitten.planning import build_baseline_request
 
@@ -919,31 +1376,82 @@ class TestPolymorphism:
             "swagger": "2.0",
             "info": {"title": "t", "version": "1"},
             "paths": {
-                "/pets": {"post": {"parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Pet"}}], "responses": {"201": {"description": "ok"}}}},
-                "/cats": {"post": {"parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Cat"}}], "responses": {"201": {"description": "ok"}}}},
+                "/pets": {
+                    "post": {
+                        "parameters": [
+                            {
+                                "name": "body",
+                                "in": "body",
+                                "schema": {"$ref": "#/definitions/Pet"},
+                            }
+                        ],
+                        "responses": {"201": {"description": "ok"}},
+                    }
+                },
+                "/cats": {
+                    "post": {
+                        "parameters": [
+                            {
+                                "name": "body",
+                                "in": "body",
+                                "schema": {"$ref": "#/definitions/Cat"},
+                            }
+                        ],
+                        "responses": {"201": {"description": "ok"}},
+                    }
+                },
             },
             "definitions": {
                 "Pet": {**self.PET, "discriminator": "petType"},
-                "Cat": {"allOf": [{"$ref": "#/definitions/Pet"}, {"type": "object", "properties": {"hunts": {"type": "boolean"}}}]},
+                "Cat": {
+                    "allOf": [
+                        {"$ref": "#/definitions/Pet"},
+                        {
+                            "type": "object",
+                            "properties": {"hunts": {"type": "boolean"}},
+                        },
+                    ]
+                },
             },
         }
         surface = parse_openapi(doc)
-        values = {e.path: build_baseline_request(e, surface=surface).body.value["petType"] for e in surface.endpoints}  # type: ignore[union-attr]
+        values = {
+            e.path: build_baseline_request(e, surface=surface).body.value["petType"]
+            for e in surface.endpoints
+        }  # type: ignore[union-attr]
         assert values == {"/pets": "Cat", "/cats": "Cat"}
 
     def test_enum_pinned_property_is_respected(self) -> None:
-        cat = {"type": "object", "properties": {"petType": {"type": "string", "enum": ["feline"]}, "name": {"type": "string"}}}
+        cat = {
+            "type": "object",
+            "properties": {
+                "petType": {"type": "string", "enum": ["feline"]},
+                "name": {"type": "string"},
+            },
+        }
         body = self.body_for(
-            {"oneOf": [{"$ref": "#/components/schemas/Feline"}], "discriminator": {"propertyName": "petType"}},
+            {
+                "oneOf": [{"$ref": "#/components/schemas/Feline"}],
+                "discriminator": {"propertyName": "petType"},
+            },
             Feline=cat,
         )
         assert body["petType"] == "feline"
 
     def test_mapping_key_allowed_by_enum(self) -> None:
-        pet = {**self.PET, "properties": {**self.PET["properties"], "petType": {"type": "string", "enum": ["dog", "cat"]}}}
+        pet = {
+            **self.PET,
+            "properties": {
+                **self.PET["properties"],
+                "petType": {"type": "string", "enum": ["dog", "cat"]},
+            },
+        }
         mapping = {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}
         body = self.body_for(
-            {"oneOf": self.ONE_OF, "discriminator": {"propertyName": "petType", "mapping": mapping}},
+            {
+                "oneOf": self.ONE_OF,
+                "discriminator": {"propertyName": "petType", "mapping": mapping},
+            },
             Pet=pet,
         )
         assert body["petType"] == "cat"

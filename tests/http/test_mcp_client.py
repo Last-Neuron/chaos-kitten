@@ -278,6 +278,94 @@ def test_safety_gate_unit() -> None:
     assert SafetyPolicy(destructive_mode=True).check(_call("purge_notes")).allowed
 
 
+def test_safety_registry_is_keyed_by_origin_and_path() -> None:
+    policy = SafetyPolicy(base_url="http://api.test/v1")
+    assert policy.base_origin == "http://api.test:80"
+    policy.register_mcp_tool("/mcp", "lookup", read_only=True)
+    policy.register_mcp_tool("https://tools.test/mcp", "search", read_only=True)
+    policy.register_mcp_tool("http://other.test:8080/mcp", "run", read_only=False)
+    policy.register_mcp_tool("http://api.test/mcp", "run", read_only=True)
+
+    def allowed(name: str, path: str = "/mcp", origin: str | None = None) -> bool:
+        return policy.check(_call(name, path=path), origin=origin).allowed
+
+    # A relative registration holds for the target's origin only.
+    assert allowed("lookup")
+    assert allowed("lookup", origin="http://api.test:80")
+    assert not allowed("lookup", origin="http://other.test:8080")
+    assert not allowed("lookup", origin="https://api.test:443")  # other scheme
+    # An absolute registration holds for that scheme, host and port.
+    assert allowed("search", origin="https://tools.test:443")
+    assert allowed("search", path="https://tools.test/mcp")
+    assert allowed("search", path="https://TOOLS.test:443/mcp/")
+    assert not allowed("search")  # same path on the target: never listed there
+    assert not allowed("search", origin="http://tools.test:80")
+    # The same tool name on two servers: each keeps its own verdict.
+    assert allowed("run")
+    assert not allowed("run", origin="http://other.test:8080")
+    assert not allowed("run", path="http://other.test:8080/mcp")
+
+
+def test_safety_registry_without_a_base_url_keeps_relative_registrations() -> None:
+    policy = SafetyPolicy()
+    policy.register_mcp_tool("/mcp", "lookup", read_only=True)
+    assert policy.check(_call("lookup")).allowed
+    assert policy.check(_call("lookup"), origin="http://any.test:80").allowed
+
+
+def test_redirect_hops_that_keep_the_body_are_rechecked() -> None:
+    policy = SafetyPolicy(base_url=BASE_URL)
+    policy.register_mcp_tool("/mcp", "get_weather", read_only=True)
+    spec = _call("get_weather")
+    origin = "http://mcp.test:80"
+    same = policy.check_redirect(spec, ["/mcp/"], origin=origin, keeps_body=True)
+    assert same.allowed
+    moved = policy.check_redirect(spec, ["/admin/mcp"], origin=origin, keeps_body=True)
+    assert not moved.allowed and MCP_STATE_REASON in moved.reason
+    away = policy.check_redirect(
+        spec, ["/mcp"], origin="http://evil.test:80", keeps_body=True
+    )
+    assert not away.allowed
+    # A 303 (or 301/302 of a POST) turns into a body-less GET: path rules only.
+    assert policy.check_redirect(
+        spec, ["/admin/mcp"], origin=origin, keeps_body=False
+    ).allowed
+    assert (
+        SafetyPolicy(destructive_mode=True)
+        .check_redirect(spec, ["/admin/mcp"], origin=origin, keeps_body=True)
+        .allowed
+    )
+
+
+@pytest.mark.parametrize(("status", "reached"), [(307, False), (303, True)])
+async def test_executor_rechecks_mcp_calls_on_redirect(
+    status: int, reached: bool
+) -> None:
+    import httpx
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/mcp":
+            return httpx.Response(status, headers={"location": "/admin/mcp"})
+        return httpx.Response(200, json={"ok": True})
+
+    from chaos_kitten.http import HttpExecutor
+
+    config = config_for(executor={"follow_redirects": True})
+    async with HttpExecutor(config, transport=httpx.MockTransport(handler)) as ex:
+        ex.safety.register_mcp_tool("/mcp", "get_weather", read_only=True)
+        exchange = await ex.send(_call("get_weather"))
+    if reached:
+        assert seen == ["POST /mcp", "GET /admin/mcp"]
+        assert exchange.status == 200
+    else:
+        assert seen == ["POST /mcp"]
+        assert exchange.error_kind == ErrorKind.SAFETY_BLOCKED
+        assert "redirect to" in (exchange.error or "")
+
+
 async def test_state_changing_tools_are_never_called_in_safe_mode() -> None:
     server = McpServer()
     async with server.executor(config_for()) as executor:

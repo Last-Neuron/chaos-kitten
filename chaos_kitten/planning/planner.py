@@ -26,7 +26,8 @@ whose ``targets`` match:
   because their findings are host-wide anyway.
 * **MCP tools** — skipped in safe mode unless provably read-only
   (:data:`SKIP_MCP_STATE`); they get injection cases on
-  ``params.arguments`` leaves only. Endpoint-scoped checks run only on the MCP
+  ``params.arguments`` leaves only, except the browser / redirect checks of
+  :data:`MCP_TOOL_EXCLUDED_CHECKS`. Endpoint-scoped checks run only on the MCP
   server pseudo-operation, and only those in :data:`MCP_ENDPOINT_CHECKS`.
 
 Case ids are stable hashes of (profile, check, endpoint, injection point), and
@@ -82,6 +83,11 @@ SKIP_MCP_STATE: Final = MCP_STATE_REASON
 #: Endpoint-scoped checks planned on an MCP endpoint (its ``tools/list``
 #: pseudo-operation). MCP tools get injection-scoped checks only.
 MCP_ENDPOINT_CHECKS: Final = frozenset({"mcp_auth_missing", "cors", "http_methods"})
+#: Injection checks never planned on MCP tool arguments: they need a browser
+#: rendering the response as HTML (``xss``) or a ``3xx`` ``Location`` answer
+#: (``open_redirect``), and a Streamable HTTP MCP endpoint answers JSON-RPC as
+#: ``application/json`` or ``text/event-stream`` by protocol.
+MCP_TOOL_EXCLUDED_CHECKS: Final = frozenset({"xss", "open_redirect"})
 
 
 def skip_destructive_reason(endpoint: Endpoint) -> str:
@@ -452,6 +458,8 @@ def build_plan(
                     ((-profile.severity.rank, *ep_rank, profile.id, -1), case)
                 )
                 continue
+            if endpoint.mcp is not None and profile.check in MCP_TOOL_EXCLUDED_CHECKS:
+                continue
             for index, point in enumerate(points):
                 if not point_matches(profile.targets, point):
                     continue
@@ -520,6 +528,7 @@ __all__ = [
     "CHECK_TOGGLES",
     "HOST_WIDE_CHECKS",
     "MCP_ENDPOINT_CHECKS",
+    "MCP_TOOL_EXCLUDED_CHECKS",
     "SKIP_DESTRUCTIVE",
     "SKIP_MCP_STATE",
     "Plan",

@@ -46,7 +46,7 @@ SEEDS = [
     ":line 1",
     ".php on line",
     "Fatal error: ",
-    "File \"",
+    'File "',
     "Traceback (most recent call last):\n",
     ".rb:1",
     "panic: x\n",
@@ -58,11 +58,11 @@ SEEDS = [
     "xoxb-",
     "ya29.",
     "-----BEGIN RSA ",
-    "\"private_key_id\": \"",
+    '"private_key_id": "',
     "root:x:",
     "a/1",
     # Every literal prefix at once: all secret patterns run.
-    "AKIA ghp_ xoxb- eyJ ya29. SG. SK AIza aws k_live_ PRIVATE KEY github_pat_ hooks.slack.com \"private_key_id\" ",
+    'AKIA ghp_ xoxb- eyJ ya29. SG. SK AIza aws k_live_ PRIVATE KEY github_pat_ hooks.slack.com "private_key_id" ',
 ]
 
 
@@ -74,14 +74,22 @@ def _ctx() -> CheckContext:
     async def never(spec: RequestSpec) -> Any:
         raise AssertionError("passive checks never send")
 
-    config = ChaosKittenConfig.model_validate({"target": {"base_url": "http://api.test"}})
+    config = ChaosKittenConfig.model_validate(
+        {"target": {"base_url": "http://api.test"}}
+    )
     return CheckContext(config=config, surface=ApiSurface(), send=never)
 
 
-def _exchange(body: str = "", headers: list[tuple[str, str]] | None = None, ctype: str = "text/plain") -> Exchange:
+def _exchange(
+    body: str = "",
+    headers: list[tuple[str, str]] | None = None,
+    ctype: str = "text/plain",
+) -> Exchange:
     return Exchange(
         spec=RequestSpec(method="GET", path="/x"),
-        response=ResponseRecord(status=500, body=body, headers=[("content-type", ctype), *(headers or [])]),
+        response=ResponseRecord(
+            status=500, body=body, headers=[("content-type", ctype), *(headers or [])]
+        ),
     )
 
 
@@ -97,7 +105,9 @@ def test_body_scanners_are_linear(seed: str) -> None:
     ctx = _ctx()
     exchange = _exchange(body)
     timings = {
-        "VerboseErrorsCheck": _timed(lambda: VerboseErrorsCheck().inspect(exchange, ctx)),
+        "VerboseErrorsCheck": _timed(
+            lambda: VerboseErrorsCheck().inspect(exchange, ctx)
+        ),
         "SecretsCheck": _timed(lambda: SecretsCheck().inspect(exchange, ctx)),
         "find_stack_traces": _timed(lambda: find_stack_traces(body)),
         "find_file_signatures": _timed(lambda: find_file_signatures(body)),
@@ -106,8 +116,12 @@ def test_body_scanners_are_linear(seed: str) -> None:
     assert not slow, f"super-linear on {seed!r}: {slow}"
 
 
-@pytest.mark.parametrize("pattern", [NODE_FRAME, DOTNET_FRAME, PHP_ERROR], ids=["node", "dotnet", "php"])
-@pytest.mark.parametrize("seed", [":1:1)", "at a(", ":line 1", ".php on line", "\n "], ids=repr)
+@pytest.mark.parametrize(
+    "pattern", [NODE_FRAME, DOTNET_FRAME, PHP_ERROR], ids=["node", "dotnet", "php"]
+)
+@pytest.mark.parametrize(
+    "seed", [":1:1)", "at a(", ":line 1", ".php on line", "\n "], ids=repr
+)
 def test_anchored_frames_are_linear(pattern: Any, seed: str) -> None:
     body = _hostile(seed)
     assert _timed(lambda: list(pattern.finditer(body))) < LIMIT
@@ -126,7 +140,9 @@ def test_sensitive_data_is_bounded_on_a_large_json_body() -> None:
     body = "[" + (row * (SIZE // len(row)))[:-1] + "]"
     exchange = _exchange(body, ctype="application/json")
     exchange.response.status = 200  # type: ignore[union-attr]
-    assert _timed(lambda: SensitiveDataCheck().inspect(exchange, _ctx())) < LIMIT * 2  # json.loads dominates
+    assert (
+        _timed(lambda: SensitiveDataCheck().inspect(exchange, _ctx())) < LIMIT * 2
+    )  # json.loads dominates
 
 
 class TestSignaturesStillMatch:

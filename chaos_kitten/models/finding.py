@@ -14,6 +14,50 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+#: Separates an MCP endpoint from the tool a finding is about, in
+#: ``Finding.path`` and endpoint keys: ``/mcp#tool.lookup_order``.
+MCP_TOOL_MARKER = "#tool."
+#: Injection points inside an MCP ``tools/call`` request start with this.
+MCP_ARGUMENT_LABEL_PREFIX = "params.arguments."
+
+
+def mcp_location(
+    path: str | None, parameter: str | None = None
+) -> tuple[str | None, str | None, str | None]:
+    """Split a finding location into ``(path, tool, parameter)`` for display.
+
+    ``("/mcp#tool.lookup_order", "params.arguments.order_id")`` becomes
+    ``("/mcp", "lookup_order", "order_id")``. Any other location comes back
+    unchanged with no tool. Only presentation uses this: ids, ``endpoint`` and
+    every machine-readable output keep the full ``#tool.`` path.
+    """
+    if not path or MCP_TOOL_MARKER not in path:
+        return path, None, parameter
+    endpoint, _, tool = path.rpartition(MCP_TOOL_MARKER)
+    if not endpoint or not tool:
+        return path, None, parameter
+    if parameter and parameter.startswith(MCP_ARGUMENT_LABEL_PREFIX):
+        parameter = parameter[len(MCP_ARGUMENT_LABEL_PREFIX) :] or parameter
+    return endpoint, tool, parameter
+
+
+def location_label(
+    method: str | None, path: str | None, parameter: str | None = None
+) -> str:
+    """A one-line, human-readable location: ``POST /mcp · tool x [arg]``.
+
+    Plain text (no markup); callers sanitize and escape it for their format.
+    """
+    shown, tool, param = mcp_location(path, parameter)
+    parts = [part for part in ((method or "").upper(), shown or "") if part]
+    label = " ".join(parts)
+    if tool:
+        label = f"{label} · tool {tool}" if label else f"tool {tool}"
+    if param:
+        label = f"{label} [{param}]" if label else f"[{param}]"
+    return label
+
+
 class Evidence(BaseModel):
     """Why the detector believes the finding is real."""
 

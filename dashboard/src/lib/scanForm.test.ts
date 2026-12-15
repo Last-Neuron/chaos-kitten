@@ -7,7 +7,10 @@ import {
   buildPreviewRequest,
   buildScanRequest,
   destructivePhrase,
+  formFieldFor,
   initialScanForm,
+  MAX_MCP_ENDPOINTS,
+  mcpEndpointProblem,
   SERVER_FIELD_MAP,
   validateScanForm,
   type ScanFormState,
@@ -150,6 +153,73 @@ describe("buildPreviewRequest", () => {
       spec_content: "openapi: 3.0.0",
     });
     expect(buildPreviewRequest(validForm({ specMode: "upload", specContent: "  " }))).toBeNull();
+  });
+});
+
+describe("MCP servers", () => {
+  it("accepts paths and absolute http(s) URLs, like the server", () => {
+    expect(mcpEndpointProblem("/mcp")).toBeNull();
+    expect(mcpEndpointProblem(" /api/v1/mcp ")).toBeNull();
+    expect(mcpEndpointProblem("https://agents.example.com/mcp")).toBeNull();
+    for (const bad of ["mcp", "//evil.test/mcp", "/mcp#tool.x", "/m cp", "ftp://api.test/mcp", "/{tenant}/mcp", "/mcp\\x", ""]) {
+      expect(mcpEndpointProblem(bad), bad).not.toBeNull();
+    }
+    expect(mcpEndpointProblem("/" + "a".repeat(2048))).toMatch(/2048/);
+  });
+
+  it("validates rows: empty rows are ignored, duplicates and out-of-scope hosts are not", () => {
+    expect(validateScanForm(validForm({ mcpEndpoints: ["/mcp", "  ", "/mcp-secure"] }))).toEqual({});
+    expect(validateScanForm(validForm({ mcpEndpoints: ["/mcp", "/mcp"] }))).toEqual({ "mcpEndpoints.1": "/mcp is listed twice." });
+    expect(validateScanForm(validForm({ mcpEndpoints: ["mcp"] }))["mcpEndpoints.0"]).toMatch(/path on the target/);
+    // Absolute URLs must be on the target host or an allowed domain.
+    expect(validateScanForm(validForm({ mcpEndpoints: ["http://localhost:9000/mcp"] }))).toEqual({});
+    expect(validateScanForm(validForm({ mcpEndpoints: ["https://agents.example.com/mcp"] }))["mcpEndpoints.0"]).toMatch(/Extra allowed domains/);
+    expect(validateScanForm(validForm({ mcpEndpoints: ["https://agents.example.com/mcp"], allowedDomains: "*.example.com" }))).toEqual({});
+    expect(validateScanForm(validForm({ mcpEndpoints: ["https://agents.example.com/mcp"], allowedDomains: "agents.example.com" }))).toEqual({});
+    const many = Array.from({ length: MAX_MCP_ENDPOINTS + 1 }, (_, i) => `/mcp${String(i)}`);
+    expect(validateScanForm(validForm({ mcpEndpoints: many })).mcpEndpoints).toMatch(/At most 20/);
+  });
+
+  it("sends mcp_endpoints with the scan, trimmed and without empty rows", () => {
+    expect(buildScanRequest(validForm({ mcpEndpoints: [" /mcp ", "", "/mcp-secure"] })).mcp_endpoints).toEqual(["/mcp", "/mcp-secure"]);
+    expect(buildScanRequest(validForm())).not.toHaveProperty("mcp_endpoints");
+    // MCP-only: no spec is sent in auto mode.
+    const mcpOnly = buildScanRequest(validForm({ specMode: "auto", mcpEndpoints: ["/mcp"] }));
+    expect(mcpOnly).not.toHaveProperty("spec_url");
+    expect(mcpOnly.mcp_endpoints).toEqual(["/mcp"]);
+  });
+
+  it("previews MCP endpoints with the default identity and the allowed domains", () => {
+    const form = validForm({
+      specMode: "auto",
+      mcpEndpoints: ["/mcp", "https://agents.example.com/mcp"],
+      allowedDomains: "agents.example.com",
+      auth: { ...initialScanForm().auth, kind: "bearer", token: "Bearer test-token-not-a-secret" },
+      secondIdentity: true,
+      authB: { ...initialScanForm().auth, kind: "bearer", token: "other" },
+    });
+    expect(buildPreviewRequest(form)).toEqual({
+      base_url: "http://localhost:5000",
+      mcp_endpoints: ["/mcp", "https://agents.example.com/mcp"],
+      auth: { identities: { default: { type: "bearer", token: "test-token-not-a-secret" } } },
+      allowed_domains: ["agents.example.com"],
+    });
+    // A spec preview merges the MCP tools; without a target there is nothing to list them on.
+    expect(buildPreviewRequest(validForm({ mcpEndpoints: ["/mcp"] }))).toEqual({
+      spec_url: "http://localhost:5000/openapi.yaml",
+      base_url: "http://localhost:5000",
+      mcp_endpoints: ["/mcp"],
+    });
+    expect(buildPreviewRequest(validForm({ specMode: "paste", specContent: "openapi: 3.0.0", target: "", mcpEndpoints: ["/mcp"] }))).toEqual({
+      spec_content: "openapi: 3.0.0",
+    });
+  });
+
+  it("maps server errors on mcp_endpoints (and their items) to the field", () => {
+    expect(formFieldFor("mcp_endpoints")).toBe("mcpEndpoints");
+    expect(formFieldFor("mcp_endpoints.3")).toBe("mcpEndpoints");
+    expect(formFieldFor("safety.max_requests")).toBe("maxRequests");
+    expect(formFieldFor("scan.unknown")).toBeUndefined();
   });
 });
 

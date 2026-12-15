@@ -63,7 +63,9 @@ class TestMatchers:
 
     async def test_negative_matcher_inverts(self) -> None:
         attack = await _exchange("ok")
-        m = [Matcher(type="word", values=["error"], negative=True, baseline_absent=False)]
+        m = [
+            Matcher(type="word", values=["error"], negative=True, baseline_absent=False)
+        ]
         assert matchers.evaluate(m, "or", attack, None).matched
 
     async def test_empty_matchers_never_fire(self) -> None:
@@ -75,30 +77,55 @@ class TestRegistry:
     def test_active_ids(self) -> None:
         ids = set(registry.active_checks())
         expected = {
-            "sqli", "nosqli", "xss", "ssti", "command_injection", "path_traversal",
-            "xxe", "open_redirect", "ssrf", "generic", "auth_missing", "bola",
-            "mass_assignment", "cors", "http_methods", "rate_limit", "jwt",
+            "sqli",
+            "nosqli",
+            "xss",
+            "ssti",
+            "command_injection",
+            "path_traversal",
+            "xxe",
+            "open_redirect",
+            "ssrf",
+            "generic",
+            "auth_missing",
+            "bola",
+            "mass_assignment",
+            "cors",
+            "http_methods",
+            "rate_limit",
+            "jwt",
         }
         assert expected <= ids
 
     def test_passive_ids(self) -> None:
         ids = {c.id for c in registry.passive_checks()}
         assert {
-            "security_headers", "verbose_errors", "secrets",
-            "sensitive_data", "banner", "insecure_cookies",
+            "security_headers",
+            "verbose_errors",
+            "secrets",
+            "sensitive_data",
+            "banner",
+            "insecure_cookies",
         } <= ids
 
     def test_active_checks_returns_fresh_copy(self) -> None:
         a = registry.active_checks()
         a.clear()
-        assert registry.active_checks(), "mutating the returned dict must not affect the registry"
+        assert registry.active_checks(), (
+            "mutating the returned dict must not affect the registry"
+        )
 
     def test_get_active_check_returns_instance(self) -> None:
         assert get_active_check("sqli").id == "sqli"
 
     @pytest.mark.parametrize(
         ("check_id", "scope"),
-        [("sqli", "injection"), ("cors", "endpoint"), ("race", "phase"), ("fuzz", "phase")],
+        [
+            ("sqli", "injection"),
+            ("cors", "endpoint"),
+            ("race", "phase"),
+            ("fuzz", "phase"),
+        ],
     )
     def test_check_scope(self, check_id: str, scope: str) -> None:
         assert check_scope(check_id) == scope

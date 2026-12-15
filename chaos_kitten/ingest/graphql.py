@@ -205,7 +205,9 @@ class _TypeRef:
 class _Walker:
     def __init__(self, schema: dict[str, Any], endpoint_path: str) -> None:
         self.schema = schema
-        self.endpoint_path = endpoint_path if endpoint_path.startswith("/") else "/" + endpoint_path
+        self.endpoint_path = (
+            endpoint_path if endpoint_path.startswith("/") else "/" + endpoint_path
+        )
         self.types: dict[str, dict[str, Any]] = {}
         for entry in _list(schema.get("types")):
             if isinstance(entry, dict) and _valid(entry.get("name")):
@@ -219,7 +221,9 @@ class _Walker:
 
     # -- schemas for variables --------------------------------------------------
 
-    def input_schema(self, ref: _TypeRef, depth: int, stack: tuple[str, ...]) -> dict[str, Any]:
+    def input_schema(
+        self, ref: _TypeRef, depth: int, stack: tuple[str, ...]
+    ) -> dict[str, Any]:
         base = self._named_input_schema(ref, depth, stack)
         for wrapper in reversed(ref.wrappers):
             if wrapper == "LIST":
@@ -270,7 +274,9 @@ class _Walker:
 
     # -- selection sets ---------------------------------------------------------
 
-    def selection(self, type_name: str | None, depth: int, stack: tuple[str, ...]) -> str | None:
+    def selection(
+        self, type_name: str | None, depth: int, stack: tuple[str, ...]
+    ) -> str | None:
         if type_name is None:
             return "{ __typename }"
         type_def = self.types.get(type_name)
@@ -295,7 +301,9 @@ class _Walker:
                 continue
             ref = _TypeRef(field.get("type"))
             target = self.types.get(ref.name or "", {})
-            target_kind = target.get("kind") or ("SCALAR" if ref.name in _SCALARS else "")
+            target_kind = target.get("kind") or (
+                "SCALAR" if ref.name in _SCALARS else ""
+            )
             if target_kind in ("SCALAR", "ENUM"):
                 scalars.append(field["name"])
             elif (
@@ -320,7 +328,9 @@ class _Walker:
         )
         subscription = self.root_name("subscriptionType")
         if subscription and _list(self.types.get(subscription, {}).get("fields")):
-            self.warnings.append("GraphQL subscriptions are not scanned (they need WebSockets)")
+            self.warnings.append(
+                "GraphQL subscriptions are not scanned (they need WebSockets)"
+            )
         for op_type, root in roots:
             if root is None:
                 continue
@@ -330,13 +340,17 @@ class _Walker:
                 continue
             for field in _list(root_def.get("fields")):
                 if len(endpoints) >= _MAX_FIELDS:
-                    self.warnings.append(f"more than {_MAX_FIELDS} root fields; the rest were ignored")
+                    self.warnings.append(
+                        f"more than {_MAX_FIELDS} root fields; the rest were ignored"
+                    )
                     return endpoints
                 endpoint = self._operation(op_type, field)
                 if endpoint is not None:
                     endpoints.append(endpoint)
         if not endpoints:
-            self.warnings.append("the GraphQL schema exposes no query or mutation fields")
+            self.warnings.append(
+                "the GraphQL schema exposes no query or mutation fields"
+            )
         return endpoints
 
     def _operation(self, op_type: str, field: Any) -> Endpoint | None:
@@ -354,7 +368,9 @@ class _Walker:
             ref = _TypeRef(arg.get("type"))
             rendered = ref.render()
             if rendered is None:
-                self.warnings.append(f"{op_type} {name}: argument with an unknown type skipped")
+                self.warnings.append(
+                    f"{op_type} {name}: argument with an unknown type skipped"
+                )
                 continue
             arg_name = arg["name"]
             var_defs.append(f"${arg_name}: {rendered}")
@@ -370,7 +386,9 @@ class _Walker:
             if ref.non_null and arg.get("defaultValue") is None:
                 required.append(arg_name)
         result = _TypeRef(field.get("type"))
-        selection = self.selection(result.name, 1, (result.name,) if result.name else ())
+        selection = self.selection(
+            result.name, 1, (result.name,) if result.name else ()
+        )
         op_name = name[0].upper() + name[1:]
         document = (
             f"{op_type} {op_name}"
@@ -400,7 +418,9 @@ class _Walker:
         )
 
 
-def parse_graphql_introspection(result: dict[str, Any], *, endpoint_path: str = "/graphql") -> ApiSurface:
+def parse_graphql_introspection(
+    result: dict[str, Any], *, endpoint_path: str = "/graphql"
+) -> ApiSurface:
     """Build a surface from an introspection result.
 
     Accepts the full HTTP response (``{"data": {"__schema": …}}``), the
@@ -414,9 +434,16 @@ def parse_graphql_introspection(result: dict[str, Any], *, endpoint_path: str = 
     warnings: list[str] = []
     data: Any = result.get("data", result)
     if isinstance(result.get("errors"), list) and result["errors"]:
-        warnings.append(f"introspection returned {len(result['errors'])} error(s); using partial data")
+        warnings.append(
+            f"introspection returned {len(result['errors'])} error(s); using partial data"
+        )
     schema = data.get("__schema") if isinstance(data, dict) else None
-    if schema is None and isinstance(data, dict) and "types" in data and "queryType" in data:
+    if (
+        schema is None
+        and isinstance(data, dict)
+        and "types" in data
+        and "queryType" in data
+    ):
         schema = data
     if not isinstance(schema, dict):
         raise SpecError(
@@ -452,7 +479,10 @@ def parse_graphql_sdl(sdl: str, *, endpoint_path: str = "/graphql") -> ApiSurfac
         document = parse(sdl, no_location=False, max_tokens=500_000)
         try:
             schema = build_ast_schema(document)
-        except (GraphQLError, TypeError) as strict_error:  # SDL validation raises TypeError
+        except (
+            GraphQLError,
+            TypeError,
+        ) as strict_error:  # SDL validation raises TypeError
             # Subgraph / AppSync dialects: undeclared directives and scalars,
             # orphan ``extend type``. Retry with them stubbed out.
             tolerant, notes = _tolerant_document(document)
@@ -469,7 +499,9 @@ def parse_graphql_sdl(sdl: str, *, endpoint_path: str = "/graphql") -> ApiSurfac
         raise SpecError("GraphQL SDL is nested too deeply") from exc
     except (TypeError, ValueError) as exc:
         raise SpecError(f"invalid GraphQL SDL: {exc}") from exc
-    surface = parse_graphql_introspection(dict(introspection), endpoint_path=endpoint_path)
+    surface = parse_graphql_introspection(
+        dict(introspection), endpoint_path=endpoint_path
+    )
     surface.warnings[:0] = notes
     return surface
 
@@ -510,7 +542,9 @@ def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
     declared_directives = {
         d.name.value for d in definitions if isinstance(d, ast.DirectiveDefinitionNode)
     } | {d.name for d in specified_directives}
-    defined = {d.name.value for d in definitions if isinstance(d, ast.TypeDefinitionNode)}
+    defined = {
+        d.name.value for d in definitions if isinstance(d, ast.TypeDefinitionNode)
+    }
     removed_directives: set[str] = set()
     referenced: set[str] = set()
 
@@ -535,7 +569,9 @@ def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
         ast.UnionTypeExtensionNode: ast.UnionTypeDefinitionNode,
         ast.ScalarTypeExtensionNode: ast.ScalarTypeDefinitionNode,
     }
-    has_schema = any(isinstance(d, ast.SchemaDefinitionNode) for d in document.definitions)
+    has_schema = any(
+        isinstance(d, ast.SchemaDefinitionNode) for d in document.definitions
+    )
     promoted: set[str] = set()
     out: list[Any] = []
     for node in document.definitions:
@@ -547,7 +583,9 @@ def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
         elif isinstance(node, ast.SchemaExtensionNode):
             if node.operation_types and not has_schema:
                 out.append(
-                    ast.SchemaDefinitionNode(directives=(), operation_types=node.operation_types)
+                    ast.SchemaDefinitionNode(
+                        directives=(), operation_types=node.operation_types
+                    )
                 )
                 has_schema = True
             elif node.operation_types:
@@ -562,9 +600,22 @@ def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
         for node in out:
             interfaces = getattr(node, "interfaces", None)
             if interfaces and any(i.name.value in missing for i in interfaces):
-                node = _rebuild(node, interfaces=tuple(i for i in interfaces if i.name.value not in missing))
-            if isinstance(node, (ast.UnionTypeDefinitionNode, ast.UnionTypeExtensionNode)) and node.types:
-                node = _rebuild(node, types=tuple(t for t in node.types if t.name.value not in missing))
+                node = _rebuild(
+                    node,
+                    interfaces=tuple(
+                        i for i in interfaces if i.name.value not in missing
+                    ),
+                )
+            if (
+                isinstance(
+                    node, (ast.UnionTypeDefinitionNode, ast.UnionTypeExtensionNode)
+                )
+                and node.types
+            ):
+                node = _rebuild(
+                    node,
+                    types=tuple(t for t in node.types if t.name.value not in missing),
+                )
             cleaned.append(node)
         out = cleaned + [
             ast.ScalarTypeDefinitionNode(name=ast.NameNode(value=name), directives=())
@@ -573,11 +624,17 @@ def _tolerant_document(document: Any) -> tuple[Any, list[str]]:
 
     notes: list[str] = []
     if removed_directives:
-        notes.append(f"GraphQL SDL: ignored undeclared directives {_names(removed_directives)}")
+        notes.append(
+            f"GraphQL SDL: ignored undeclared directives {_names(removed_directives)}"
+        )
     if missing:
-        notes.append(f"GraphQL SDL: undeclared types treated as custom scalars: {_names(missing)}")
+        notes.append(
+            f"GraphQL SDL: undeclared types treated as custom scalars: {_names(missing)}"
+        )
     if promoted:
-        notes.append(f"GraphQL SDL: 'extend' of undefined types used as definitions: {_names(promoted)}")
+        notes.append(
+            f"GraphQL SDL: 'extend' of undefined types used as definitions: {_names(promoted)}"
+        )
     return ast.DocumentNode(definitions=tuple(out)), notes
 
 

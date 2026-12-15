@@ -36,9 +36,10 @@ class SecurityHeadersCheck(PassiveCheck):
         missing: list[str] = []
         if response.header("x-content-type-options") is None:
             missing.append("X-Content-Type-Options")
-        if ctx.config.target.base_url.lower().startswith("https") and response.header(
-            "strict-transport-security"
-        ) is None:
+        if (
+            ctx.config.target.base_url.lower().startswith("https")
+            and response.header("strict-transport-security") is None
+        ):
             missing.append("Strict-Transport-Security")
         if response.is_html:
             if response.header("content-security-policy") is None:
@@ -69,7 +70,10 @@ class SecurityHeadersCheck(PassiveCheck):
                 method=None,
                 path=None,
                 cwe=["CWE-693"],
-                owasp=["API8:2023 Security Misconfiguration", "A05:2021 Security Misconfiguration"],
+                owasp=[
+                    "API8:2023 Security Misconfiguration",
+                    "A05:2021 Security Misconfiguration",
+                ],
                 remediation=_REMEDIATION,
                 references=_REFERENCES,
                 tags=["headers", "misconfiguration"],

@@ -42,7 +42,10 @@ class TestLocalRefs:
     def test_resolve_overlays_siblings(self) -> None:
         doc = _doc(A={"type": "string", "description": "orig"})
         node = {"$ref": "#/components/schemas/A", "description": "override"}
-        assert RefResolver(doc).resolve(node) == {"type": "string", "description": "override"}
+        assert RefResolver(doc).resolve(node) == {
+            "type": "string",
+            "description": "override",
+        }
 
     def test_resolve_cycle_returns_marker_and_warns(self) -> None:
         doc = _doc(A=_ref("B"), B=_ref("A"))
@@ -54,7 +57,9 @@ class TestLocalRefs:
 
     def test_missing_target(self) -> None:
         resolver = RefResolver(_doc())
-        assert resolver.resolve(_ref("Nope")) == {UNRESOLVED_KEY: "#/components/schemas/Nope"}
+        assert resolver.resolve(_ref("Nope")) == {
+            UNRESOLVED_KEY: "#/components/schemas/Nope"
+        }
         assert resolver.lookup("#/components/schemas/Nope") is None
         assert any("does not exist" in w for w in resolver.warnings)
 
@@ -78,7 +83,10 @@ class TestLocalRefs:
         assert result == {
             "type": "object",
             "properties": {
-                "address": {"type": "object", "properties": {"city": {"type": "string"}}}
+                "address": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                }
             },
         }
 
@@ -90,7 +98,9 @@ class TestLocalRefs:
             }
         )
         result = RefResolver(doc).deref(_ref("Node"))
-        assert result["properties"]["children"]["items"] == {CIRCULAR_KEY: "#/components/schemas/Node"}
+        assert result["properties"]["children"]["items"] == {
+            CIRCULAR_KEY: "#/components/schemas/Node"
+        }
 
     def test_deref_leaves_literal_data_alone(self) -> None:
         literal = {"$ref": "#/components/schemas/Secret"}
@@ -119,10 +129,15 @@ class TestLocalRefs:
             U={"type": "integer"},
         )
         result = RefResolver(doc).deref(_ref("T"))
-        assert result["properties"] == {"$ref": {"type": "string"}, "example": {"type": "integer"}}
+        assert result["properties"] == {
+            "$ref": {"type": "string"},
+            "example": {"type": "integer"},
+        }
 
     def test_root_document_is_never_mutated(self) -> None:
-        doc = _doc(A={"type": "object", "properties": {"b": _ref("B")}}, B={"type": "string"})
+        doc = _doc(
+            A={"type": "object", "properties": {"b": _ref("B")}}, B={"type": "string"}
+        )
         snapshot = copy.deepcopy(doc)
         resolver = RefResolver(doc)
         resolver.deref(_ref("A"))
@@ -131,7 +146,10 @@ class TestLocalRefs:
 
     def test_iter_refs(self) -> None:
         doc = {"a": _ref("A"), "b": [{"c": _ref("C")}], "example": _ref("Ignored")}
-        assert sorted(iter_refs(doc)) == ["#/components/schemas/A", "#/components/schemas/C"]
+        assert sorted(iter_refs(doc)) == [
+            "#/components/schemas/A",
+            "#/components/schemas/C",
+        ]
 
 
 class TestBounds:
@@ -145,14 +163,23 @@ class TestBounds:
         assert any("deeper than 20" in w for w in resolver.warnings)
 
     def test_node_budget(self) -> None:
-        wide = {"type": "object", "properties": {f"p{i}": {"type": "string"} for i in range(500)}}
+        wide = {
+            "type": "object",
+            "properties": {f"p{i}": {"type": "string"} for i in range(500)},
+        }
         resolver = RefResolver({}, max_nodes=50)
         result = resolver.deref(wide)
-        assert sum(1 for v in result["properties"].values() if v == {TRUNCATED_KEY: True}) > 400
+        assert (
+            sum(1 for v in result["properties"].values() if v == {TRUNCATED_KEY: True})
+            > 400
+        )
         assert any("too large" in w for w in resolver.warnings)
 
     def test_ref_nesting_limit(self) -> None:
-        schemas = {f"S{i}": {"type": "object", "properties": {"next": _ref(f"S{i + 1}")}} for i in range(30)}
+        schemas = {
+            f"S{i}": {"type": "object", "properties": {"next": _ref(f"S{i + 1}")}}
+            for i in range(30)
+        }
         schemas["S30"] = {"type": "string"}
         resolver = RefResolver(_doc(**schemas), max_ref_nesting=5)
         text = json.dumps(resolver.deref(_ref("S0")))
@@ -196,14 +223,21 @@ class TestBounds:
             f"/r{k}": {
                 "put": {
                     "requestBody": {
-                        "content": {"application/json": {"schema": _ref(f"S{39 - k % 5}")}}
+                        "content": {
+                            "application/json": {"schema": _ref(f"S{39 - k % 5}")}
+                        }
                     },
                     "responses": {"200": {"description": "ok"}},
                 }
             }
             for k in range(400)
         }
-        doc = {"openapi": "3.0.0", "info": {"title": "big", "version": "1"}, "paths": paths, **_doc(**schemas)}
+        doc = {
+            "openapi": "3.0.0",
+            "info": {"title": "big", "version": "1"},
+            "paths": paths,
+            **_doc(**schemas),
+        }
         surface = parse_openapi(doc)
         assert len(surface.endpoints) == 400
         for endpoint in surface.endpoints:
@@ -216,30 +250,43 @@ class TestFileRefs:
     def layout(self, tmp_path: Path) -> Path:
         spec_dir = tmp_path / "spec"
         (spec_dir / "schemas").mkdir(parents=True)
-        (tmp_path / "secret.json").write_text(json.dumps({"type": "string", "description": SECRET}))
+        (tmp_path / "secret.json").write_text(
+            json.dumps({"type": "string", "description": SECRET})
+        )
         (spec_dir / "schemas" / "pet.yaml").write_text(
             "type: object\nproperties:\n  owner: {$ref: './owner.json'}\n  name: {type: string}\n"
         )
-        (spec_dir / "schemas" / "owner.json").write_text('{"type": "object", "properties": {"id": {"type": "integer"}}}')
+        (spec_dir / "schemas" / "owner.json").write_text(
+            '{"type": "object", "properties": {"id": {"type": "integer"}}}'
+        )
         (spec_dir / "schemas" / "escape.yaml").write_text("$ref: '../../secret.json'\n")
         (spec_dir / "notes.txt").write_text('{"type": "string"}')
         return spec_dir
 
     def _resolver(self, spec_dir: Path) -> RefResolver:
-        return RefResolver({}, source_dir=spec_dir, source_url=(spec_dir / "api.yaml").as_uri())
+        return RefResolver(
+            {}, source_dir=spec_dir, source_url=(spec_dir / "api.yaml").as_uri()
+        )
 
     def test_relative_file_refs_inside_the_spec_dir(self, layout: Path) -> None:
         result = self._resolver(layout).deref({"$ref": "schemas/pet.yaml"})
-        assert result["properties"]["owner"] == {"type": "object", "properties": {"id": {"type": "integer"}}}
+        assert result["properties"]["owner"] == {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+        }
 
     def test_file_ref_with_fragment(self, layout: Path) -> None:
-        result = self._resolver(layout).deref({"$ref": "schemas/pet.yaml#/properties/name"})
+        result = self._resolver(layout).deref(
+            {"$ref": "schemas/pet.yaml#/properties/name"}
+        )
         assert result == {"type": "string"}
 
     @pytest.mark.parametrize(
         "ref", ["../secret.json", "schemas/../../secret.json", "schemas/escape.yaml"]
     )
-    def test_refs_escaping_the_spec_dir_are_refused(self, layout: Path, ref: str) -> None:
+    def test_refs_escaping_the_spec_dir_are_refused(
+        self, layout: Path, ref: str
+    ) -> None:
         resolver = self._resolver(layout)
         result = resolver.deref({"$ref": ref})
         assert SECRET not in json.dumps(result)
@@ -264,7 +311,9 @@ class TestFileRefs:
 
     def test_file_hosts_are_refused(self, layout: Path) -> None:
         resolver = self._resolver(layout)
-        assert UNRESOLVED_KEY in resolver.deref({"$ref": "file://evil.example/etc/passwd"})
+        assert UNRESOLVED_KEY in resolver.deref(
+            {"$ref": "file://evil.example/etc/passwd"}
+        )
 
     def test_file_refs_need_a_known_directory(self) -> None:
         resolver = RefResolver({})
@@ -278,8 +327,15 @@ class TestFileRefs:
         assert len([w for w in resolver.warnings if "nope.json" in w]) == 1
 
     def test_oversized_referenced_file(self, layout: Path) -> None:
-        (layout / "big.json").write_text('{"type": "string", "description": "' + "x" * 5000 + '"}')
-        resolver = RefResolver({}, source_dir=layout, source_url=(layout / "api.yaml").as_uri(), max_bytes=1000)
+        (layout / "big.json").write_text(
+            '{"type": "string", "description": "' + "x" * 5000 + '"}'
+        )
+        resolver = RefResolver(
+            {},
+            source_dir=layout,
+            source_url=(layout / "api.yaml").as_uri(),
+            max_bytes=1000,
+        )
         assert UNRESOLVED_KEY in resolver.deref({"$ref": "big.json"})
 
 
@@ -291,7 +347,9 @@ class TestRemoteRefs:
         assert any("remote reference refused" in w for w in resolver.warnings)
 
     def test_relative_ref_of_a_remote_spec_is_remote(self) -> None:
-        resolver = RefResolver({}, source_url="https://api.example.com/spec/openapi.yaml")
+        resolver = RefResolver(
+            {}, source_url="https://api.example.com/spec/openapi.yaml"
+        )
         assert UNRESOLVED_KEY in resolver.deref({"$ref": "schemas.yaml#/Pet"})
         assert any("remote reference refused" in w for w in resolver.warnings)
 
@@ -300,7 +358,9 @@ class TestRemoteRefs:
         resolver = RefResolver({}, remote_documents={url: {"Pet": {"type": "object"}}})
         assert resolver.deref({"$ref": f"{url}#/Pet"}) == {"type": "object"}
 
-    def test_remote_documents_cannot_reference_local_files(self, tmp_path: Path) -> None:
+    def test_remote_documents_cannot_reference_local_files(
+        self, tmp_path: Path
+    ) -> None:
         (tmp_path / "secret.json").write_text(json.dumps({"description": SECRET}))
         url = "https://schemas.example.com/pet.json"
         remote = {"Pet": {"$ref": (tmp_path / "secret.json").as_uri()}}
@@ -317,29 +377,46 @@ class TestRemoteRefs:
     async def test_fetch_remote_documents_walks_chains(self) -> None:
         fetch = FakeFetch(
             {
-                "https://a.example/one.json": json.dumps({"One": {"$ref": "two.json#/Two"}}),
+                "https://a.example/one.json": json.dumps(
+                    {"One": {"$ref": "two.json#/Two"}}
+                ),
                 "https://a.example/two.json": json.dumps({"Two": {"type": "integer"}}),
             }
         )
         doc = {"x": {"$ref": "https://a.example/one.json#/One"}, "y": _ref("Local")}
         documents, warnings = await fetch_remote_documents(doc, fetch=fetch)
-        assert sorted(fetch.calls) == ["https://a.example/one.json", "https://a.example/two.json"]
+        assert sorted(fetch.calls) == [
+            "https://a.example/one.json",
+            "https://a.example/two.json",
+        ]
         assert warnings == []
         resolver = RefResolver(doc, remote_documents=documents)
         assert resolver.deref(doc["x"]) == {"type": "integer"}
 
-    async def test_fetch_remote_documents_never_fetches_other_schemes(self, tmp_path: Path) -> None:
+    async def test_fetch_remote_documents_never_fetches_other_schemes(
+        self, tmp_path: Path
+    ) -> None:
         fetch = FakeFetch()
-        doc = {"a": {"$ref": "file:///etc/passwd"}, "b": {"$ref": "ftp://x.example/s.json"}, "c": {"$ref": "local.json"}}
+        doc = {
+            "a": {"$ref": "file:///etc/passwd"},
+            "b": {"$ref": "ftp://x.example/s.json"},
+            "c": {"$ref": "local.json"},
+        }
         documents, _ = await fetch_remote_documents(
-            doc, fetch=fetch, source_dir=tmp_path, source_url=(tmp_path / "api.json").as_uri()
+            doc,
+            fetch=fetch,
+            source_dir=tmp_path,
+            source_url=(tmp_path / "api.json").as_uri(),
         )
         assert fetch.calls == []
         assert documents == {}
 
     async def test_fetch_failures_become_warnings(self) -> None:
         fetch = FakeFetch({"https://a.example/bad.json": "{not json"})
-        doc = {"a": {"$ref": "https://a.example/missing.json"}, "b": {"$ref": "https://a.example/bad.json"}}
+        doc = {
+            "a": {"$ref": "https://a.example/missing.json"},
+            "b": {"$ref": "https://a.example/bad.json"},
+        }
         documents, warnings = await fetch_remote_documents(doc, fetch=fetch)
         assert documents == {}
         assert len(warnings) == 2

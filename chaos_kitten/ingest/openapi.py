@@ -64,7 +64,16 @@ from chaos_kitten.models.surface import (
 
 log = logging.getLogger(__name__)
 
-HTTP_METHODS: Final = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+HTTP_METHODS: Final = (
+    "get",
+    "put",
+    "post",
+    "delete",
+    "options",
+    "head",
+    "patch",
+    "trace",
+)
 _IGNORED_HEADER_PARAMS: Final = frozenset({"accept", "content-type", "authorization"})
 _PARAM_LOCATIONS: Final = {
     "path": ParamLocation.PATH,
@@ -156,7 +165,9 @@ def detect_openapi_version(doc: Mapping[str, Any]) -> tuple[SpecFormat, list[str
             hint="Chaos Kitten understands OpenAPI 2.0 (Swagger), 3.0 and 3.1.",
         )
     if isinstance(doc.get("paths"), dict):
-        warnings.append("document has no 'openapi'/'swagger' version field; assuming OpenAPI 3.0")
+        warnings.append(
+            "document has no 'openapi'/'swagger' version field; assuming OpenAPI 3.0"
+        )
         return "openapi-3.0", warnings
     raise SpecError(
         "document is not an OpenAPI/Swagger specification (no 'openapi', 'swagger' or 'paths' key)"
@@ -285,9 +296,14 @@ class _OpenAPIParser:
                 return None
             mapping: dict[str, str] = {}
             raw_mapping = raw.get("mapping") if isinstance(raw, dict) else None
-            for key, target in (raw_mapping.items() if isinstance(raw_mapping, dict) else ()):
+            for key, target in (
+                raw_mapping.items() if isinstance(raw_mapping, dict) else ()
+            ):
                 target_name = (
-                    target if isinstance(target, str) and "/" not in target and "#" not in target
+                    target
+                    if isinstance(target, str)
+                    and "/" not in target
+                    and "#" not in target
                     else _named_ref(target, prefix)
                 )
                 if target_name is not None:
@@ -298,7 +314,9 @@ class _OpenAPIParser:
         for name in schemas:
             base, mapping = None, None
             frontier, seen = [name], {name}
-            for _ in range(_MAX_INHERITANCE_DEPTH):  # nearest ancestor with a discriminator
+            for _ in range(
+                _MAX_INHERITANCE_DEPTH
+            ):  # nearest ancestor with a discriminator
                 next_frontier: list[str] = []
                 for candidate in frontier:
                     found = own_discriminator(candidate)
@@ -322,7 +340,9 @@ class _OpenAPIParser:
                 subtype = next(iter(children.get(name, [])), None)
                 annotations[name] = subtype if subtype is not None else name
         for name, value in annotations.items():
-            self.resolver.annotate(prefix + escape_token(name), {DISCRIMINATOR_VALUE_KEY: value})
+            self.resolver.annotate(
+                prefix + escape_token(name), {DISCRIMINATOR_VALUE_KEY: value}
+            )
 
     def _doc_servers(self) -> list[str]:
         if self.swagger:
@@ -339,8 +359,12 @@ class _OpenAPIParser:
             if not isinstance(url, str) or not url.strip():
                 self.warn("ignoring a server entry without a 'url'")
                 continue
-            url = substitute_variables(url.strip(), server.get("variables") if server else {}, self.warn)
-            resolved = resolve_server_url(url, base_url=self.base_url, source_url=self.source_url)
+            url = substitute_variables(
+                url.strip(), server.get("variables") if server else {}, self.warn
+            )
+            resolved = resolve_server_url(
+                url, base_url=self.base_url, source_url=self.source_url
+            )
             if resolved not in servers:
                 servers.append(resolved)
         return servers
@@ -360,7 +384,9 @@ class _OpenAPIParser:
             definition = self.resolve_dict(entry)
             scheme = self._scheme(str(name), definition) if definition else None
             if scheme is None:
-                self.warn(f"ignoring unsupported or invalid security scheme {str(name)[:80]!r}")
+                self.warn(
+                    f"ignoring unsupported or invalid security scheme {str(name)[:80]!r}"
+                )
                 continue
             schemes[str(name)] = scheme
         return schemes
@@ -369,7 +395,9 @@ class _OpenAPIParser:
         kind = d.get("type")
         description = _text(d.get("description"), 500)
         if kind == "basic":  # Swagger 2.0
-            return SecurityScheme(name=name, type="http", scheme="basic", description=description)
+            return SecurityScheme(
+                name=name, type="http", scheme="basic", description=description
+            )
         if kind == "http":
             scheme = d.get("scheme")
             return SecurityScheme(
@@ -382,7 +410,11 @@ class _OpenAPIParser:
         if kind == "apiKey":
             location = _PARAM_LOCATIONS.get(str(d.get("in", "")).lower())
             param_name = d.get("name")
-            if location is None or location == ParamLocation.PATH or not isinstance(param_name, str):
+            if (
+                location is None
+                or location == ParamLocation.PATH
+                or not isinstance(param_name, str)
+            ):
                 return None
             return SecurityScheme(
                 name=name,
@@ -414,7 +446,9 @@ class _OpenAPIParser:
             for scheme_name, scopes in entry.items():
                 name = str(scheme_name)
                 if name not in self.schemes:
-                    self.warn(f"security requirement references unknown scheme {name[:80]!r}")
+                    self.warn(
+                        f"security requirement references unknown scheme {name[:80]!r}"
+                    )
                 requirement[name] = (
                     [str(s) for s in scopes if isinstance(s, (str, int))]
                     if isinstance(scopes, list)
@@ -455,14 +489,20 @@ class _OpenAPIParser:
                 if method not in item:
                     continue
                 if len(endpoints) >= _MAX_ENDPOINTS:
-                    self.warn(f"more than {_MAX_ENDPOINTS} operations; the rest were ignored")
+                    self.warn(
+                        f"more than {_MAX_ENDPOINTS} operations; the rest were ignored"
+                    )
                     return endpoints
                 label = f"{method.upper()} {path}"
                 try:
-                    endpoint = self._endpoint(path, method, item, path_servers, global_security)
+                    endpoint = self._endpoint(
+                        path, method, item, path_servers, global_security
+                    )
                 except Exception as exc:  # one bad operation must not sink the spec
                     log.debug("skipping %s", label, exc_info=True)
-                    self.warn(f"{label}: skipped ({type(exc).__name__}: {str(exc)[:200]})")
+                    self.warn(
+                        f"{label}: skipped ({type(exc).__name__}: {str(exc)[:200]})"
+                    )
                     continue
                 if endpoint is None:
                     continue
@@ -525,7 +565,11 @@ class _OpenAPIParser:
             # A malformed operation-level requirement keeps the global one:
             # never let a broken declaration turn an endpoint public.
             security = self._security(op.get("security"), label) or global_security
-        servers = path_servers if self.swagger else (self._servers(op.get("servers")) or path_servers)
+        servers = (
+            path_servers
+            if self.swagger
+            else (self._servers(op.get("servers")) or path_servers)
+        )
         server = pick_server(servers, self.base_url)
         responses = op.get("responses")
         raw_tags = op.get("tags")
@@ -568,7 +612,11 @@ class _OpenAPIParser:
                     self.warn(f"{label}: dropped an unresolvable parameter")
                     continue
                 name, location = param.get("name"), param.get("in")
-                if not isinstance(name, str) or not name or not isinstance(location, str):
+                if (
+                    not isinstance(name, str)
+                    or not name
+                    or not isinstance(location, str)
+                ):
                     self.warn(f"{label}: dropped a parameter without 'name'/'in'")
                     continue
                 merged[(name, location.lower())] = param
@@ -586,10 +634,14 @@ class _OpenAPIParser:
                     continue
                 params.append(self._parameter(name, _PARAM_LOCATIONS[location], param))
             else:
-                self.warn(f"{label}: dropped parameter {name[:80]!r} with unknown location {location!r}")
+                self.warn(
+                    f"{label}: dropped parameter {name[:80]!r} with unknown location {location!r}"
+                )
         return params, body_param, form_params
 
-    def _parameter(self, name: str, location: ParamLocation, p: dict[str, Any]) -> Parameter:
+    def _parameter(
+        self, name: str, location: ParamLocation, p: dict[str, Any]
+    ) -> Parameter:
         example = self._example(p)
         if self.swagger:
             schema = self.schema(swagger_param_schema(p))
@@ -638,12 +690,16 @@ class _OpenAPIParser:
         result: list[Parameter] = []
         for param in params:
             if param.location == ParamLocation.PATH and param.name not in template:
-                self.warn(f"{label}: path parameter {param.name[:80]!r} is not in the path; dropped")
+                self.warn(
+                    f"{label}: path parameter {param.name[:80]!r} is not in the path; dropped"
+                )
                 continue
             result.append(param)
         for name in template:
             if name not in declared:
-                self.warn(f"{label}: path parameter {name[:80]!r} is not declared; assuming a string")
+                self.warn(
+                    f"{label}: path parameter {name[:80]!r} is not declared; assuming a string"
+                )
                 result.append(
                     Parameter(
                         name=name,
@@ -674,7 +730,9 @@ class _OpenAPIParser:
                     else param.name == name
                 )
                 if param.location != ParamLocation.PATH and same_name:
-                    result[index] = param.model_copy(update={"required": True, "example": value})
+                    result[index] = param.model_copy(
+                        update={"required": True, "example": value}
+                    )
                     break
             else:
                 result.append(
@@ -738,17 +796,26 @@ class _OpenAPIParser:
             for flag in ("explode", "allowReserved"):
                 if isinstance(entry.get(flag), bool):
                     kept[flag] = entry[flag]
-            if isinstance(entry.get("contentType"), str) and entry["contentType"].strip():
+            if (
+                isinstance(entry.get("contentType"), str)
+                and entry["contentType"].strip()
+            ):
                 kept["contentType"] = entry["contentType"].strip()[:200]
             if kept:
                 out[str(name)] = kept
         return out
 
     def _consumes(self, op: dict[str, Any]) -> list[str]:
-        raw = op.get("consumes") if isinstance(op.get("consumes"), list) else self.doc.get("consumes")
+        raw = (
+            op.get("consumes")
+            if isinstance(op.get("consumes"), list)
+            else self.doc.get("consumes")
+        )
         if not isinstance(raw, list):
             return []
-        return _unique(normalize_media_type(str(mt)) for mt in raw if isinstance(mt, str))
+        return _unique(
+            normalize_media_type(str(mt)) for mt in raw if isinstance(mt, str)
+        )
 
     def _swagger_body(
         self,
@@ -760,8 +827,12 @@ class _OpenAPIParser:
         consumes = self._consumes(op)
         if body_param is not None:
             if form_params:
-                self.warn(f"{label}: both 'body' and 'formData' parameters; using 'body'")
-            body_types = [mt for mt in consumes if media_rank(mt) not in (2, 3)] or consumes
+                self.warn(
+                    f"{label}: both 'body' and 'formData' parameters; using 'body'"
+                )
+            body_types = [
+                mt for mt in consumes if media_rank(mt) not in (2, 3)
+            ] or consumes
             media = prefer_media(body_types) if body_types else "application/json"
             example = None
             x_examples = body_param.get("x-examples")

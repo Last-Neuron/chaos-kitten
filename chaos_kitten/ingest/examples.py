@@ -281,14 +281,18 @@ def name_tokens(name: str | None) -> list[str]:
     return [t.lower() for t in _SPLIT.split(_CAMEL.sub("_", name)) if t]
 
 
-def _match_name(tokens: list[str], table: tuple[tuple[tuple[str, ...], Any], ...]) -> Any:
+def _match_name(
+    tokens: list[str], table: tuple[tuple[tuple[str, ...], Any], ...]
+) -> Any:
     """First table value whose tokens all appear in ``tokens`` (or a long suffix match)."""
     if not tokens:
         return None
     joined = "".join(tokens)
     for required, value in table:
         if len(required) == 1:
-            if required[0] in tokens or (len(required[0]) > 4 and joined.endswith(required[0])):
+            if required[0] in tokens or (
+                len(required[0]) > 4 and joined.endswith(required[0])
+            ):
                 return value
         elif all(t in tokens for t in required):
             return value
@@ -346,7 +350,9 @@ class _Generator:
         kind = primary_type(schema)
 
         explicit = self.explicit(schema, kind)
-        if explicit is not UNSET and not (kind == "object" and object_properties(schema)):
+        if explicit is not UNSET and not (
+            kind == "object" and object_properties(schema)
+        ):
             return explicit
 
         if kind == "null":
@@ -406,12 +412,16 @@ class _Generator:
 
     def integer(self, schema: dict[str, Any], name: str | None) -> int:
         preferred = _name_value(name, "integer")
-        value = _pick_number(schema, preferred if preferred is not None else 1, integer=True)
+        value = _pick_number(
+            schema, preferred if preferred is not None else 1, integer=True
+        )
         return int(value)
 
     def number(self, schema: dict[str, Any], name: str | None) -> float | int:
         preferred = _name_value(name, "number")
-        value = _pick_number(schema, preferred if preferred is not None else 1.5, integer=False)
+        value = _pick_number(
+            schema, preferred if preferred is not None else 1.5, integer=False
+        )
         return value
 
     # -- containers -------------------------------------------------------------
@@ -429,7 +439,9 @@ class _Generator:
         singular = name[:-1] if name and name.endswith("s") and len(name) > 3 else name
         out: list[Any] = []
         for index in range(count):
-            item = self.value(items if isinstance(items, dict) else {}, singular, depth + 1)
+            item = self.value(
+                items if isinstance(items, dict) else {}, singular, depth + 1
+            )
             if item is UNSET:
                 break
             if index and schema.get("uniqueItems") and item in out:
@@ -437,7 +449,9 @@ class _Generator:
             out.append(item)
         return out
 
-    def object(self, schema: dict[str, Any], depth: int, overrides: dict[str, Any]) -> Any:
+    def object(
+        self, schema: dict[str, Any], depth: int, overrides: dict[str, Any]
+    ) -> Any:
         props = object_properties(schema)
         required = set(required_names(schema))
         out: dict[str, Any] = {}
@@ -457,7 +471,9 @@ class _Generator:
             value = self.value(prop_schema, prop_name, depth + 1)
             if value is UNSET:
                 if prop_name in required:
-                    out[prop_name] = {} if primary_type(prop_schema) == "object" else None
+                    out[prop_name] = (
+                        {} if primary_type(prop_schema) == "object" else None
+                    )
                 continue
             out[prop_name] = value
         if not props:
@@ -543,17 +559,26 @@ def _fit_length(text: str, schema: dict[str, Any]) -> str:
 
 
 def _num(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    ):
         return float(value)
     return None
 
 
-def _pick_number(schema: dict[str, Any], preferred: float, *, integer: bool) -> float | int:
+def _pick_number(
+    schema: dict[str, Any], preferred: float, *, integer: bool
+) -> float | int:
     """A value near ``preferred`` honouring min/max (incl. exclusive) and multipleOf."""
     lo, hi = -math.inf, math.inf
     step = 1.0 if integer else 0.01
     minimum, maximum = _num(schema.get("minimum")), _num(schema.get("maximum"))
-    raw_ex_min, raw_ex_max = schema.get("exclusiveMinimum"), schema.get("exclusiveMaximum")
+    raw_ex_min, raw_ex_max = (
+        schema.get("exclusiveMinimum"),
+        schema.get("exclusiveMaximum"),
+    )
     ex_min, ex_max = _num(raw_ex_min), _num(raw_ex_max)
     if minimum is not None:
         lo = minimum + (step if raw_ex_min is True else 0.0)
@@ -678,7 +703,9 @@ def _cost(tree: Any, length: int, depth: int) -> tuple[int, int] | None:
                 return None
             element = sub_cost
         elif name in ("ATOMIC_GROUP", "ASSERT", "ASSERT_NOT"):
-            sub_cost = _cost(arg if name == "ATOMIC_GROUP" else arg[1], length, depth + 1)
+            sub_cost = _cost(
+                arg if name == "ATOMIC_GROUP" else arg[1], length, depth + 1
+            )
             if sub_cost is None:
                 return None
             element = (1, sub_cost[1])

@@ -100,8 +100,12 @@ def test_advanced_phases_keep_the_benchmark_green_with_zero_false_positives(
     scorer = _scorer()
     expected = yaml.safe_load(EXPECTED_FILE.read_text(encoding="utf-8"))
     result: ScanResult = advanced_scan["result"]
-    bench = scorer.evaluate(result.model_dump(mode="json"), expected)
+    # Every mode-dependent expectation (`requires`) is demanded from this run.
+    bench = scorer.evaluate(
+        result.model_dump(mode="json"), expected, settings=scorer.RUN_SETTINGS
+    )
     table = scorer.render_markdown(bench)
+    assert not any(r.skipped for r in bench.expectations), table
     assert not bench.false_positives, table
     assert not bench.missing, table
     assert bench.passed, table

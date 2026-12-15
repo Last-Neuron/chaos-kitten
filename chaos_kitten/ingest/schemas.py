@@ -25,7 +25,9 @@ BODY_ENCODING_KEY: Final = "x-encoding"
 """Schema annotation of a form/multipart body: the OpenAPI Encoding Object map
 (``{property: {style, explode, allowReserved, contentType}}``)."""
 _SCALAR_TYPES: Final = ("string", "integer", "number", "boolean")
-_JSON_TYPES: Final = frozenset({"string", "integer", "number", "boolean", "object", "array", "null"})
+_JSON_TYPES: Final = frozenset(
+    {"string", "integer", "number", "boolean", "object", "array", "null"}
+)
 
 # Swagger 2.0 parameter keywords that are valid JSON-Schema keywords as-is.
 _SWAGGER_SCHEMA_KEYS: Final = (
@@ -52,7 +54,12 @@ def is_placeholder(schema: Any) -> bool:
     """True when ``schema`` is only a resolver marker (cycle/truncated/unresolved)."""
     if not is_marker(schema):
         return False
-    meaningful = set(schema) - {CIRCULAR_KEY, TRUNCATED_KEY, UNRESOLVED_KEY, "description"}
+    meaningful = set(schema) - {
+        CIRCULAR_KEY,
+        TRUNCATED_KEY,
+        UNRESOLVED_KEY,
+        "description",
+    }
     return not meaningful
 
 
@@ -131,7 +138,9 @@ def is_binary(schema: Any) -> bool:
     """True for file-like schemas (``format: binary/base64`` or Swagger ``type: file``)."""
     if not isinstance(schema, dict):
         return False
-    return schema.get("format") in ("binary", "base64") or "file" in declared_types(schema)
+    return schema.get("format") in ("binary", "base64") or "file" in declared_types(
+        schema
+    )
 
 
 # --------------------------------------------------------------------------- normalize
@@ -141,7 +150,9 @@ NormalizeCache = dict[int, tuple[Any, Any]]
 """Identity cache for :func:`normalize_schema`: ``id(input) -> (input, output)``."""
 
 
-def normalize_schema(schema: Any, *, cache: NormalizeCache | None = None, _depth: int = 0) -> Any:
+def normalize_schema(
+    schema: Any, *, cache: NormalizeCache | None = None, _depth: int = 0
+) -> Any:
     """Return a simplified copy of a (dereferenced) schema.
 
     * ``allOf`` branches are merged into one schema (properties united,
@@ -165,18 +176,24 @@ def normalize_schema(schema: Any, *, cache: NormalizeCache | None = None, _depth
             return hit[1]
     out: dict[str, Any] = {}
     for key, value in schema.items():
-        if key in ("properties", "patternProperties", "$defs", "definitions") and isinstance(
-            value, dict
-        ):
+        if key in (
+            "properties",
+            "patternProperties",
+            "$defs",
+            "definitions",
+        ) and isinstance(value, dict):
             out[key] = {
-                k: normalize_schema(v, cache=cache, _depth=_depth + 1) for k, v in value.items()
+                k: normalize_schema(v, cache=cache, _depth=_depth + 1)
+                for k, v in value.items()
             }
         elif key in ("items", "additionalProperties", "not", "contains") and isinstance(
             value, dict
         ):
             out[key] = normalize_schema(value, cache=cache, _depth=_depth + 1)
         elif key in ("oneOf", "anyOf", "prefixItems") and isinstance(value, list):
-            out[key] = [normalize_schema(v, cache=cache, _depth=_depth + 1) for v in value]
+            out[key] = [
+                normalize_schema(v, cache=cache, _depth=_depth + 1) for v in value
+            ]
         else:
             out[key] = value
     if out.get("x-nullable") is True:
@@ -243,11 +260,15 @@ def first_variant(schema: Any) -> Any:
         if isinstance(branches, list):
             for branch in branches:
                 if isinstance(branch, dict) and declared_types(branch) != ["null"]:
-                    rest = {k: v for k, v in schema.items() if k not in ("oneOf", "anyOf")}
+                    rest = {
+                        k: v for k, v in schema.items() if k not in ("oneOf", "anyOf")
+                    }
                     merged = normalize_schema(_merge_all_of([rest, branch], {}))
                     if isinstance(merged, dict) and DISCRIMINATOR_VALUE_KEY in branch:
                         # The chosen branch decides the discriminator value.
-                        merged[DISCRIMINATOR_VALUE_KEY] = branch[DISCRIMINATOR_VALUE_KEY]
+                        merged[DISCRIMINATOR_VALUE_KEY] = branch[
+                            DISCRIMINATOR_VALUE_KEY
+                        ]
                     return merged
     return schema
 
@@ -300,7 +321,9 @@ def swagger_param_schema(param: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- infer
 
 
-def infer_schema(value: Any, *, with_examples: bool = True, _depth: int = 0) -> dict[str, Any]:
+def infer_schema(
+    value: Any, *, with_examples: bool = True, _depth: int = 0
+) -> dict[str, Any]:
     """Infer a JSON Schema from an example value (used for Postman bodies)."""
     if _depth > _MAX_DEPTH:
         return {}
@@ -312,7 +335,9 @@ def infer_schema(value: Any, *, with_examples: bool = True, _depth: int = 0) -> 
         return {"type": "object", "properties": props, "required": list(props)}
     if isinstance(value, list):
         item = (
-            infer_schema(value[0], with_examples=with_examples, _depth=_depth + 1) if value else {}
+            infer_schema(value[0], with_examples=with_examples, _depth=_depth + 1)
+            if value
+            else {}
         )
         return {"type": "array", "items": item}
     schema: dict[str, Any] = {"type": json_type_of(value)}

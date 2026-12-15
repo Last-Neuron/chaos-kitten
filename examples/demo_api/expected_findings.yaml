@@ -12,8 +12,9 @@
 #             ("/username" -> "username", "/a/b" -> "a.b"); location likewise if set;
 #   severity  finding.severity >= min_severity (info < low < medium < high < critical);
 #   confidence finding.confidence >= min_confidence (tentative < firm < certain).
-#   mcp_tool  if set: the finding is about this MCP tool. MCP findings carry the MCP
-#             endpoint as method/path (POST /mcp). The tool is, in this order: the
+#   mcp_tool  if set: the finding is about this MCP tool. A finding about one tool
+#             carries it in its path (POST /mcp#tool.lookup_order); the endpoint is
+#             compared without that suffix. The tool is, in this order: the
 #             "#tool.<name>" suffix of the finding's path; the "#tool.<name>" suffix
 #             of the endpoint key the evidence requests were built for (request tag
 #             "endpoint", e.g. "POST /mcp#tool.lookup_order"); the `params.name` of a

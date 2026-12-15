@@ -23,15 +23,23 @@ def test_delete_blocked_unless_destructive_mode() -> None:
     assert SafetyPolicy(destructive_mode=True).check(spec("DELETE")).allowed
 
 
-@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "HEAD", "OPTIONS", "TRACE"])
+@pytest.mark.parametrize(
+    "method", ["GET", "POST", "PUT", "PATCH", "HEAD", "OPTIONS", "TRACE"]
+)
 def test_other_methods_allowed(method: str) -> None:
     assert SafetyPolicy().check(spec(method)).allowed
 
 
 def test_spec_destructive_flag_blocked() -> None:
-    decision = SafetyPolicy().check(spec("POST", destructive=True, body=JsonBody(value={})))
+    decision = SafetyPolicy().check(
+        spec("POST", destructive=True, body=JsonBody(value={}))
+    )
     assert not decision.allowed and "destructive" in decision.reason
-    assert SafetyPolicy(destructive_mode=True).check(spec("POST", destructive=True)).allowed
+    assert (
+        SafetyPolicy(destructive_mode=True)
+        .check(spec("POST", destructive=True))
+        .allowed
+    )
 
 
 @pytest.mark.parametrize(
@@ -62,7 +70,9 @@ def test_method_override_tricks_blocked(kw: dict[str, object]) -> None:
     ],
 )
 def test_exclude_paths(path: str, blocked: bool) -> None:
-    policy = SafetyPolicy(exclude_paths=["/logout", "admin/*", "*/delete*"], destructive_mode=True)
+    policy = SafetyPolicy(
+        exclude_paths=["/logout", "admin/*", "*/delete*"], destructive_mode=True
+    )
     decision = policy.check(spec("GET", path))
     assert decision.allowed is not blocked
     if blocked:
@@ -105,7 +115,12 @@ def test_max_duration_uses_injected_clock() -> None:
 
 def test_from_config() -> None:
     cfg = make_config(
-        safety={"destructive_mode": True, "max_requests": 7, "exclude_paths": ["/x"], "dry_run": True}
+        safety={
+            "destructive_mode": True,
+            "max_requests": 7,
+            "exclude_paths": ["/x"],
+            "dry_run": True,
+        }
     )
     policy = SafetyPolicy.from_config(cfg)
     assert policy.destructive_mode and policy.dry_run and policy.max_requests == 7

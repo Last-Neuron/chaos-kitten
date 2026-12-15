@@ -63,9 +63,13 @@ class TestSdl:
             "POST /graphql#mutation.createCat",
             "POST /graphql#mutation.deleteCat",
         ]
-        assert all(e.method == "POST" and e.source == "graphql" for e in sdl_surface.endpoints)
+        assert all(
+            e.method == "POST" and e.source == "graphql" for e in sdl_surface.endpoints
+        )
 
-    def test_documents_validate_against_the_schema(self, sdl_surface: ApiSurface) -> None:
+    def test_documents_validate_against_the_schema(
+        self, sdl_surface: ApiSurface
+    ) -> None:
         assert_valid_documents(sdl_surface, build_ast_schema(parse(SDL)))
 
     def test_document_shape_uses_variables(self, sdl_surface: ApiSurface) -> None:
@@ -95,11 +99,20 @@ class TestSdl:
         assert create is not None
         inp = create.variables_schema["properties"]["input"]
         assert inp["required"] == ["name"]
-        assert inp["properties"]["role"] == {"type": "string", "enum": ["USER", "ADMIN"], "default": "USER"}
-        assert inp["properties"]["tags"] == {"type": "array", "items": {"type": "string"}}
+        assert inp["properties"]["role"] == {
+            "type": "string",
+            "enum": ["USER", "ADMIN"],
+            "default": "USER",
+        }
+        assert inp["properties"]["tags"] == {
+            "type": "array",
+            "items": {"type": "string"},
+        }
         assert inp["properties"]["friend"] == {"x-circular-ref": "CatInput"}
 
-    def test_variables_example_is_benign_and_valid(self, sdl_surface: ApiSurface) -> None:
+    def test_variables_example_is_benign_and_valid(
+        self, sdl_surface: ApiSurface
+    ) -> None:
         create = by_field(sdl_surface)["mutation.createCat"].graphql
         assert create is not None
         example = example_for_schema(create.variables_schema)
@@ -144,12 +157,19 @@ class TestSdl:
             parse_graphql_sdl(sdl)
 
     def test_empty_query_type_warns(self) -> None:
-        surface = parse_graphql_sdl("type Query { _unused: Int } type Mutation { m(a: Int!): Int }")
-        assert [e.key for e in surface.endpoints] == ["POST /graphql#query._unused", "POST /graphql#mutation.m"]
+        surface = parse_graphql_sdl(
+            "type Query { _unused: Int } type Mutation { m(a: Int!): Int }"
+        )
+        assert [e.key for e in surface.endpoints] == [
+            "POST /graphql#query._unused",
+            "POST /graphql#mutation.m",
+        ]
 
     def test_large_schema_selection_is_bounded(self) -> None:
         fields = " ".join(f"f{i}: Int" for i in range(200))
-        surface = parse_graphql_sdl(f"type Big {{ {fields} }} type Query {{ big: Big }}")
+        surface = parse_graphql_sdl(
+            f"type Big {{ {fields} }} type Query {{ big: Big }}"
+        )
         document = surface.endpoints[0].graphql.document  # type: ignore[union-attr]
         assert document.count(" f") == 12
 
@@ -164,8 +184,14 @@ class TestIntrospection:
     @pytest.mark.parametrize("unwrap", ["full", "data", "schema"])
     def test_accepted_shapes(self, unwrap: str) -> None:
         data = load_fixture("introspection.json")
-        shaped = {"full": data, "data": data["data"], "schema": data["data"]["__schema"]}[unwrap]
-        assert len(parse_graphql_introspection(shaped).endpoints) == len(parse_graphql_introspection(data).endpoints)
+        shaped = {
+            "full": data,
+            "data": data["data"],
+            "schema": data["data"]["__schema"],
+        }[unwrap]
+        assert len(parse_graphql_introspection(shaped).endpoints) == len(
+            parse_graphql_introspection(data).endpoints
+        )
 
     def test_sdl_and_introspection_agree(self) -> None:
         intro = introspection_from_schema(build_ast_schema(parse(SDL)))
@@ -180,18 +206,30 @@ class TestIntrospection:
         assert surface.endpoints
         assert any("1 error(s)" in w for w in surface.warnings)
 
-    @pytest.mark.parametrize("bad", [{"data": None, "errors": [{"message": "no"}]}, {"foo": 1}, {"data": {"x": 1}}, []])
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"data": None, "errors": [{"message": "no"}]},
+            {"foo": 1},
+            {"data": {"x": 1}},
+            [],
+        ],
+    )
     def test_not_introspection(self, bad: Any) -> None:
         with pytest.raises(SpecError):
             parse_graphql_introspection(bad)
 
     def test_null_query_type(self) -> None:
-        surface = parse_graphql_introspection({"__schema": {"queryType": None, "types": []}})
+        surface = parse_graphql_introspection(
+            {"__schema": {"queryType": None, "types": []}}
+        )
         assert surface.endpoints == []
         assert any("no query or mutation" in w for w in surface.warnings)
 
     def test_missing_root_type(self) -> None:
-        surface = parse_graphql_introspection({"__schema": {"queryType": {"name": "Query"}, "types": []}})
+        surface = parse_graphql_introspection(
+            {"__schema": {"queryType": {"name": "Query"}, "types": []}}
+        )
         assert any("'Query' is missing" in w for w in surface.warnings)
 
     def test_hostile_names_are_never_rendered(self) -> None:
@@ -204,13 +242,27 @@ class TestIntrospection:
                         "kind": "OBJECT",
                         "name": "Query",
                         "fields": [
-                            {"name": evil, "args": [], "type": {"kind": "SCALAR", "name": "String"}},
+                            {
+                                "name": evil,
+                                "args": [],
+                                "type": {"kind": "SCALAR", "name": "String"},
+                            },
                             {
                                 "name": "ok",
                                 "args": [
-                                    {"name": evil, "type": {"kind": "SCALAR", "name": "String"}},
-                                    {"name": "a", "type": {"kind": "SCALAR", "name": evil}},
-                                    {"name": "b", "type": {"kind": "SCALAR", "name": "Int"}, "defaultValue": "{{{"},
+                                    {
+                                        "name": evil,
+                                        "type": {"kind": "SCALAR", "name": "String"},
+                                    },
+                                    {
+                                        "name": "a",
+                                        "type": {"kind": "SCALAR", "name": evil},
+                                    },
+                                    {
+                                        "name": "b",
+                                        "type": {"kind": "SCALAR", "name": "Int"},
+                                        "defaultValue": "{{{",
+                                    },
                                 ],
                                 "type": {"kind": "OBJECT", "name": "Thing"},
                             },
@@ -219,7 +271,13 @@ class TestIntrospection:
                     {
                         "kind": "OBJECT",
                         "name": "Thing",
-                        "fields": [{"name": evil, "args": [], "type": {"kind": "SCALAR", "name": "String"}}],
+                        "fields": [
+                            {
+                                "name": evil,
+                                "args": [],
+                                "type": {"kind": "SCALAR", "name": "String"},
+                            }
+                        ],
                     },
                 ],
             }
@@ -238,12 +296,57 @@ class TestIntrospection:
             {"types": 5},
             {"types": {"a": 1}},
             {"types": [{"kind": "OBJECT", "name": "Query", "fields": {"x": 1}}]},
-            {"types": [{"kind": "OBJECT", "name": "Query", "fields": [{"name": "f", "args": 3, "type": None}]}]},
-            {"types": [{"kind": "OBJECT", "name": "Query", "fields": [{"name": "f", "args": [{"name": "i", "type": {"kind": "INPUT_OBJECT", "name": "I"}}]}]}, {"kind": "INPUT_OBJECT", "name": "I", "inputFields": "x"}]},
-            {"types": [{"kind": "OBJECT", "name": "Query", "fields": [{"name": "f", "type": {"kind": "LIST", "ofType": {"kind": "LIST", "ofType": None}}}]}]},
+            {
+                "types": [
+                    {
+                        "kind": "OBJECT",
+                        "name": "Query",
+                        "fields": [{"name": "f", "args": 3, "type": None}],
+                    }
+                ]
+            },
+            {
+                "types": [
+                    {
+                        "kind": "OBJECT",
+                        "name": "Query",
+                        "fields": [
+                            {
+                                "name": "f",
+                                "args": [
+                                    {
+                                        "name": "i",
+                                        "type": {"kind": "INPUT_OBJECT", "name": "I"},
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {"kind": "INPUT_OBJECT", "name": "I", "inputFields": "x"},
+                ]
+            },
+            {
+                "types": [
+                    {
+                        "kind": "OBJECT",
+                        "name": "Query",
+                        "fields": [
+                            {
+                                "name": "f",
+                                "type": {
+                                    "kind": "LIST",
+                                    "ofType": {"kind": "LIST", "ofType": None},
+                                },
+                            }
+                        ],
+                    }
+                ]
+            },
         ],
     )
-    def test_malformed_introspection_does_not_crash(self, patch: dict[str, Any]) -> None:
+    def test_malformed_introspection_does_not_crash(
+        self, patch: dict[str, Any]
+    ) -> None:
         schema = {"queryType": {"name": "Query"}, **patch}
         parse_graphql_introspection({"__schema": schema})
 
@@ -253,7 +356,19 @@ class TestIntrospection:
             ref = {"kind": "LIST", "ofType": ref}
         schema = {
             "queryType": {"name": "Query"},
-            "types": [{"kind": "OBJECT", "name": "Query", "fields": [{"name": "f", "args": [{"name": "a", "type": ref}], "type": {"kind": "SCALAR", "name": "Int"}}]}],
+            "types": [
+                {
+                    "kind": "OBJECT",
+                    "name": "Query",
+                    "fields": [
+                        {
+                            "name": "f",
+                            "args": [{"name": "a", "type": ref}],
+                            "type": {"kind": "SCALAR", "name": "Int"},
+                        }
+                    ],
+                }
+            ],
         }
         surface = parse_graphql_introspection({"__schema": schema})
         assert any("unknown type" in w for w in surface.warnings)
@@ -261,7 +376,27 @@ class TestIntrospection:
 
 _json = st.recursive(
     st.none() | st.booleans() | st.integers() | st.text(max_size=8),
-    lambda children: st.lists(children, max_size=4) | st.dictionaries(st.sampled_from(["name", "kind", "fields", "args", "type", "ofType", "types", "inputFields", "enumValues", "defaultValue"]), children, max_size=5),
+    lambda children: (
+        st.lists(children, max_size=4)
+        | st.dictionaries(
+            st.sampled_from(
+                [
+                    "name",
+                    "kind",
+                    "fields",
+                    "args",
+                    "type",
+                    "ofType",
+                    "types",
+                    "inputFields",
+                    "enumValues",
+                    "defaultValue",
+                ]
+            ),
+            children,
+            max_size=5,
+        )
+    ),
     max_leaves=30,
 )
 
@@ -269,7 +404,13 @@ _json = st.recursive(
 @settings(max_examples=200, deadline=None)
 @given(_json)
 def test_arbitrary_introspection_never_crashes(types: Any) -> None:
-    schema = {"__schema": {"queryType": {"name": "Query"}, "mutationType": {"name": "name"}, "types": types}}
+    schema = {
+        "__schema": {
+            "queryType": {"name": "Query"},
+            "mutationType": {"name": "name"},
+            "types": types,
+        }
+    }
     parse_graphql_introspection(schema)
 
 
@@ -280,7 +421,12 @@ def test_introspection_query_is_valid_graphql() -> None:
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [("type Query { a: Int }", True), ("schema { query: Q }", True), ('{"openapi": "3.0.0"}', False), ("hello", False)],
+    [
+        ("type Query { a: Int }", True),
+        ("schema { query: Q }", True),
+        ('{"openapi": "3.0.0"}', False),
+        ("hello", False),
+    ],
 )
 def test_looks_like_sdl(text: str, expected: bool) -> None:
     assert looks_like_sdl(text) is expected
@@ -347,22 +493,36 @@ class TestSdlDialects:
             "POST /graphql#query.topProducts",
             "POST /graphql#mutation.updatePrice",
         ]
-        assert any("ignored undeclared directives" in w and "key" in w and "shareable" in w for w in surface.warnings)
+        assert any(
+            "ignored undeclared directives" in w and "key" in w and "shareable" in w
+            for w in surface.warnings
+        )
 
     def test_federation_1_subgraph(self) -> None:
         surface = parse_graphql_sdl(FEDERATION_1)
-        assert [e.key for e in surface.endpoints] == ["POST /graphql#query.me", "POST /graphql#mutation.addReview"]
+        assert [e.key for e in surface.endpoints] == [
+            "POST /graphql#query.me",
+            "POST /graphql#mutation.addReview",
+        ]
         assert any("'extend' of undefined types" in w for w in surface.warnings)
 
     def test_appsync(self) -> None:
         surface = parse_graphql_sdl(APPSYNC)
         keys = [e.key for e in surface.endpoints]
-        assert keys == ["POST /graphql#query.getTodo", "POST /graphql#query.listTodos", "POST /graphql#mutation.createTodo"]
-        assert any("custom scalars" in w and "AWSDateTime" in w for w in surface.warnings)
+        assert keys == [
+            "POST /graphql#query.getTodo",
+            "POST /graphql#query.listTodos",
+            "POST /graphql#mutation.createTodo",
+        ]
+        assert any(
+            "custom scalars" in w and "AWSDateTime" in w for w in surface.warnings
+        )
         create = by_field(surface)["mutation.createTodo"].graphql
         assert create is not None
         assert "$dueAt: AWSDateTime" in create.document
-        assert "createdAt" in create.document  # custom scalar fields are selectable leaves
+        assert (
+            "createdAt" in create.document
+        )  # custom scalar fields are selectable leaves
 
     def test_dialect_documents_validate_against_the_real_schema(self) -> None:
         """Generated documents must be valid for the server, which knows the directives/scalars."""
@@ -378,7 +538,9 @@ class TestSdlDialects:
             assert validate(schema, parse(ep.graphql.document)) == []
 
     def test_valid_sdl_has_no_dialect_warnings(self) -> None:
-        surface = parse_graphql_sdl("directive @key(fields: String) on OBJECT type T @key(fields: \"id\") { id: ID } type Query { t: T }")
+        surface = parse_graphql_sdl(
+            'directive @key(fields: String) on OBJECT type T @key(fields: "id") { id: ID } type Query { t: T }'
+        )
         assert not any("undeclared" in w or "'extend'" in w for w in surface.warnings)
 
     def test_undeclared_type_becomes_scalar(self) -> None:
@@ -387,5 +549,10 @@ class TestSdlDialects:
         assert any("custom scalars: Nope" in w for w in surface.warnings)
 
     def test_union_and_interface_of_unknown_types_are_dropped(self) -> None:
-        surface = parse_graphql_sdl("type A implements Missing { a: Int } union U = A | Gone type Query { u: U a: A }")
-        assert {e.key for e in surface.endpoints} == {"POST /graphql#query.u", "POST /graphql#query.a"}
+        surface = parse_graphql_sdl(
+            "type A implements Missing { a: Int } union U = A | Gone type Query { u: U a: A }"
+        )
+        assert {e.key for e in surface.endpoints} == {
+            "POST /graphql#query.u",
+            "POST /graphql#query.a",
+        }

@@ -58,7 +58,10 @@ async def run_check(
     await executor.__aenter__()
     try:
         ctx = CheckContext(
-            config=config, surface=ApiSurface(endpoints=[endpoint]), send=executor.send, intensity="medium"
+            config=config,
+            surface=ApiSurface(endpoints=[endpoint]),
+            send=executor.send,
+            intensity="medium",
         )
         ctx.baselines[endpoint.key] = await executor.send(base_request)
         prof = profile(profile_id)
@@ -76,7 +79,9 @@ async def run_check(
 
 
 def jresp(payload: Any, status: int = 200) -> httpx.Response:
-    return httpx.Response(status, text=json.dumps(payload), headers={"content-type": "application/json"})
+    return httpx.Response(
+        status, text=json.dumps(payload), headers={"content-type": "application/json"}
+    )
 
 
 def redirect(location: str, status: int = 302) -> httpx.Response:
@@ -97,19 +102,39 @@ _HTTPS_PAGE = "https://target.test/login"
         ("/\\ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
         ("\\\\ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
         ("///ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
-        ("https:/ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),  # scheme change
-        ("https:/ck-redirect.example.com/", _HTTPS_PAGE, "target.test"),  # same scheme: a path
-        ("https://trusted.invalid@ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
+        (
+            "https:/ck-redirect.example.com/",
+            _PAGE,
+            "ck-redirect.example.com",
+        ),  # scheme change
+        (
+            "https:/ck-redirect.example.com/",
+            _HTTPS_PAGE,
+            "target.test",
+        ),  # same scheme: a path
+        (
+            "https://trusted.invalid@ck-redirect.example.com/",
+            _PAGE,
+            "ck-redirect.example.com",
+        ),
         ("  \t//ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
         ("/\t/ck-redirect.example.com/", _PAGE, "ck-redirect.example.com"),
         ("https://ck-redirect%2Eexample.com/", _PAGE, "ck-redirect.example.com"),
         ("HTTPS://CK-REDIRECT.EXAMPLE.COM./", _PAGE, "ck-redirect.example.com"),
         ("https://[::1]:8443/", _PAGE, "::1"),
         ("/login?next=https://ck-redirect.example.com/", _PAGE, "target.test"),
-        ("/error?msg=https%3A%2F%2Fck-redirect.example.com+is+not+allowed", _PAGE, "target.test"),
+        (
+            "/error?msg=https%3A%2F%2Fck-redirect.example.com+is+not+allowed",
+            _PAGE,
+            "target.test",
+        ),
         ("?next=//ck-redirect.example.com/", _PAGE, "target.test"),
         ("#//ck-redirect.example.com/", _PAGE, "target.test"),
-        ("https://idp.test/authorize?redirect_uri=https://ck-redirect.example.com/", _PAGE, "idp.test"),
+        (
+            "https://idp.test/authorize?redirect_uri=https://ck-redirect.example.com/",
+            _PAGE,
+            "idp.test",
+        ),
         ("javascript://ck-redirect.example.com/%0aalert(1)", _PAGE, None),
         ("data:text/html,ck-redirect.example.com", _PAGE, None),
     ],
@@ -119,7 +144,12 @@ def test_browser_redirect_host(location: str, base: str, host: str | None) -> No
 
 
 def test_browser_redirect_host_is_fast_on_a_hostile_2mib_location() -> None:
-    for location in ("/" * 2_097_152, "\\" * 2_097_152, "@" * 2_097_152, " " * 2_097_152 + "//x"):
+    for location in (
+        "/" * 2_097_152,
+        "\\" * 2_097_152,
+        "@" * 2_097_152,
+        " " * 2_097_152 + "//x",
+    ):
         started = time.perf_counter()
         browser_redirect_host(location, _PAGE)
         assert time.perf_counter() - started < 0.5
@@ -128,13 +158,19 @@ def test_browser_redirect_host_is_fast_on_a_hostile_2mib_location() -> None:
 # ------------------------------------------------------- open redirect check
 
 _LOGIN = make_endpoint("GET", "/login")
-_LOGIN_BASE = RequestSpec(method="GET", path="/login", query=[("next", "/home")], identity=None)
+_LOGIN_BASE = RequestSpec(
+    method="GET", path="/login", query=[("next", "/home")], identity=None
+)
 
 
 async def _redirect_findings(handler: Handler) -> list[Finding]:
     return await run_check(
-        OpenRedirectCheck(), handler, endpoint=_LOGIN, base_request=_LOGIN_BASE,
-        point_=point("query", "next"), profile_id="open-redirect",
+        OpenRedirectCheck(),
+        handler,
+        endpoint=_LOGIN,
+        base_request=_LOGIN_BASE,
+        point_=point("query", "next"),
+        profile_id="open-redirect",
     )
 
 
@@ -189,7 +225,9 @@ async def test_open_redirect_true_positive_on_a_canary_subdomain() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         nxt = query_value(request, "next") or "/"
         if nxt.startswith("https://"):
-            return redirect("https://www." + nxt[len("https://") :])  # "canonicalising" proxy
+            return redirect(
+                "https://www." + nxt[len("https://") :]
+            )  # "canonicalising" proxy
         return redirect("/home")
 
     findings = await _redirect_findings(handler)
@@ -198,7 +236,10 @@ async def test_open_redirect_true_positive_on_a_canary_subdomain() -> None:
 
 async def test_open_redirect_no_fp_on_a_fixed_external_redirect() -> None:
     # The destination does not depend on the input (the baseline goes there too).
-    assert await _redirect_findings(lambda r: redirect("https://ck-redirect.example.com/")) == []
+    assert (
+        await _redirect_findings(lambda r: redirect("https://ck-redirect.example.com/"))
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -226,7 +267,9 @@ async def test_open_redirect_no_fp_on_a_fixed_external_redirect() -> None:
         ("to", True),
     ],
 )
-def test_open_redirect_profile_targets_url_like_fields_only(name: str, expected: bool) -> None:
+def test_open_redirect_profile_targets_url_like_fields_only(
+    name: str, expected: bool
+) -> None:
     fields = profile("open-redirect").targets.fields
     assert fields_match(point("query", name), fields) is expected
 
@@ -235,14 +278,21 @@ def test_open_redirect_profile_targets_url_like_fields_only(name: str, expected:
 
 _WEBHOOK = make_endpoint("POST", "/webhooks")
 _WEBHOOK_BASE = RequestSpec(
-    method="POST", path="/webhooks", body=JsonBody(value={"url": "https://hooks.example.com/x"}), identity=None
+    method="POST",
+    path="/webhooks",
+    body=JsonBody(value={"url": "https://hooks.example.com/x"}),
+    identity=None,
 )
 
 
 async def _ssrf_findings(handler: Handler) -> list[Finding]:
     return await run_check(
-        SsrfCheck(), handler, endpoint=_WEBHOOK, base_request=_WEBHOOK_BASE,
-        point_=point("body", "/url"), profile_id="ssrf",
+        SsrfCheck(),
+        handler,
+        endpoint=_WEBHOOK,
+        base_request=_WEBHOOK_BASE,
+        point_=point("body", "/url"),
+        profile_id="ssrf",
     )
 
 
@@ -255,17 +305,35 @@ def _url(request: httpx.Request) -> str:
     [
         lambda u: jresp({"id": 7, "url": u, "status": "registered"}, 201),
         lambda u: jresp({"error": f"{u} is not an allowed destination"}, 400),
-        lambda u: httpx.Response(200, text='{"url":"' + u.replace("/", "\\/") + '"}',
-                                 headers={"content-type": "application/json"}),
+        lambda u: httpx.Response(
+            200,
+            text='{"url":"' + u.replace("/", "\\/") + '"}',
+            headers={"content-type": "application/json"},
+        ),
         lambda u: jresp({"next": quote(u, safe="")}),
-        lambda u: httpx.Response(200, text="<p>Saved &lt;" + u.replace("/", "&#x2F;") + "&gt;</p>",
-                                 headers={"content-type": "text/html"}),
+        lambda u: httpx.Response(
+            200,
+            text="<p>Saved &lt;" + u.replace("/", "&#x2F;") + "&gt;</p>",
+            headers={"content-type": "text/html"},
+        ),
         # A metadata-shaped body, but only in an error response.
-        lambda u: jresp({"error": "fetch failed", "upstream": "ami-id\ninstance-id\nlocal-ipv4"}, 502),
+        lambda u: jresp(
+            {"error": "fetch failed", "upstream": "ami-id\ninstance-id\nlocal-ipv4"},
+            502,
+        ),
     ],
-    ids=["echo", "400-echo", "json-escaped-echo", "url-encoded-echo", "html-escaped-echo", "non-2xx"],
+    ids=[
+        "echo",
+        "400-echo",
+        "json-escaped-echo",
+        "url-encoded-echo",
+        "html-escaped-echo",
+        "non-2xx",
+    ],
 )
-async def test_ssrf_no_fp_when_the_target_only_echoes_the_url(respond: Callable[[str], httpx.Response]) -> None:
+async def test_ssrf_no_fp_when_the_target_only_echoes_the_url(
+    respond: Callable[[str], httpx.Response],
+) -> None:
     assert await _ssrf_findings(lambda r: respond(_url(r))) == []
 
 
@@ -278,8 +346,15 @@ async def test_ssrf_no_fp_when_the_signature_is_already_in_the_baseline() -> Non
     "fetched",
     [
         "ami-id\nami-launch-index\nhostname\ninstance-id\ninstance-type\nlocal-ipv4\nsecurity-groups",
-        json.dumps({"Code": "Success", "Type": "AWS-HMAC", "AccessKeyId": "AKIAIOSFODNN7EXAMPLE",
-                    "SecretAccessKey": "example-placeholder-not-a-secret", "Token": "placeholder"}),
+        json.dumps(
+            {
+                "Code": "Success",
+                "Type": "AWS-HMAC",
+                "AccessKeyId": "AKIAIOSFODNN7EXAMPLE",
+                "SecretAccessKey": "example-placeholder-not-a-secret",
+                "Token": "placeholder",
+            }
+        ),
         "Missing Metadata-Flavor:Google header.",
         json.dumps({"error": "Bad request. Required metadata header not specified"}),
     ],
@@ -288,7 +363,10 @@ async def test_ssrf_no_fp_when_the_signature_is_already_in_the_baseline() -> Non
 async def test_ssrf_true_positive_on_metadata_content(fetched: str) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         url = _url(request)
-        if url.startswith("http://169.254.169.254/") or "metadata.google.internal" in url:
+        if (
+            url.startswith("http://169.254.169.254/")
+            or "metadata.google.internal" in url
+        ):
             return jresp({"preview": fetched, "url": url})
         return jresp({"preview": "<html>ok</html>", "url": url})
 
@@ -297,7 +375,14 @@ async def test_ssrf_true_positive_on_metadata_content(fetched: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "unit", ["a", "ami-id ", "\"AccessKeyId\"" + " " * 9, "instance-id/", "Missing Metadata-Flavor:" + " " * 5]
+    "unit",
+    [
+        "a",
+        "ami-id ",
+        '"AccessKeyId"' + " " * 9,
+        "instance-id/",
+        "Missing Metadata-Flavor:" + " " * 5,
+    ],
 )
 def test_ssrf_signatures_are_fast_on_a_hostile_2mib_body(unit: str) -> None:
     body = unit * (2_097_152 // len(unit) + 1)

@@ -34,7 +34,10 @@ def test_split_and_join() -> None:
 
 
 def test_split_url_fragment_is_percent_decoded() -> None:
-    assert split_pointer("/paths/~1users~1%7Bid%7D", url_fragment=True) == ["paths", "/users/{id}"]
+    assert split_pointer("/paths/~1users~1%7Bid%7D", url_fragment=True) == [
+        "paths",
+        "/users/{id}",
+    ]
 
 
 def test_split_rejects_relative_pointers() -> None:
@@ -56,7 +59,10 @@ def test_resolve_rfc6901_examples() -> None:
     assert resolve_pointer(doc, split_pointer("/m~0n")) == 8
 
 
-@pytest.mark.parametrize("pointer", ["/missing", "/foo/2", "/foo/01", "/foo/-", "/foo/x", "/foo/0/deeper", "/foo/١"])
+@pytest.mark.parametrize(
+    "pointer",
+    ["/missing", "/foo/2", "/foo/01", "/foo/-", "/foo/x", "/foo/0/deeper", "/foo/١"],
+)
 def test_resolve_missing(pointer: str) -> None:
     with pytest.raises(KeyError):
         resolve_pointer({"foo": ["bar", "baz"]}, split_pointer(pointer))

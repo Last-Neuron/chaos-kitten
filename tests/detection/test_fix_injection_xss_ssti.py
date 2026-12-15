@@ -77,12 +77,16 @@ async def run_check(
 
 def jresp(payload: Any, status: int = 200, **headers: str) -> httpx.Response:
     return httpx.Response(
-        status, text=json.dumps(payload), headers={"content-type": "application/json", **headers}
+        status,
+        text=json.dumps(payload),
+        headers={"content-type": "application/json", **headers},
     )
 
 
 def hresp(body: str, status: int = 200) -> httpx.Response:
-    return httpx.Response(status, text=body, headers={"content-type": "text/html; charset=utf-8"})
+    return httpx.Response(
+        status, text=body, headers={"content-type": "text/html; charset=utf-8"}
+    )
 
 
 # ------------------------------------------------------------------ stored XSS
@@ -92,17 +96,30 @@ _GET_COMMENTS = make_endpoint("GET", "/comments")
 _GET_COMMENT = make_endpoint(
     "GET",
     "/comments/{commentId}",
-    parameters=[Parameter(name="commentId", location="path", required=True, schema={"type": "string"})],
+    parameters=[
+        Parameter(
+            name="commentId", location="path", required=True, schema={"type": "string"}
+        )
+    ],
 )
 _COMMENT_BASE = RequestSpec(
-    method="POST", path="/comments", body=JsonBody(value={"text": "hello", "author": "kit"}), identity=None
+    method="POST",
+    path="/comments",
+    body=JsonBody(value={"text": "hello", "author": "kit"}),
+    identity=None,
 )
 
 
 class Board:
     """A tiny comment store: JSON API for writes, HTML pages for reads."""
 
-    def __init__(self, *, escape: bool = False, page_json: bool = False, location: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        escape: bool = False,
+        page_json: bool = False,
+        location: str | None = None,
+    ) -> None:
         self.comments: list[str] = []
         self.escape = escape
         self.page_json = page_json
@@ -113,7 +130,11 @@ class Board:
         if self.page_json:
             return jresp({"comments": items})
         shown = [html.escape(c) if self.escape else c for c in items]
-        return hresp("<html><body><ul>" + "".join(f"<li>{c}</li>" for c in shown) + "</ul></body></html>")
+        return hresp(
+            "<html><body><ul>"
+            + "".join(f"<li>{c}</li>" for c in shown)
+            + "</ul></body></html>"
+        )
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.log.append((request.method, request.url.path))
@@ -121,7 +142,9 @@ class Board:
             text = str((request_body_json(request) or {}).get("text", ""))
             self.comments.append(text)
             cid = len(self.comments)
-            headers = {"location": self.location.format(id=cid)} if self.location else {}
+            headers = (
+                {"location": self.location.format(id=cid)} if self.location else {}
+            )
             return jresp({"id": cid, "status": "created"}, 201, **headers)
         if request.method == "GET" and request.url.path == "/comments":
             return self.page(self.comments)
@@ -135,8 +158,13 @@ class Board:
 
 async def _stored(board: Handler, surface: list[Endpoint]) -> list[Finding]:
     return await run_check(
-        XssCheck(), board, endpoint=_POST_COMMENTS, base_request=_COMMENT_BASE,
-        point_=point("body", "/text"), profile_id="xss", surface=surface,
+        XssCheck(),
+        board,
+        endpoint=_POST_COMMENTS,
+        base_request=_COMMENT_BASE,
+        point_=point("body", "/text"),
+        profile_id="xss",
+        surface=surface,
     )
 
 
@@ -149,7 +177,9 @@ async def _stored(board: Handler, surface: list[Endpoint]) -> list[Finding]:
     ],
     ids=["collection", "location", "created-child"],
 )
-async def test_stored_xss_true_positive(location: str | None, surface: list[Endpoint]) -> None:
+async def test_stored_xss_true_positive(
+    location: str | None, surface: list[Endpoint]
+) -> None:
     board = Board(location=location)
     findings = await _stored(board, surface)
     assert [f.rule_id for f in findings] == ["xss.stored"]
@@ -162,12 +192,22 @@ async def test_stored_xss_true_positive(location: str | None, surface: list[Endp
 async def test_stored_xss_true_positive_on_put_with_shared_path_param() -> None:
     profiles: dict[str, str] = {"alice": "hi", "bob": "yo"}
     put = make_endpoint(
-        "PUT", "/profiles/{user}",
-        parameters=[Parameter(name="user", location="path", required=True, schema={"type": "string"})],
+        "PUT",
+        "/profiles/{user}",
+        parameters=[
+            Parameter(
+                name="user", location="path", required=True, schema={"type": "string"}
+            )
+        ],
     )
     get = make_endpoint(
-        "GET", "/profiles/{user}",
-        parameters=[Parameter(name="user", location="path", required=True, schema={"type": "string"})],
+        "GET",
+        "/profiles/{user}",
+        parameters=[
+            Parameter(
+                name="user", location="path", required=True, schema={"type": "string"}
+            )
+        ],
     )
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -178,12 +218,19 @@ async def test_stored_xss_true_positive_on_put_with_shared_path_param() -> None:
         return hresp(f"<h1>{user}</h1><p>{profiles.get(user, '')}</p>")
 
     findings = await run_check(
-        XssCheck(), handler, endpoint=put,
+        XssCheck(),
+        handler,
+        endpoint=put,
         base_request=RequestSpec(
-            method="PUT", path="/profiles/{user}", path_params={"user": "alice"},
-            body=JsonBody(value={"bio": "hi"}), identity=None,
+            method="PUT",
+            path="/profiles/{user}",
+            path_params={"user": "alice"},
+            body=JsonBody(value={"bio": "hi"}),
+            identity=None,
         ),
-        point_=point("body", "/bio"), profile_id="xss", surface=[put, get],
+        point_=point("body", "/bio"),
+        profile_id="xss",
+        surface=[put, get],
     )
     assert [f.rule_id for f in findings] == ["xss.stored"]
     assert findings[0].evidence.exchanges[1].request is not None
@@ -230,15 +277,33 @@ async def test_stored_xss_never_follows_a_cross_origin_location() -> None:
 async def test_stored_xss_follow_ups_are_bounded_safe_gets() -> None:
     board = Board(page_json=True, location="/comments/{id}")
     delete = make_endpoint(
-        "DELETE", "/comments/{commentId}",
-        parameters=[Parameter(name="commentId", location="path", required=True, schema={"type": "string"})],
+        "DELETE",
+        "/comments/{commentId}",
+        parameters=[
+            Parameter(
+                name="commentId",
+                location="path",
+                required=True,
+                schema={"type": "string"},
+            )
+        ],
     )
     replies = make_endpoint(
-        "GET", "/comments/{commentId}/replies",
-        parameters=[Parameter(name="commentId", location="path", required=True, schema={"type": "string"})],
+        "GET",
+        "/comments/{commentId}/replies",
+        parameters=[
+            Parameter(
+                name="commentId",
+                location="path",
+                required=True,
+                schema={"type": "string"},
+            )
+        ],
     )
     users = make_endpoint("GET", "/users")
-    findings = await _stored(board, [_POST_COMMENTS, _GET_COMMENTS, _GET_COMMENT, delete, replies, users])
+    findings = await _stored(
+        board, [_POST_COMMENTS, _GET_COMMENTS, _GET_COMMENT, delete, replies, users]
+    )
     assert findings == []
     methods = {m for m, _ in board.log}
     assert methods <= {"POST", "GET"}
@@ -251,19 +316,31 @@ async def test_stored_xss_follow_ups_are_bounded_safe_gets() -> None:
 
 _PREVIEW = make_endpoint("POST", "/templates/preview")
 _PREVIEW_BASE = RequestSpec(
-    method="POST", path="/templates/preview", body=JsonBody(value={"template": "Hello"}), identity=None
+    method="POST",
+    path="/templates/preview",
+    body=JsonBody(value={"template": "Hello"}),
+    identity=None,
 )
 
 
-def _evaluate(source: str, opening: str, closing: str, fmt: Callable[[int], str] = str) -> str:
-    pattern = re.compile(re.escape(opening) + r"\s*(\d+)\s*\*\s*(\d+)\s*" + re.escape(closing))
+def _evaluate(
+    source: str, opening: str, closing: str, fmt: Callable[[int], str] = str
+) -> str:
+    pattern = re.compile(
+        re.escape(opening) + r"\s*(\d+)\s*\*\s*(\d+)\s*" + re.escape(closing)
+    )
     return pattern.sub(lambda m: fmt(int(m.group(1)) * int(m.group(2))), source)
 
 
 async def _ssti(handler: Handler, intensity: str = "medium") -> list[Finding]:
     return await run_check(
-        SstiCheck(), handler, endpoint=_PREVIEW, base_request=_PREVIEW_BASE,
-        point_=point("body", "/template"), profile_id="ssti", intensity=intensity,
+        SstiCheck(),
+        handler,
+        endpoint=_PREVIEW,
+        base_request=_PREVIEW_BASE,
+        point_=point("body", "/template"),
+        profile_id="ssti",
+        intensity=intensity,
     )
 
 
@@ -272,7 +349,9 @@ def _template(request: httpx.Request) -> str:
 
 
 @pytest.mark.parametrize("intensity", ["low", "medium"])
-async def test_ssti_true_positive_when_the_source_is_echoed_next_to_the_result(intensity: str) -> None:
+async def test_ssti_true_positive_when_the_source_is_echoed_next_to_the_result(
+    intensity: str,
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         source = _template(request)
         return jresp({"source": source, "rendered": _evaluate(source, "{{", "}}")})
@@ -286,7 +365,9 @@ async def test_ssti_true_positive_when_the_source_is_echoed_next_to_the_result(i
 async def test_ssti_true_positive_on_freemarker_with_grouped_numbers() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         source = _template(request)
-        return hresp("<p>" + _evaluate(source, "${", "}", fmt=lambda n: f"{n:,}") + "</p>")
+        return hresp(
+            "<p>" + _evaluate(source, "${", "}", fmt=lambda n: f"{n:,}") + "</p>"
+        )
 
     findings = await _ssti(handler)
     assert [f.rule_id for f in findings] == ["ssti.evaluated"]
@@ -294,7 +375,10 @@ async def test_ssti_true_positive_on_freemarker_with_grouped_numbers() -> None:
 
 
 async def test_ssti_no_fp_on_a_pure_echo() -> None:
-    assert await _ssti(lambda r: jresp({"source": _template(r), "rendered": _template(r)})) == []
+    assert (
+        await _ssti(lambda r: jresp({"source": _template(r), "rendered": _template(r)}))
+        == []
+    )
 
 
 async def test_ssti_no_fp_when_a_number_matches_once_but_not_on_confirmation() -> None:

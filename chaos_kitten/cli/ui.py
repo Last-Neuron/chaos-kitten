@@ -19,7 +19,7 @@ from rich.text import Text
 from chaos_kitten._version import __version__
 from chaos_kitten.cli._text import clean
 from chaos_kitten.models.common import Severity
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, mcp_location
 
 CAT: Final = r"""
   /\_/\
@@ -107,17 +107,24 @@ def finding_line(finding: Finding | Mapping[str, object]) -> Text:
     text.append_text(severity_text(severity, width=8))
     text.append(" ")
     text.append(clean(data.get("title"), 80, single_line=True), style="bold")
+    raw_path = data.get("path")
+    raw_parameter = data.get("parameter")
+    path, tool, parameter = mcp_location(
+        None if raw_path is None else str(raw_path),
+        None if raw_parameter is None else str(raw_parameter),
+    )
     endpoint = " ".join(
         part
         for part in (
             clean(data.get("method"), 10),
-            clean(data.get("path"), 100, single_line=True),
+            clean(path, 100, single_line=True),
         )
         if part
     )
     if endpoint:
         text.append(f"  {endpoint}")
-    parameter = data.get("parameter")
+    if tool:
+        text.append(f" · tool {clean(tool, 60, single_line=True)}", style="magenta")
     if parameter:
         text.append(f" [{clean(parameter, 60, single_line=True)}]", style="cyan")
     confidence = data.get("confidence")
@@ -208,18 +215,23 @@ def findings_table(
     """Severity / confidence / rule / endpoint table of the first ``limit`` findings.
 
     Laid out for 80-column CI logs too: no vertical borders, the parameter is
-    shown with the endpoint (``GET /api/search [q]``), rule ids are kept on
+    shown with the endpoint (``GET /api/search [q]``; an MCP tool as
+    ``POST /mcp · tool lookup_order [order_id]``), rule ids are kept on
     one line (they are what people grep for) and the endpoint column wraps.
     """
     rows: list[tuple[Text, Text, Text, Text]] = []
     for i, finding in enumerate(findings):
         if i >= limit:
             break
-        where = Text(clean(finding.endpoint, 120, single_line=True) or "(host-wide)")
-        if finding.parameter:
-            where.append(
-                f" [{clean(finding.parameter, 60, single_line=True)}]", style="dim"
-            )
+        path, tool, parameter = mcp_location(finding.path, finding.parameter)
+        endpoint = " ".join(
+            part for part in ((finding.method or "").upper(), path or "") if part
+        )
+        where = Text(clean(endpoint, 120, single_line=True) or "(host-wide)")
+        if tool:
+            where.append(f" · tool {clean(tool, 60, single_line=True)}")
+        if parameter:
+            where.append(f" [{clean(parameter, 60, single_line=True)}]", style="dim")
         rows.append(
             (
                 severity_text(finding.severity),

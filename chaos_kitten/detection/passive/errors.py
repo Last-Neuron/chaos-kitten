@@ -29,13 +29,22 @@ from chaos_kitten.models.http import Exchange
 _STRONG: Final[tuple[tuple[str, Searcher], ...]] = (
     ("Python traceback", re.compile(r"Traceback \(most recent call last\):")),
     ("Python traceback", re.compile(r"File \\?\"[^\"\n]{1,400}\", line \d{1,7}, in ")),
-    ("Java stack trace", re.compile(r"\bat [\w.$]{1,300}\([\w.$]{1,200}\.java:\d{1,7}\)")),
+    (
+        "Java stack trace",
+        re.compile(r"\bat [\w.$]{1,300}\([\w.$]{1,200}\.java:\d{1,7}\)"),
+    ),
     ("PHP error", PHP_ERROR),
     ("PHP stack trace", re.compile(r"Stack trace:(?:\s|\\n){0,20}#0 ")),
     ("Node.js stack trace", NODE_FRAME),
     (".NET stack trace", DOTNET_FRAME),
     ("Ruby stack trace", re.compile(r"\.rb:\d{1,7}:in `")),
-    ("Go panic", re.compile(r"^panic: [^\n]{1,500}\n(?:[ \t]*\n){0,3}[ \t]*goroutine \d{1,7}", re.MULTILINE)),
+    (
+        "Go panic",
+        re.compile(
+            r"^panic: [^\n]{1,500}\n(?:[ \t]*\n){0,3}[ \t]*goroutine \d{1,7}",
+            re.MULTILINE,
+        ),
+    ),
     ("Werkzeug debugger", re.compile(r"Werkzeug Debugger|werkzeug\.debug")),
 )
 
@@ -86,7 +95,10 @@ class VerboseErrorsCheck(PassiveCheck):
                     method=exchange.spec.method,
                     path=exchange.spec.path,
                     cwe=["CWE-209"],
-                    owasp=["API8:2023 Security Misconfiguration", "A05:2021 Security Misconfiguration"],
+                    owasp=[
+                        "API8:2023 Security Misconfiguration",
+                        "A05:2021 Security Misconfiguration",
+                    ],
                     remediation=(
                         "Disable debug mode in production, catch unhandled exceptions, and return a "
                         "generic error body; log the detail server-side only."

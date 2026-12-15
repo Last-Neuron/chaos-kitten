@@ -92,7 +92,9 @@ def _match_regex(matcher: Matcher, text: str) -> tuple[bool, list[str]]:
     return (bool(hits)), hits
 
 
-def _match_status(matcher: Matcher, response: ResponseRecord | None) -> tuple[bool, list[str]]:
+def _match_status(
+    matcher: Matcher, response: ResponseRecord | None
+) -> tuple[bool, list[str]]:
     if response is None:
         return False, []
     wanted = {int(v) for v in matcher.values}
@@ -101,7 +103,9 @@ def _match_status(matcher: Matcher, response: ResponseRecord | None) -> tuple[bo
     return False, []
 
 
-def _match_header(matcher: Matcher, response: ResponseRecord | None) -> tuple[bool, list[str]]:
+def _match_header(
+    matcher: Matcher, response: ResponseRecord | None
+) -> tuple[bool, list[str]]:
     if response is None or not matcher.name:
         return False, []
     values = response.header_all(matcher.name)
@@ -220,7 +224,9 @@ def evaluate(
     results: list[tuple[bool, list[str]]] = [
         _one_matcher(m, attack, baseline) for m in matchers
     ]
-    fired = [(m, hit, reasons) for m, (hit, reasons) in zip(matchers, results, strict=True)]
+    fired = [
+        (m, hit, reasons) for m, (hit, reasons) in zip(matchers, results, strict=True)
+    ]
 
     if condition == "and":
         matched = all(hit for _m, hit, _r in fired)
@@ -235,7 +241,9 @@ def evaluate(
         reasons.extend(rs)
         if m.type != "status":
             status_only = False
-    return MatchResult(matched=matched, reasons=reasons[:_MAX_REASONS], status_only=status_only)
+    return MatchResult(
+        matched=matched, reasons=reasons[:_MAX_REASONS], status_only=status_only
+    )
 
 
 __all__ = ["MatchResult", "evaluate"]

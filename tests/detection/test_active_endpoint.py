@@ -67,7 +67,9 @@ class TestAuthMissing:
 
     async def test_true_positive(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return json_response({"users": ["admin", "alice", "bob"]})  # served with or without creds
+            return json_response(
+                {"users": ["admin", "alice", "bob"]}
+            )  # served with or without creds
 
         findings = await run_active(
             AuthMissingCheck(),
@@ -120,7 +122,9 @@ class TestBola:
             # Anonymous callers are refused, so the record is not simply public.
             if not _has_auth(request):
                 return json_response({"error": "unauthorized"}, status=401)
-            return json_response({"id": 2, "name": "alice", "email": "alice@example.com"})
+            return json_response(
+                {"id": 2, "name": "alice", "email": "alice@example.com"}
+            )
 
         findings = await run_active(
             BolaCheck(),
@@ -160,15 +164,22 @@ class TestMassAssignment:
     def _ep(self):
         schema = {
             "type": "object",
-            "properties": {"username": {"type": "string"}, "password": {"type": "string"}},
+            "properties": {
+                "username": {"type": "string"},
+                "password": {"type": "string"},
+            },
         }
         return make_endpoint(
-            "POST", "/api/register", request_body=RequestBody(media_type="application/json", json_schema=schema)
+            "POST",
+            "/api/register",
+            request_body=RequestBody(media_type="application/json", json_schema=schema),
         )
 
     def _base(self):
         return RequestSpec(
-            method="POST", path="/api/register", body=JsonBody(value={"username": "bob", "password": "pw"})
+            method="POST",
+            path="/api/register",
+            body=JsonBody(value={"username": "bob", "password": "pw"}),
         )
 
     async def test_true_positive(self) -> None:
@@ -307,7 +318,9 @@ class TestRateLimit:
             RateLimitCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
-            base_request=RequestSpec(method="POST", path="/api/login", body=JsonBody(value={"u": "a"})),
+            base_request=RequestSpec(
+                method="POST", path="/api/login", body=JsonBody(value={"u": "a"})
+            ),
             point=None,
             profile=profile("rate-limit"),
             intensity="high",
@@ -322,7 +335,9 @@ class TestRateLimit:
             RateLimitCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
-            base_request=RequestSpec(method="POST", path="/api/login", body=JsonBody(value={"u": "a"})),
+            base_request=RequestSpec(
+                method="POST", path="/api/login", body=JsonBody(value={"u": "a"})
+            ),
             point=None,
             profile=profile("rate-limit"),
             intensity="medium",
@@ -342,7 +357,9 @@ class TestRateLimit:
             RateLimitCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("POST", "/api/login"),
-            base_request=RequestSpec(method="POST", path="/api/login", body=JsonBody(value={"u": "a"})),
+            base_request=RequestSpec(
+                method="POST", path="/api/login", body=JsonBody(value={"u": "a"})
+            ),
             point=None,
             profile=profile("rate-limit"),
             intensity="high",
@@ -377,11 +394,17 @@ def _jwt_alg(token: str) -> str | None:
 class TestJwt:
     async def test_alg_none_and_weak_secret(self) -> None:
         real = _make_jwt({"sub": "alice", "role": "user"}, "secret")
-        cfg = make_config(auth={"identities": {"default": {"type": "bearer", "token": real}}})
+        cfg = make_config(
+            auth={"identities": {"default": {"type": "bearer", "token": real}}}
+        )
 
         def handler(request: httpx.Request) -> httpx.Response:
-            token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            if token == real or _jwt_alg(token) == "none":  # fails to verify the signature
+            token = (
+                request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            )
+            if (
+                token == real or _jwt_alg(token) == "none"
+            ):  # fails to verify the signature
                 return json_response({"sub": "alice", "role": "user"})
             return json_response({"error": "invalid token"}, status=401)
 
@@ -398,11 +421,17 @@ class TestJwt:
         assert "jwt.alg_none" in rule_ids
 
     async def test_no_fp_when_signature_verified(self) -> None:
-        real = _make_jwt({"sub": "alice"}, "a-very-strong-unguessable-secret-0xdeadbeef")
-        cfg = make_config(auth={"identities": {"default": {"type": "bearer", "token": real}}})
+        real = _make_jwt(
+            {"sub": "alice"}, "a-very-strong-unguessable-secret-0xdeadbeef"
+        )
+        cfg = make_config(
+            auth={"identities": {"default": {"type": "bearer", "token": real}}}
+        )
 
         def handler(request: httpx.Request) -> httpx.Response:
-            token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            token = (
+                request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            )
             if token == real:  # only the correctly-signed token is accepted
                 return json_response({"sub": "alice"})
             return json_response({"error": "invalid token"}, status=401)
@@ -451,7 +480,9 @@ class TestGeneric:
             GenericCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/thing"),
-            base_request=RequestSpec(method="GET", path="/api/thing", query=[("x", "benign")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/thing", query=[("x", "benign")]
+            ),
             point=point("query", "x"),
             profile=prof,
         )
@@ -460,18 +491,24 @@ class TestGeneric:
         assert findings[0].confidence is Confidence.TENTATIVE
 
     async def test_content_match_uses_profile_severity(self) -> None:
-        prof = _generic_profile([Matcher(type="word", values=["deserialization error"])])
+        prof = _generic_profile(
+            [Matcher(type="word", values=["deserialization error"])]
+        )
 
         def handler(request: httpx.Request) -> httpx.Response:
             if "PAYLOAD" in (request.url.query.decode() or ""):
-                return text_response("java.io deserialization error at ObjectInputStream", status=200)
+                return text_response(
+                    "java.io deserialization error at ObjectInputStream", status=200
+                )
             return text_response("ok", status=200)
 
         findings = await run_active(
             GenericCheck(),
             target=FakeTarget(handler=handler),
             endpoint=make_endpoint("GET", "/api/thing"),
-            base_request=RequestSpec(method="GET", path="/api/thing", query=[("x", "benign")]),
+            base_request=RequestSpec(
+                method="GET", path="/api/thing", query=[("x", "benign")]
+            ),
             point=point("query", "x"),
             profile=prof,
         )

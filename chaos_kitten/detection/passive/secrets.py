@@ -153,9 +153,17 @@ def _issued_jwts(body: str) -> set[str]:
                 return
             if isinstance(value, str):
                 tokens = name_tokens(str(key))
-                if tokens and tokens[-1] in _TOKEN_KEY_TAILS and value.startswith("eyJ"):
+                if (
+                    tokens
+                    and tokens[-1] in _TOKEN_KEY_TAILS
+                    and value.startswith("eyJ")
+                ):
                     issued.add(value.strip())
-                elif value.lower().startswith("bearer eyj") and tokens and "authorization" in tokens:
+                elif (
+                    value.lower().startswith("bearer eyj")
+                    and tokens
+                    and "authorization" in tokens
+                ):
                     issued.add(value[7:].strip())
             elif isinstance(value, dict):
                 walk(value, depth + 1)
@@ -193,7 +201,9 @@ class SecretsCheck(PassiveCheck):
         kinds = sorted({h.kind for h in hits})
         only_jwt = kinds == [JWT_KIND]
         matched = [f"{h.kind}: {h.redacted}" for h in hits[:6]]
-        evidence_exchange = redact_exchange(exchange, {h.matched: h.redacted for h in hits})
+        evidence_exchange = redact_exchange(
+            exchange, {h.matched: h.redacted for h in hits}
+        )
         return [
             make_finding(
                 rule_id="secrets.exposed",
@@ -220,7 +230,10 @@ class SecretsCheck(PassiveCheck):
                 method=exchange.spec.method,
                 path=exchange.spec.path,
                 cwe=["CWE-200", "CWE-798"],
-                owasp=["API8:2023 Security Misconfiguration", "A05:2021 Security Misconfiguration"],
+                owasp=[
+                    "API8:2023 Security Misconfiguration",
+                    "A05:2021 Security Misconfiguration",
+                ],
                 remediation=(
                     "Never return secrets to clients. Remove debug/config endpoints that echo "
                     "credentials, load secrets from a secret manager, and rotate any exposed value."
@@ -248,7 +261,9 @@ class SecretsCheck(PassiveCheck):
         issued = _issued_jwts(body)
         own = _own_tokens(ctx)
         return [
-            h for h in hits if h.kind != JWT_KIND or not _expected_jwt(h, body, issued, own)
+            h
+            for h in hits
+            if h.kind != JWT_KIND or not _expected_jwt(h, body, issued, own)
         ]
 
 

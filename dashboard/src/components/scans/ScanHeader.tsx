@@ -1,4 +1,4 @@
-import { CircleStop, Clock, FileCode2, Globe, Hash, TriangleAlert, CircleX } from "lucide-react";
+import { CircleStop, Clock, FileCode2, Globe, Hash, Plug, TriangleAlert, CircleX } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -8,6 +8,7 @@ import { isTerminalStatus } from "../../api/types";
 import { useNow } from "../../hooks/useNow";
 import { cn } from "../../lib/cn";
 import { formatDateTime, formatDuration, formatNumber } from "../../lib/format";
+import { coverageMcp, mcpSpecSource } from "../../lib/mcp";
 import { currentPhaseState, overallProgress, PHASE_HINTS, phaseLabel, type LiveState } from "../../lib/progress";
 import { scanDuration, scanProblem, scanTitle } from "../../lib/scans";
 import { Button } from "../ui/Button";
@@ -57,6 +58,11 @@ export function ScanHeader({
   const requests = running ? (live.requests ?? scan.stats.requests_sent) : scan.stats.requests_sent;
   const title = scanTitle(scan);
   const problem = scanProblem(scan);
+  // MCP-only scans record `mcp:/mcp,/mcp-secure` as their spec source; spec + MCP scans label coverage.
+  const mcpFromSource = mcpSpecSource(scan.spec_source);
+  const mcpOnly = mcpFromSource !== null;
+  const mcpServers =
+    mcpFromSource ?? [...new Set(scan.coverage.map((c) => coverageMcp(c)).flatMap((m) => (m ? [m.endpoint] : [])))];
 
   return (
     <section aria-labelledby="scan-title" className={cn("card overflow-hidden", running && "glow")}>
@@ -82,9 +88,14 @@ export function ScanHeader({
               <MetaItem icon={<Globe className="size-3.5" />} label="Target">
                 <span className="truncate font-mono text-fg/90">{scan.target}</span>
               </MetaItem>
-              {scan.spec_source ? (
+              {scan.spec_source && !mcpOnly ? (
                 <MetaItem icon={<FileCode2 className="size-3.5" />} label="Spec">
                   <span className="max-w-[22rem] truncate font-mono">{scan.spec_source}</span>
+                </MetaItem>
+              ) : null}
+              {mcpServers.length ? (
+                <MetaItem icon={<Plug className="size-3.5" />} label="MCP servers">
+                  <span className="max-w-[22rem] truncate font-mono">{mcpServers.join(", ")}</span>
                 </MetaItem>
               ) : null}
               <MetaItem icon={<Clock className="size-3.5" />} label="Started">

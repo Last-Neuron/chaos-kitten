@@ -44,7 +44,10 @@ def policy() -> ScopePolicy:
         ("ftp://api.example.com/", False),  # scheme
         ("file:///etc/passwd", False),
         ("javascript:alert(1)", False),
-        ("http://evil.com\\@api.example.com/", True),  # httpx sends this to api.example.com
+        (
+            "http://evil.com\\@api.example.com/",
+            True,
+        ),  # httpx sends this to api.example.com
         ("http://api.example.com@evil.com/", False),  # ... and this to evil.com
         ("not a url at all", False),
     ],

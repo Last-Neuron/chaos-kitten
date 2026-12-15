@@ -41,16 +41,51 @@ EXPECTED: dict[str, tuple[list[list[str]], list[tuple[str, str, bool]]]] = {
     "GET /api/files": ([], [("name", "query", True)]),
     "GET /api/redirect": ([], [("next", "query", True)]),
     "GET /api/crash": ([], [("debug", "query", True)]),
+    # VULN-22 notes (BOLA) and their owner-scoped twin
+    "POST /api/notes": ([["bearerAuth"]], []),
+    "GET /api/notes/{note_id}": ([["bearerAuth"]], [("note_id", "path", True)]),
+    "PATCH /api/notes/{note_id}": ([["bearerAuth"]], [("note_id", "path", True)]),
+    "DELETE /api/notes/{note_id}": ([["bearerAuth"]], [("note_id", "path", True)]),
+    "POST /api/private-notes": ([["bearerAuth"]], []),
+    "GET /api/private-notes/{note_id}": ([["bearerAuth"]], [("note_id", "path", True)]),
+    "PATCH /api/private-notes/{note_id}": (
+        [["bearerAuth"]],
+        [("note_id", "path", True)],
+    ),
+    "DELETE /api/private-notes/{note_id}": (
+        [["bearerAuth"]],
+        [("note_id", "path", True)],
+    ),
+    # VULN-23 coupons (race) and the locked voucher twin
+    "POST /api/coupons": ([["bearerAuth"]], []),
+    "POST /api/coupons/{code}/redeem": ([["bearerAuth"]], [("code", "path", True)]),
+    "POST /api/vouchers": ([["bearerAuth"]], []),
+    "POST /api/vouchers/{code}/redeem": ([["bearerAuth"]], [("code", "path", True)]),
+    # VULN-13/14 simulated assistant and its safe FAQ twin (public)
+    "POST /api/assistant/chat": ([], []),
+    "POST /api/assistant/faq": ([], []),
+}
+#: Item endpoints keyed by server-generated UUIDs: no example id can exist on a
+#: fresh lab, so their baselines are well-formed requests answered with 404
+#: (the stateful phase creates real notes first).
+UUID_ITEM_ENDPOINTS = {
+    f"{method} /api/{kind}/{{note_id}}"
+    for method in ("GET", "PATCH", "DELETE")
+    for kind in ("notes", "private-notes")
 }
 
 
 @pytest.fixture(scope="module", params=LAB_SPECS)
 def lab_surface(request: pytest.FixtureRequest) -> ApiSurface:
-    return asyncio.run(load_api_surface(str(REPO_ROOT / request.param), base_url=TARGET))
+    return asyncio.run(
+        load_api_surface(str(REPO_ROOT / request.param), base_url=TARGET)
+    )
 
 
 def _baselines(surface: ApiSurface) -> dict[str, RequestSpec]:
-    return {ep.key: build_baseline_request(ep, surface=surface) for ep in surface.endpoints}
+    return {
+        ep.key: build_baseline_request(ep, surface=surface) for ep in surface.endpoints
+    }
 
 
 class TestLabSurface:
@@ -62,9 +97,14 @@ class TestLabSurface:
         assert (scheme.type, scheme.scheme) == ("http", "bearer")
         assert lab_surface.global_security == [["bearerAuth"]]
 
-    def test_every_endpoint_security_and_parameters(self, lab_surface: ApiSurface) -> None:
+    def test_every_endpoint_security_and_parameters(
+        self, lab_surface: ApiSurface
+    ) -> None:
         actual = {
-            ep.key: (ep.security, [(p.name, p.location.value, p.required) for p in ep.parameters])
+            ep.key: (
+                ep.security,
+                [(p.name, p.location.value, p.required) for p in ep.parameters],
+            )
             for ep in lab_surface.endpoints
         }
         assert actual == EXPECTED
@@ -74,7 +114,14 @@ class TestLabSurface:
 
     def test_effective_auth(self, lab_surface: ApiSurface) -> None:
         protected = sorted(ep.key for ep in lab_surface.endpoints if ep.requires_auth)
-        assert protected == ["GET /api/admin/users", "GET /api/me", "GET /api/users/{user_id}"]
+        assert protected == sorted(
+            key for key, (security, _) in EXPECTED.items() if security
+        )
+        assert (
+            "GET /api/admin/users" in protected
+        )  # VULN-05: declared secured, served open
+        public = {ep.key for ep in lab_surface.endpoints if not ep.requires_auth}
+        assert {"POST /api/assistant/chat", "POST /api/assistant/faq"} <= public
 
 
 class TestLabBaselines:
@@ -94,18 +141,38 @@ class TestLabBaselines:
         assert request.path == "/api/users/{user_id}"
         assert request.path_params["user_id"].isdigit()
 
-    def test_required_query_parameters_are_filled(self, lab_surface: ApiSurface) -> None:
+    def test_required_query_parameters_are_filled(
+        self, lab_surface: ApiSurface
+    ) -> None:
         baselines = _baselines(lab_surface)
         for key, (_, params) in EXPECTED.items():
-            names = {name for name, location, required in params if location == "query" and required}
+            names = {
+                name
+                for name, location, required in params
+                if location == "query" and required
+            }
             assert names <= {k for k, _ in baselines[key].query}, key
 
-    def test_no_baseline_is_destructive_or_authenticated(self, lab_surface: ApiSurface) -> None:
+    def test_no_baseline_is_destructive_or_authenticated(
+        self, lab_surface: ApiSurface
+    ) -> None:
+        # Only the DELETE operations are destructive (safe mode never sends them).
+        destructive = sorted(
+            key
+            for key, request in _baselines(lab_surface).items()
+            if request.destructive
+        )
+        assert destructive == [
+            "DELETE /api/notes/{note_id}",
+            "DELETE /api/private-notes/{note_id}",
+        ]
         for request in _baselines(lab_surface).values():
-            assert request.destructive is False
+            assert request.destructive is (request.method == "DELETE")
             assert "Authorization" not in request.headers
 
-    def test_injection_points_never_include_authorization(self, lab_surface: ApiSurface) -> None:
+    def test_injection_points_never_include_authorization(
+        self, lab_surface: ApiSurface
+    ) -> None:
         for ep in lab_surface.endpoints:
             request = build_baseline_request(ep, surface=lab_surface)
             points = injection_points(ep, request, surface=lab_surface)
@@ -118,7 +185,9 @@ class TestLabBaselines:
 
 
 def _load_lab_app(tmp_path: Path) -> Any:
-    spec = importlib.util.spec_from_file_location("kitten_lab_app_under_test", REPO_ROOT / "examples/demo_api/app.py")
+    spec = importlib.util.spec_from_file_location(
+        "kitten_lab_app_under_test", REPO_ROOT / "examples/demo_api/app.py"
+    )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -145,11 +214,24 @@ async def test_baselines_are_accepted_by_the_lab(tmp_path: Path) -> None:
         kwargs: dict[str, Any] = {"query_string": request.query, "headers": headers}
         if isinstance(request.body, JsonBody):
             kwargs["json"] = request.body.value
-        response = client.open(path, method=request.method, follow_redirects=False, **kwargs)
+        response = client.open(
+            path, method=request.method, follow_redirects=False, **kwargs
+        )
         statuses[ep.key] = response.status_code
-    # /api/crash?debug=1 is the lab's intentional verbose-error endpoint.
-    rejected = {k: s for k, s in statuses.items() if s >= 400 and k != "GET /api/crash"}
+    # /api/crash?debug=1 is the lab's intentional verbose-error endpoint; the
+    # UUID item endpoints answer a well-formed request for an unknown note 404.
+    rejected = {
+        k: s
+        for k, s in statuses.items()
+        if s >= 400 and k != "GET /api/crash" and k not in UUID_ITEM_ENDPOINTS
+    }
     assert rejected == {}, statuses
+    assert {k: statuses[k] for k in UUID_ITEM_ENDPOINTS} == dict.fromkeys(
+        UUID_ITEM_ENDPOINTS, 404
+    )
+    assert statuses["POST /api/notes"] in (200, 201)
+    assert statuses["POST /api/assistant/chat"] == 200
+    assert statuses["POST /api/assistant/faq"] == 200
     assert statuses["POST /api/login"] == 200
     assert statuses["POST /api/register"] in (200, 201)
     assert statuses["GET /api/users/{user_id}"] == 200

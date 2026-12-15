@@ -123,7 +123,12 @@ def test_command_executes_without_side_effects(
 def test_json_body_placeholders_expand_to_valid_json(tmp_path: Path) -> None:
     body = json.dumps({"email": "a@b.example", "password": REAL_PASSWORD, "n": 1})
     cmd = curl_command(
-        record("POST", "https://api.example/login", [("Content-Type", "application/json")], body)
+        record(
+            "POST",
+            "https://api.example/login",
+            [("Content-Type", "application/json")],
+            body,
+        )
     )
     assert REAL_PASSWORD not in cmd
     got = run_in_bash(cmd, tmp_path, env={"CHAOS_PASSWORD": "pw-from-env"})
@@ -138,13 +143,23 @@ def test_body_uses_data_raw_never_file_reading_options() -> None:
     cmd = curl_command(record("POST", body="@/etc/passwd"))
     words = argv(cmd)
     assert words[-2:] == ["--data-raw", "@/etc/passwd"]
-    for forbidden in ("-d", "--data", "--data-binary", "--data-urlencode", "-F", "-K", "-o"):
+    for forbidden in (
+        "-d",
+        "--data",
+        "--data-binary",
+        "--data-urlencode",
+        "-F",
+        "-K",
+        "-o",
+    ):
         assert forbidden not in words
 
 
 def test_invalid_header_names_are_dropped() -> None:
     cmd = curl_command(
-        record(headers=[("@/home/u/.ssh/id_rsa", "x"), ("X-Ok", "1"), ("Bad Name", "v")])
+        record(
+            headers=[("@/home/u/.ssh/id_rsa", "x"), ("X-Ok", "1"), ("Bad Name", "v")]
+        )
     )
     words = argv(cmd)
     assert "X-Ok: 1" in words
@@ -161,7 +176,12 @@ def test_empty_header_value_uses_curl_semicolon_syntax() -> None:
 
 
 def test_hop_by_hop_and_curl_managed_headers_are_skipped() -> None:
-    hdrs = [("Host", "h"), ("Content-Length", "3"), ("Accept-Encoding", "gzip"), ("X-K", "v")]
+    hdrs = [
+        ("Host", "h"),
+        ("Content-Length", "3"),
+        ("Accept-Encoding", "gzip"),
+        ("X-K", "v"),
+    ]
     words = argv(curl_command(record(headers=hdrs)))
     assert [w for w in words if ":" in w and not w.startswith("http")] == ["X-K: v"]
 
@@ -235,7 +255,14 @@ def test_basic_auth_and_api_keys_and_cookies() -> None:
             ],
         )
     )
-    for secret in ("dXNlcjpwYXNz", "k-123456", REAL_SESSION, "SECRETKEY1", "TOK9", "pa55"):
+    for secret in (
+        "dXNlcjpwYXNz",
+        "k-123456",
+        REAL_SESSION,
+        "SECRETKEY1",
+        "TOK9",
+        "pa55",
+    ):
         assert secret not in cmd
     assert placeholders_in(cmd) == [
         "CHAOS_USERINFO",
@@ -248,6 +275,24 @@ def test_basic_auth_and_api_keys_and_cookies() -> None:
     assert "Cookie: session=$CHAOS_COOKIE_SESSION; theme=dark" in words
     assert "X-Trace: abc" in words
     assert "page=2" in words[words.index("curl") + 1]
+
+
+def test_mcp_session_id_gets_its_own_placeholder() -> None:
+    session = "example-mcp-session"
+    cmd = curl_command(
+        record(
+            headers=[
+                ("Content-Type", "application/json"),
+                ("Mcp-Session-Id", session),
+                ("MCP-Protocol-Version", "2025-06-18"),
+            ],
+        )
+    )
+    assert session not in cmd
+    assert placeholders_in(cmd) == ["CHAOS_MCP_SESSION"]
+    words = argv(cmd)
+    assert "Mcp-Session-Id: $CHAOS_MCP_SESSION" in words
+    assert "MCP-Protocol-Version: 2025-06-18" in words
 
 
 def test_form_body_credentials_are_masked() -> None:
@@ -263,15 +308,21 @@ def test_form_body_credentials_are_masked() -> None:
 
 
 def test_nested_json_credentials_are_masked() -> None:
-    body = json.dumps({"auth": {"client_secret": "cs-999", "refresh_token": "rt-1"}, "x": [1]})
-    cmd = curl_command(record("POST", headers=[("Content-Type", "application/json")], body=body))
+    body = json.dumps(
+        {"auth": {"client_secret": "cs-999", "refresh_token": "rt-1"}, "x": [1]}
+    )
+    cmd = curl_command(
+        record("POST", headers=[("Content-Type", "application/json")], body=body)
+    )
     assert "cs-999" not in cmd and "rt-1" not in cmd
     assert set(placeholders_in(cmd)) == {"CHAOS_SECRET", "CHAOS_TOKEN"}
 
 
 def test_non_credential_json_is_kept_byte_for_byte() -> None:
     body = '{"name":  "Mittens" ,"age":3}'
-    cmd = curl_command(record("POST", headers=[("Content-Type", "application/json")], body=body))
+    cmd = curl_command(
+        record("POST", headers=[("Content-Type", "application/json")], body=body)
+    )
     assert argv(cmd)[-1] == body
 
 
@@ -284,7 +335,9 @@ def test_keep_preserves_payload_that_looks_like_a_credential() -> None:
 
 
 def test_trivial_keep_strings_are_ignored() -> None:
-    cmd = curl_command(record(headers=[("Authorization", "Bearer abcdef")]), keep=["a", ""])
+    cmd = curl_command(
+        record(headers=[("Authorization", "Bearer abcdef")]), keep=["a", ""]
+    )
     assert "abcdef" not in cmd
 
 
@@ -307,17 +360,22 @@ def test_spec_only_uses_base_url_and_encodes_path_params() -> None:
         identity=None,
     )
     words = argv(curl_command(spec, base_url="https://api.example/v1/"))
-    assert words == ["curl", "https://api.example/v1/users/..%2Fetc%20passwd/files?q=a%20b%26c"]
+    assert words == [
+        "curl",
+        "https://api.example/v1/users/..%2Fetc%20passwd/files?q=a%20b%26c",
+    ]
 
 
 def test_spec_without_base_url_uses_target_placeholder() -> None:
     spec = RequestSpec(method="GET", path="/ping", identity=None)
     cmd = curl_command(spec)
-    assert cmd == "curl \"$CHAOS_TARGET\"/ping"
+    assert cmd == 'curl "$CHAOS_TARGET"/ping'
 
 
 def test_spec_with_identity_adds_auth_placeholder() -> None:
-    cmd = curl_command(RequestSpec(method="GET", path="/me"), base_url="https://a.example")
+    cmd = curl_command(
+        RequestSpec(method="GET", path="/me"), base_url="https://a.example"
+    )
     assert placeholders_in(cmd) == ["CHAOS_TOKEN"]
     assert "Bearer <credential>" not in cmd
 
@@ -326,8 +384,16 @@ def test_spec_with_identity_adds_auth_placeholder() -> None:
     ("body", "ctype", "expected"),
     [
         (JsonBody(value={"a": [1, "ü"]}), "application/json", '{"a": [1, "ü"]}'),
-        (FormBody(fields=[("a", "1 2"), ("b", "&")]), "application/x-www-form-urlencoded", "a=1+2&b=%26"),
-        (RawBody(content="<x/>", content_type="application/xml"), "application/xml", "<x/>"),
+        (
+            FormBody(fields=[("a", "1 2"), ("b", "&")]),
+            "application/x-www-form-urlencoded",
+            "a=1+2&b=%26",
+        ),
+        (
+            RawBody(content="<x/>", content_type="application/xml"),
+            "application/xml",
+            "<x/>",
+        ),
         (
             GraphQLBody(query="{ me { id } }", variables={"v": 1}, operation_name="Me"),
             "application/json",
@@ -356,7 +422,9 @@ def test_multipart_uses_form_string_and_safe_file_specs() -> None:
                     content="<?php system($_GET[c]); ?>",
                     content_type="application/x-php",
                 ),
-                FilePart(field="f2", filename="a.txt", content="x", content_type="bad type;x"),
+                FilePart(
+                    field="f2", filename="a.txt", content="x", content_type="bad type;x"
+                ),
             ],
         ),
     )
@@ -370,15 +438,22 @@ def test_multipart_uses_form_string_and_safe_file_specs() -> None:
         ),
     )
     words = argv(curl_command(ex))
-    assert ["--form-string", "note=@/etc/passwd"] == words[words.index("note=@/etc/passwd") - 1 :][:2]
+    assert ["--form-string", "note=@/etc/passwd"] == words[
+        words.index("note=@/etc/passwd") - 1 :
+    ][:2]
     assert "a_b=<x" in words
-    assert 'file=@chaos-kitten-upload-1.bin;filename="evil\\";type=text/html;x=\\".php";type=application/x-php' in words
+    assert (
+        'file=@chaos-kitten-upload-1.bin;filename="evil\\";type=text/html;x=\\".php";type=application/x-php'
+        in words
+    )
     assert 'f2=@chaos-kitten-upload-2.bin;filename="a.txt"' in words
     assert not any(w.lower().startswith("content-type") for w in words)
 
 
 def test_truncated_record_body_falls_back_to_spec_body() -> None:
-    spec = RequestSpec(method="POST", path="/x", body=JsonBody(value={"k": "v"}), identity=None)
+    spec = RequestSpec(
+        method="POST", path="/x", body=JsonBody(value={"k": "v"}), identity=None
+    )
     rec = RequestRecord(
         method="POST", url="https://a.example/x", body='{"k": "v', body_truncated=True
     )
@@ -392,7 +467,10 @@ def test_unsupported_source_type() -> None:
 
 def test_finding_poc_keeps_payload_and_falls_back_to_stored_poc() -> None:
     ex = make_exchange(
-        "GET", "/me", identity=None, req_headers=[("Authorization", f"Bearer {FORGED_JWT}")]
+        "GET",
+        "/me",
+        identity=None,
+        req_headers=[("Authorization", f"Bearer {FORGED_JWT}")],
     )
     f = Finding(
         rule_id="jwt.alg_none",
@@ -404,8 +482,12 @@ def test_finding_poc_keeps_payload_and_falls_back_to_stored_poc() -> None:
     )
     assert FORGED_JWT in (finding_poc(f) or "")
     bare = Finding(
-        rule_id="r", title="t", category="c", severity=Severity.LOW,
-        evidence=Evidence(summary="s"), poc="curl https://x.example",
+        rule_id="r",
+        title="t",
+        category="c",
+        severity=Severity.LOW,
+        evidence=Evidence(summary="s"),
+        poc="curl https://x.example",
     )
     assert finding_poc(bare) == "curl https://x.example"
 
@@ -415,4 +497,9 @@ def test_multiline_layout() -> None:
         record("POST", headers=[("A", "1"), ("B", "2")], body="x"), multiline=True
     )
     lines = cmd.split(" \\\n  ")
-    assert lines == ["curl https://api.example/x", "-H 'A: 1'", "-H 'B: 2'", "--data-raw x"]
+    assert lines == [
+        "curl https://api.example/x",
+        "-H 'A: 1'",
+        "-H 'B: 2'",
+        "--data-raw x",
+    ]

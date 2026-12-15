@@ -15,9 +15,9 @@ from __future__ import annotations
 from chaos_kitten.detection.base import (
     ActiveCheck,
     CheckContext,
+    effective_text,
     make_finding,
     payload_text,
-    response_text,
 )
 from chaos_kitten.detection.signatures import find_file_signatures
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
@@ -59,7 +59,9 @@ class PathTraversalCheck(ActiveCheck):
             return []
         baseline = ctx.baseline(case.endpoint_key)
         base_labels = {h.label for h in find_file_signatures(_body(baseline))}
-        payloads = [payload_text(p.value) for p in profile.payloads] or ["../../../../etc/passwd"]
+        payloads = [payload_text(p.value) for p in profile.payloads] or [
+            "../../../../etc/passwd"
+        ]
         for value in payloads[: ctx.max_payloads()]:
             attack = await ctx.send(inject(case.base_request, point, value))
             if attack.response is None:
@@ -120,10 +122,16 @@ class XxeCheck(ActiveCheck):
     ) -> list[Finding]:
         baseline = ctx.baseline(case.endpoint_key)
         base_files = {h.label for h in find_file_signatures(_body(baseline))}
-        media = endpoint.request_body.media_type if endpoint.request_body else "application/xml"
+        media = (
+            endpoint.request_body.media_type
+            if endpoint.request_body
+            else "application/xml"
+        )
         payloads = [p for p in profile.payloads if not p.destructive] or []
         for payload in payloads[: ctx.max_payloads()]:
-            attack = await ctx.send(_xml_request(case.base_request, str(payload.value), media))
+            attack = await ctx.send(
+                _xml_request(case.base_request, str(payload.value), media)
+            )
             if attack.response is None:
                 continue
             body = attack.response.body
@@ -155,7 +163,9 @@ class XxeCheck(ActiveCheck):
                 ]
         # Weaker signal: an XML parser error that reveals entity handling.
         for payload in payloads[: ctx.max_payloads()]:
-            attack = await ctx.send(_xml_request(case.base_request, str(payload.value), media))
+            attack = await ctx.send(
+                _xml_request(case.base_request, str(payload.value), media)
+            )
             body = attack.response.body if attack.response else ""
             if _xml_error(body) and not _xml_error(_body(baseline)):
                 return [
@@ -170,7 +180,11 @@ class XxeCheck(ActiveCheck):
                         ),
                         evidence=Evidence(
                             summary="XML parser error for an external-entity document.",
-                            matched=[s for s in _XML_ERROR_SIGNATURES if s.lower() in body.lower()][:3],
+                            matched=[
+                                s
+                                for s in _XML_ERROR_SIGNATURES
+                                if s.lower() in body.lower()
+                            ][:3],
                             exchanges=[attack],
                             baseline=baseline,
                         ),
@@ -185,7 +199,7 @@ class XxeCheck(ActiveCheck):
 
 
 def _body(exchange: Exchange | None) -> str:
-    return response_text(exchange)
+    return effective_text(exchange)
 
 
 def _xml_error(text: str) -> bool:
@@ -196,7 +210,9 @@ def _xml_error(text: str) -> bool:
 def _xml_request(base: RequestSpec, xml: str, media: str) -> RequestSpec:
     spec = base.model_copy(deep=True)
     spec.body = RawBody(content=xml, content_type=media)
-    spec.headers = {k: v for k, v in spec.headers.items() if k.lower() != "content-type"}
+    spec.headers = {
+        k: v for k, v in spec.headers.items() if k.lower() != "content-type"
+    }
     spec.headers["Content-Type"] = media
     return spec
 

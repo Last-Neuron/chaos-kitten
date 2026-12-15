@@ -1,6 +1,6 @@
 ---
 title: Scope and safety
-description: What Chaos Kitten will and will not touch, how to widen or narrow the scope, the non-destructive default, budgets, rate limits and dry runs.
+description: What Chaos Kitten will and will not touch, how to widen or narrow the scope, the non-destructive default, MCP tool calls, budgets, rate limits and dry runs.
 order: 2
 ---
 
@@ -101,7 +101,76 @@ environment you can reset.
 
 `destructive_mode: true` (or `--allow-destructive`) lifts the block. It also
 enables the race-condition tests and the read-after-delete steps of stateful
-testing. Never turn it on against production.
+testing, and lets the scan call MCP tools that may change state (next
+section). Never turn it on against production.
+
+## MCP servers
+
+`--mcp /mcp` (repeatable) or `target.mcp_endpoints` adds Streamable HTTP MCP
+servers to a scan, with or without a spec:
+
+```yaml
+target:
+  base_url: http://127.0.0.1:8000
+  mcp_endpoints:
+    - /mcp                                  # a path on the target
+    - https://tools.staging.example.com/mcp # an absolute URL: must be in scope
+safety:
+  allowed_domains: [tools.staging.example.com]
+```
+
+An absolute URL whose host is not in scope is a configuration error, not a
+silently skipped endpoint. At most 20 endpoints; paths start with a single
+`/`, and fragments, braces, backslashes and whitespace are rejected.
+
+All MCP traffic goes through the same executor as REST traffic, so scope,
+`exclude_paths`, the request budget, rate limits, redaction and the audit log
+apply to it. The handshake (`initialize`, `notifications/initialized`) and
+`tools/list` count against the budget like any request. `Mcp-Session-Id`
+values are redacted in reports and the audit log, and a PoC shows them as
+`$CHAOS_MCP_SESSION`.
+
+Calling a tool can do anything the tool does, so in safe mode
+(`destructive_mode: false`, the default) the scanner calls a tool only when
+all of these hold:
+
+- the server lists it with `readOnlyHint: true` (MCP's default is "may
+  write", so a tool without annotations is not called);
+- it is not marked `destructiveHint: true`;
+- its name and title contain no state-changing verb (`delete`, `remove`,
+  `purge`, `drop`, `cancel`, `refund`, `revoke`, `disable`, `reset`, ... the
+  same list as for REST operations), because annotations are hints written by
+  the server;
+- it was registered for the exact endpoint the request goes to: same scheme,
+  host, effective port and path. A tool that is read-only on one server never
+  makes a tool with the same name on another server, or on another path of
+  the same host, callable.
+
+Everything else fails closed:
+
+- other tools are listed in the coverage table with the reason
+  `mcp tool may change state; use --allow-destructive` and get no attack
+  cases;
+- the executor refuses any `tools/call` (also inside a JSON-RPC batch or a
+  raw body) whose tool is not registered read-only for that endpoint, and a
+  body that mentions `tools/call` but cannot be parsed. A tool listed both
+  ways (read-only and not) on one endpoint stays refused;
+- a redirect that re-sends the body (307, 308, or a 301/302 of anything but
+  `POST`) is checked again against its new URL, so it cannot carry a tool
+  call to a server where the tool was never registered;
+- `initialize`, `notifications/initialized` and `tools/list` are never
+  blocked by this rule (the other safety rules still apply).
+
+The tools the scan may call get injection payloads in their arguments only
+(`params.arguments.*`); the payloads are the same non-destructive ones as for
+REST bodies, and the prompt-injection payloads only ask for text. The MCP
+checks themselves (`mcp.auth-missing`, `mcp.tool-poisoning`,
+`mcp.dangerous-capability`) never call a tool: they read `initialize` and
+`tools/list`, the first once without credentials.
+
+With `destructive_mode: true` (or `--allow-destructive`) every listed tool can
+be called, including the ones named like a state change. Point such a scan at
+a server whose data you can throw away.
 
 ## Budgets and time limits
 
@@ -176,6 +245,7 @@ user only. Keep it as a record of what you tested and when.
 | Hosts | target host only (its port, 80 and 443) |
 | Cloud metadata | always blocked |
 | `DELETE`, `PURGE`, destructive-looking endpoints | blocked |
+| MCP tool calls | read-only tools of the scanned endpoint only |
 | `POST`, `PUT`, `PATCH` | sent |
 | Request budget | 10,000 |
 | Time limit | none |

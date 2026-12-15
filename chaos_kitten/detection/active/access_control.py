@@ -53,7 +53,17 @@ from chaos_kitten.planning.requests import (
     without_auth,
 )
 
-_DEFAULT_ID_PATTERNS = ("id", "*_id", "*id", "uuid", "guid", "uid", "*_ref", "ref", "*key")
+_DEFAULT_ID_PATTERNS = (
+    "id",
+    "*_id",
+    "*id",
+    "uuid",
+    "guid",
+    "uid",
+    "*_ref",
+    "ref",
+    "*key",
+)
 
 #: Methods that never change server state; anything else is a write.
 SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -118,7 +128,9 @@ class AuthMissingCheck(ActiveCheck):
                     # runs): compare with a fresh authenticated response too.
                     fresh = await ctx.send(case.base_request)
                     if is_success(fresh):
-                        fresh_sim = similarity(response_text(unauth), response_text(fresh))
+                        fresh_sim = similarity(
+                            response_text(unauth), response_text(fresh)
+                        )
                         if fresh_sim > sim:
                             sim, baseline = fresh_sim, fresh
                 if sim >= min_sim:
@@ -136,7 +148,9 @@ class AuthMissingCheck(ActiveCheck):
                             ),
                             evidence=Evidence(
                                 summary="Unauthenticated request returned the protected resource.",
-                                matched=[f"unauthenticated HTTP {unauth.response.status if unauth.response else '?'}"],
+                                matched=[
+                                    f"unauthenticated HTTP {unauth.response.status if unauth.response else '?'}"
+                                ],
                                 exchanges=[unauth],
                                 baseline=baseline,
                             ),
@@ -165,7 +179,9 @@ class AuthMissingCheck(ActiveCheck):
                             summary="Unauthenticated 2xx response contains sensitive-looking data.",
                             matched=["sensitive signature in unauthenticated response"],
                             exchanges=[_redact_secrets(unauth)],
-                            baseline=_redact_secrets(baseline) if baseline is not None else None,
+                            baseline=_redact_secrets(baseline)
+                            if baseline is not None
+                            else None,
                         ),
                         method=endpoint.method,
                         path=endpoint.path,
@@ -387,17 +403,26 @@ class BolaCheck(ActiveCheck):
             # Non-destructive mode is a hard promise: replaying a write (as
             # another user or on a neighbouring id) would modify objects the
             # scanner does not own.
-            ctx.log.debug("bola: %s skipped (state-changing method, non-destructive mode)", endpoint.key)
+            ctx.log.debug(
+                "bola: %s skipped (state-changing method, non-destructive mode)",
+                endpoint.key,
+            )
             return []
         baseline = ctx.baseline(case.endpoint_key)
-        if baseline is None or not is_success(baseline) or not response_text(baseline).strip():
+        if (
+            baseline is None
+            or not is_success(baseline)
+            or not response_text(baseline).strip()
+        ):
             return []
         if base.identity is None or base.identity not in ctx.identities:
             return []  # an unauthenticated baseline has no owner whose object could leak
 
         secondary = ctx.secondary_identity()
         if secondary is not None and secondary != base.identity:
-            return await self._cross_user(case, endpoint, profile, ctx, point, baseline, secondary, unsafe)
+            return await self._cross_user(
+                case, endpoint, profile, ctx, point, baseline, secondary, unsafe
+            )
 
         id_point = self._id_point(endpoint, profile)
         if id_point is None or unsafe:
@@ -450,7 +475,10 @@ class BolaCheck(ActiveCheck):
                     ),
                     evidence=Evidence(
                         summary=f"{secondary!r} read another user's object unchanged.",
-                        matched=[f"cross-user similarity {sim:.2f}", f"ownership: {owner}"],
+                        matched=[
+                            f"cross-user similarity {sim:.2f}",
+                            f"ownership: {owner}",
+                        ],
                         exchanges=[other],
                         baseline=baseline,
                     ),
@@ -526,14 +554,20 @@ class BolaCheck(ActiveCheck):
                     reason = f"its {key!r} field is the default identity's id"
         if reason is not None:
             return reason
-        value = base.path_params.get(point.name) if point.location == ParamLocation.PATH else None
+        value = (
+            base.path_params.get(point.name)
+            if point.location == ParamLocation.PATH
+            else None
+        )
         if value is None:
             value = next((v for k, v in base.query if k == point.name), None)
         canon = _canon(value)
         if canon is not None:
             kind, text = canon
             if kind == "str" and text in mine.strings:
-                return f"the {point.display_name!r} in the URL is the default identity's"
+                return (
+                    f"the {point.display_name!r} in the URL is the default identity's"
+                )
             if kind == "num" and principal_item and text in mine.numbers:
                 return f"the {point.display_name!r} in the URL is the default identity's id"
         return None
@@ -563,7 +597,9 @@ class BolaCheck(ActiveCheck):
             spec = _with_id(base, id_point, str(neighbour))
             ex = await ctx.send(spec)
             text = response_text(ex)
-            if not is_success(ex) or not text.strip():  # a 404/403 for a neighbour is correct
+            if (
+                not is_success(ex) or not text.strip()
+            ):  # a 404/403 for a neighbour is correct
                 continue
             if similarity(text, base_body) >= 0.98:
                 continue  # the same representation: the id is ignored or a soft error
@@ -589,7 +625,10 @@ class BolaCheck(ActiveCheck):
                 ),
                 evidence=Evidence(
                     summary="Adjacent ids return distinct objects.",
-                    matched=[f"neighbour HTTP {e.response.status if e.response else '?'}" for e in distinct],
+                    matched=[
+                        f"neighbour HTTP {e.response.status if e.response else '?'}"
+                        for e in distinct
+                    ],
                     exchanges=distinct,
                     baseline=baseline,
                 ),
@@ -603,7 +642,9 @@ class BolaCheck(ActiveCheck):
     # -------------------------------------------------------------- helpers
 
     @classmethod
-    def _object_point(cls, endpoint: Endpoint, profile: AttackProfile) -> InjectionPoint | None:
+    def _object_point(
+        cls, endpoint: Endpoint, profile: AttackProfile
+    ) -> InjectionPoint | None:
         """The parameter that addresses the object.
 
         An id-like path/query parameter (profile ``id_field_patterns``) first.
@@ -633,8 +674,14 @@ class BolaCheck(ActiveCheck):
         for location in (ParamLocation.PATH, ParamLocation.QUERY):
             for param in endpoint.params_in(location):
                 norm = "_".join(name_tokens(param.name)) or param.name.lower()
-                if any(fnmatchcase(norm, p.lower()) or fnmatchcase(param.name.lower(), p.lower()) for p in patterns):
-                    return InjectionPoint(location=location, name=param.name, json_type=param.type)
+                if any(
+                    fnmatchcase(norm, p.lower())
+                    or fnmatchcase(param.name.lower(), p.lower())
+                    for p in patterns
+                ):
+                    return InjectionPoint(
+                        location=location, name=param.name, json_type=param.type
+                    )
         return None
 
     @staticmethod
@@ -670,7 +717,9 @@ async def _anonymous_control(
     return None, anon
 
 
-async def _identity_markers(ctx: CheckContext, mine: str, other: str) -> tuple[_Markers, _Markers]:
+async def _identity_markers(
+    ctx: CheckContext, mine: str, other: str
+) -> tuple[_Markers, _Markers]:
     """Values that identify ``mine`` and ``other`` (and differ between them).
 
     Sources: the (unverified) claims of JWT credentials, non-secret configured
@@ -721,7 +770,11 @@ def _self_endpoints(ctx: CheckContext) -> list[Endpoint]:
     """Parameterless ``GET`` endpoints that describe the caller (``/me``, ``/userinfo``…)."""
     ranked: list[tuple[int, Endpoint]] = []
     for endpoint in ctx.surface.endpoints:
-        if endpoint.method != "GET" or "{" in endpoint.path or endpoint.graphql is not None:
+        if (
+            endpoint.method != "GET"
+            or "{" in endpoint.path
+            or endpoint.graphql is not None
+        ):
             continue
         if any(p.required for p in endpoint.parameters):
             continue
@@ -801,8 +854,12 @@ _REJECTION_KEYS: Final = frozenset(
     }
 )
 #: Name tokens of request fields that are usually unique per object.
-_UNIQUE_TOKENS: Final = frozenset({"email", "mail", "username", "login", "handle", "nickname", "slug", "sku"})
-_UNIQUE_NAMES: Final = frozenset({"name", "user_name", "display_name", "screen_name", "account_name"})
+_UNIQUE_TOKENS: Final = frozenset(
+    {"email", "mail", "username", "login", "handle", "nickname", "slug", "sku"}
+)
+_UNIQUE_NAMES: Final = frozenset(
+    {"name", "user_name", "display_name", "screen_name", "account_name"}
+)
 
 
 class MassAssignmentCheck(ActiveCheck):
@@ -860,7 +917,8 @@ class MassAssignmentCheck(ActiveCheck):
         reflected = [
             name
             for name, value in candidates.items()
-            if _json_has(attack_json, name, value) and not _json_has(base_json, name, value)
+            if _json_has(attack_json, name, value)
+            and not _json_has(base_json, name, value)
         ]
         if reflected:
             return [
@@ -883,7 +941,11 @@ class MassAssignmentCheck(ActiveCheck):
         if update:
             reference = before if is_success(before) else None
         else:
-            ref_spec = _item_read_spec(ctx, endpoint, base, baseline) if baseline is not None else None
+            ref_spec = (
+                _item_read_spec(ctx, endpoint, base, baseline)
+                if baseline is not None
+                else None
+            )
             if ref_spec is None or _same_target(ref_spec, after_spec):
                 return []  # no independent baseline object to compare with
             reference = await ctx.send(ref_spec)
@@ -899,7 +961,8 @@ class MassAssignmentCheck(ActiveCheck):
         persisted = [
             name
             for name, value in candidates.items()
-            if _json_has(after_json, name, value) and not _json_has(ref_json, name, value)
+            if _json_has(after_json, name, value)
+            and not _json_has(ref_json, name, value)
         ]
         if not persisted:
             return []
@@ -1027,10 +1090,16 @@ def _location_url(ctx: CheckContext, exchange: Exchange) -> str | None:
     response = exchange.response
     if response is None or not 200 <= response.status < 300:
         return None
-    location = (response.header("location") or response.header("content-location") or "").strip()
+    location = (
+        response.header("location") or response.header("content-location") or ""
+    ).strip()
     if not location or "{" in location or "}" in location or len(location) > 2048:
         return None
-    base_url = exchange.request.url if exchange.request is not None else ctx.config.target.base_url
+    base_url = (
+        exchange.request.url
+        if exchange.request is not None
+        else ctx.config.target.base_url
+    )
     absolute = urljoin(base_url, location)
     target = urlsplit(ctx.config.target.base_url)
     resolved = urlsplit(absolute)
@@ -1046,7 +1115,11 @@ def _created_id(data: Any) -> str | None:
     def pick(obj: dict[str, Any]) -> str | None:
         for key in keys:
             value = obj.get(key)
-            if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
+            if (
+                isinstance(value, (str, int))
+                and not isinstance(value, bool)
+                and str(value).strip()
+            ):
                 return str(value)
         return None
 
@@ -1080,7 +1153,11 @@ def _uniquified(body: dict[str, Any], schema: Any, tag: str) -> dict[str, Any]:
         fmt = str(prop.get("format") or "")
         is_email = "@" in value or fmt in ("email", "idn-email")
         if is_email:
-            domain = value.rsplit("@", 1)[1] if "@" in value and value.rsplit("@", 1)[1] else "example.com"
+            domain = (
+                value.rsplit("@", 1)[1]
+                if "@" in value and value.rsplit("@", 1)[1]
+                else "example.com"
+            )
             fresh = f"{tag}@{domain}"
         elif fmt == "uuid":
             fresh = str(uuid.uuid5(uuid.NAMESPACE_URL, tag))
@@ -1155,7 +1232,9 @@ def _json_has(obj: Any, key: str, value: Any, _depth: int = 0) -> bool:
             if _json_has(v, key, value, _depth + 1):
                 return True
     elif isinstance(obj, list):
-        return any(_json_has(item, key, value, _depth + 1) for item in obj[:_MAX_JSON_ITEMS])
+        return any(
+            _json_has(item, key, value, _depth + 1) for item in obj[:_MAX_JSON_ITEMS]
+        )
     return False
 
 

@@ -45,10 +45,14 @@ def test_empty_failed_and_hostile_are_schema_valid(
     validator: Any, clean_result: ScanResult, evil_result: ScanResult
 ) -> None:
     assert_valid(validator, sarif_of(clean_result))
-    failed = clean_result.model_copy(update={"status": ScanStatus.FAILED, "errors": ["boom"]})
+    failed = clean_result.model_copy(
+        update={"status": ScanStatus.FAILED, "errors": ["boom"]}
+    )
     assert_valid(validator, sarif_of(failed))
     assert_valid(validator, sarif_of(evil_result))
-    assert_valid(validator, sarif_of(evil_result, include_exchanges=False, include_poc=False))
+    assert_valid(
+        validator, sarif_of(evil_result, include_exchanges=False, include_poc=False)
+    )
 
 
 def test_rules(result: ScanResult) -> None:
@@ -111,12 +115,20 @@ def test_physical_location_for_local_spec(result: ScanResult) -> None:
         ("/abs/specs/api.json", {"uri": "file:///abs/specs/api.json"}),
         ("C:\\specs\\api.yaml", {"uri": "file:///C:/specs/api.yaml"}),
         ("file:///x/api.yaml", {"uri": "file:///x/api.yaml"}),
-        ("./specs/my api.yaml", {"uri": "specs/my%20api.yaml", "uriBaseId": "%SRCROOT%"}),
+        (
+            "./specs/my api.yaml",
+            {"uri": "specs/my%20api.yaml", "uriBaseId": "%SRCROOT%"},
+        ),
     ],
 )
-def test_spec_source_variants(result: ScanResult, source: str, expected: dict[str, str]) -> None:
+def test_spec_source_variants(
+    result: ScanResult, source: str, expected: dict[str, str]
+) -> None:
     run = sarif_of(result.model_copy(update={"spec_source": source}))["runs"][0]
-    assert run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"] == expected
+    assert (
+        run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]
+        == expected
+    )
 
 
 @pytest.mark.parametrize("source", ["https://api.example/openapi.json", None, "  "])
@@ -169,7 +181,11 @@ def test_web_request_and_response_are_masked(result: ScanResult) -> None:
     assert isinstance(text, str)
     for secret in (REAL_PASSWORD, REAL_SESSION, REAL_TOKEN):
         assert secret not in text
-    res = next(r for r in json.loads(text)["runs"][0]["results"] if r["ruleId"] == "cmdi.output")
+    res = next(
+        r
+        for r in json.loads(text)["runs"][0]["results"]
+        if r["ruleId"] == "cmdi.output"
+    )
     assert res["webRequest"]["method"] == "POST"
     assert res["webRequest"]["target"].endswith("/api/v1/tools/ping")
     assert res["webResponse"]["statusCode"] == 200
@@ -178,7 +194,9 @@ def test_web_request_and_response_are_masked(result: ScanResult) -> None:
 
 
 def test_options_drop_evidence_and_poc(result: ScanResult) -> None:
-    for res in sarif_of(result, include_exchanges=False, include_poc=False)["runs"][0]["results"]:
+    for res in sarif_of(result, include_exchanges=False, include_poc=False)["runs"][0][
+        "results"
+    ]:
         assert "webRequest" not in res and "webResponse" not in res
         assert "poc" not in res["properties"]
 
@@ -191,25 +209,38 @@ def test_invocation_and_automation(result: ScanResult) -> None:
     assert inv["endTimeUtc"].startswith("2026-12-08T06:54:24")
     notes = inv["toolExecutionNotifications"]
     assert {n["level"] for n in notes} == {"warning"}
-    assert run["automationDetails"]["id"] == "chaos-kitten/api.petshop.example/20261208-065300-ab12cd"
+    assert (
+        run["automationDetails"]["id"]
+        == "chaos-kitten/api.petshop.example/20261208-065300-ab12cd"
+    )
     assert run["properties"]["riskScore"] > 75
 
 
 def test_incomplete_scan_is_not_successful(result: ScanResult) -> None:
-    doc = sarif_of(result.model_copy(update={"status": ScanStatus.INCOMPLETE, "errors": ["budget"]}))
+    doc = sarif_of(
+        result.model_copy(
+            update={"status": ScanStatus.INCOMPLETE, "errors": ["budget"]}
+        )
+    )
     inv = doc["runs"][0]["invocations"][0]
     assert inv["executionSuccessful"] is False
-    assert {"level": "error", "message": {"text": "budget"}} in inv["toolExecutionNotifications"]
+    assert {"level": "error", "message": {"text": "budget"}} in inv[
+        "toolExecutionNotifications"
+    ]
 
 
-def test_hostile_identifiers_are_sanitised_where_it_matters(evil_result: ScanResult) -> None:
+def test_hostile_identifiers_are_sanitised_where_it_matters(
+    evil_result: ScanResult,
+) -> None:
     doc = build_sarif(prepare_result(evil_result))
     run = doc["runs"][0]
     assert run["automationDetails"]["id"].count("/") == 2
     assert "<" not in run["automationDetails"]["id"]
     res = run["results"][0]
     assert "\u202e" not in res["message"]["text"]
-    assert "javascript:" not in json.dumps(run["tool"]["driver"]["rules"][0].get("helpUri", ""))
+    assert "javascript:" not in json.dumps(
+        run["tool"]["driver"]["rules"][0].get("helpUri", "")
+    )
     md = run["tool"]["driver"]["rules"][0]["help"]["markdown"]
     assert "<script>" not in md and "](javascript:" not in md
     assert "<https://ok.example/ref?a=%3Cb%3E>" in md
@@ -217,11 +248,25 @@ def test_hostile_identifiers_are_sanitised_where_it_matters(evil_result: ScanRes
 
 def test_min_confidence_filters_results(result: ScanResult) -> None:
     doc = sarif_of(result, min_confidence="certain")
-    assert {r["properties"]["confidence"] for r in doc["runs"][0]["results"]} == {"certain"}
+    assert {r["properties"]["confidence"] for r in doc["runs"][0]["results"]} == {
+        "certain"
+    }
 
 
 def test_security_severity_mapping() -> None:
     from chaos_kitten.reporting.sarif import sarif_level, security_severity
 
-    assert [security_severity(s) for s in Severity] == ["0.0", "3.0", "5.5", "8.0", "9.5"]
-    assert [sarif_level(s) for s in Severity] == ["note", "note", "warning", "error", "error"]
+    assert [security_severity(s) for s in Severity] == [
+        "0.0",
+        "3.0",
+        "5.5",
+        "8.0",
+        "9.5",
+    ]
+    assert [sarif_level(s) for s in Severity] == [
+        "note",
+        "note",
+        "warning",
+        "error",
+        "error",
+    ]

@@ -72,7 +72,9 @@ USERS = {"alice": {"id": 2, "username": "alice"}, "bob": {"id": 3, "username": "
 class TestNoWritesInSafeMode:
     @pytest.mark.parametrize("method", ["PUT", "PATCH", "POST", "DELETE"])
     @pytest.mark.parametrize("identities", [("default",), ("default", "user_b")])
-    async def test_state_changing_method_sends_nothing(self, method: str, identities: tuple[str, ...]) -> None:
+    async def test_state_changing_method_sends_nothing(
+        self, method: str, identities: tuple[str, ...]
+    ) -> None:
         seen: list[tuple[str, str, str | None]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -94,7 +96,9 @@ class TestNoWritesInSafeMode:
         assert seen in ([], [(method, "/users/2", "alice")])
         assert method == "DELETE" or seen
 
-    async def test_destructive_mode_cross_user_write_targets_own_object_only(self) -> None:
+    async def test_destructive_mode_cross_user_write_targets_own_object_only(
+        self,
+    ) -> None:
         seen: list[tuple[str, str, str | None]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -118,7 +122,9 @@ class TestNoWritesInSafeMode:
         assert {path for _, path, _ in seen} == {"/users/2"}
         assert ("PUT", "/users/2", "bob") in seen
 
-    async def test_destructive_mode_single_identity_never_writes_neighbours(self) -> None:
+    async def test_destructive_mode_single_identity_never_writes_neighbours(
+        self,
+    ) -> None:
         seen: list[str] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -145,7 +151,9 @@ class TestNoWritesInSafeMode:
 class TestSharedAndPublicObjects:
     async def test_public_catalog_cross_user_is_not_reported(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            return json_response({"id": 7, "name": "Blue mug", "price": 12})  # anyone, even anonymous
+            return json_response(
+                {"id": 7, "name": "Blue mug", "price": 12}
+            )  # anyone, even anonymous
 
         findings = await run_active(
             BolaCheck(),
@@ -161,7 +169,9 @@ class TestSharedAndPublicObjects:
     async def test_public_catalog_enumeration_is_not_reported(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             pid = int(request.url.path.rsplit("/", 1)[-1])
-            return json_response({"id": pid, "name": f"product {pid}", "price": pid * 3})
+            return json_response(
+                {"id": pid, "name": f"product {pid}", "price": pid * 3}
+            )
 
         findings = await run_active(
             BolaCheck(),
@@ -201,7 +211,9 @@ class TestSharedAndPublicObjects:
             if request.url.path == "/api/me":
                 return json_response(USERS[who])
             # The record of user 2 (alice) is served to every authenticated user.
-            return json_response({"id": 2, "username": "alice", "email": "alice@example.com"})
+            return json_response(
+                {"id": 2, "username": "alice", "email": "alice@example.com"}
+            )
 
         ep = _ep("GET", "/api/users/{user_id}", "user_id")
         findings = await run_active(
@@ -221,7 +233,9 @@ class TestSharedAndPublicObjects:
 
     async def test_owned_object_proven_via_jwt_claims(self) -> None:
         def enc(data: dict[str, str]) -> str:
-            return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+            return (
+                base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+            )
 
         def jwt(sub: str) -> str:
             return f"{enc({'alg': 'HS256', 'typ': 'JWT'})}.{enc({'sub': sub})}.c2lnbmF0dXJl"
@@ -248,7 +262,9 @@ class TestSharedAndPublicObjects:
             profile=profile("bola"),
             identities=("default", "user_b"),
         )
-        assert [(f.severity, f.confidence) for f in findings] == [(Severity.HIGH, Confidence.FIRM)]
+        assert [(f.severity, f.confidence) for f in findings] == [
+            (Severity.HIGH, Confidence.FIRM)
+        ]
 
     async def test_object_shared_by_both_identities_stays_tentative(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -258,20 +274,26 @@ class TestSharedAndPublicObjects:
             if request.url.path == "/api/me":
                 return json_response(USERS[who])
             # A conversation both users take part in: not alice's private object.
-            return json_response({"id": 5, "participants": ["alice", "bob"], "topic": "lunch"})
+            return json_response(
+                {"id": 5, "participants": ["alice", "bob"], "topic": "lunch"}
+            )
 
         ep = _ep("GET", "/api/conversations/{conversation_id}", "conversation_id")
         findings = await run_active(
             BolaCheck(),
             target=FakeTarget(handler=handler, config=make_config(auth=TWO_IDS)),
             endpoint=ep,
-            base_request=_spec("GET", "/api/conversations/{conversation_id}", "conversation_id", "5"),
+            base_request=_spec(
+                "GET", "/api/conversations/{conversation_id}", "conversation_id", "5"
+            ),
             point=None,
             profile=profile("bola"),
             surface=ApiSurface(endpoints=[ep, ME]),
             identities=("default", "user_b"),
         )
-        assert [(f.severity, f.confidence) for f in findings] == [(Severity.MEDIUM, Confidence.TENTATIVE)]
+        assert [(f.severity, f.confidence) for f in findings] == [
+            (Severity.MEDIUM, Confidence.TENTATIVE)
+        ]
 
     async def test_enforced_authorization_is_not_reported(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -316,7 +338,9 @@ class TestSharedAndPublicObjects:
             identities=("default", "user_b"),
         )
         # Ownership is proven but the anonymous control is inconclusive: not FIRM.
-        assert [(f.severity, f.confidence) for f in findings] == [(Severity.MEDIUM, Confidence.TENTATIVE)]
+        assert [(f.severity, f.confidence) for f in findings] == [
+            (Severity.MEDIUM, Confidence.TENTATIVE)
+        ]
         assert len(anon_calls) == 2  # one retry, then give up
 
     @pytest.mark.parametrize("status", [429, 500, 401])
@@ -346,7 +370,9 @@ class TestAdjacentEnumeration:
             if _caller(request) is None:
                 return json_response({"error": "unauthorized"}, status=401)
             uid = int(request.url.path.rsplit("/", 1)[-1])
-            return json_response({"id": uid, "name": f"user {uid}", "email": f"u{uid}@corp.test"})
+            return json_response(
+                {"id": uid, "name": f"user {uid}", "email": f"u{uid}@corp.test"}
+            )
 
         findings = await run_active(
             BolaCheck(),
@@ -395,7 +421,9 @@ class TestNonIdObjectKeys:
             ("/documents/{slug}", "slug", "q3-plan"),
         ],
     )
-    async def test_cross_user_runs_for_non_id_keys(self, path: str, name: str, value: str) -> None:
+    async def test_cross_user_runs_for_non_id_keys(
+        self, path: str, name: str, value: str
+    ) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             if _caller(request) is None:
                 return json_response({"error": "unauthorized"}, status=401)

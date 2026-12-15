@@ -51,7 +51,7 @@ from chaos_kitten.server.errors import (
     not_found,
     validation_error,
 )
-from chaos_kitten.server.schemas import ScanRequest
+from chaos_kitten.server.schemas import SafetyOptions, ScanRequest, SpecPreviewRequest
 from chaos_kitten.server.specs import (
     sniff_spec_kind,
     spec_error_message,
@@ -286,6 +286,8 @@ class ScanManager:
         self.max_concurrent = max_concurrent
         self.max_queued = max_queued
         self._engine_factory = engine_factory or scan_engine_factory(executor_factory)
+        #: Builds the HTTP client of MCP previews (``None``: :class:`HttpExecutor`).
+        self.executor_factory = executor_factory
         self._llm_factory = llm_factory or default_llm_factory
         self._defaults = self._prepare_defaults(dict(scan_defaults or {}))
         self.default_config = build_config(
@@ -348,6 +350,32 @@ class ScanManager:
                 code="validation_error",
                 details=details,
             ) from exc
+
+    def preview_config(
+        self, request: SpecPreviewRequest, *, base_url: str
+    ) -> ChaosKittenConfig:
+        """The scan configuration an MCP preview stands for (no spec, no env expansion).
+
+        Built exactly like a scan's (:meth:`build_config`), so the MCP
+        endpoints, the ``default`` identity and the scope are validated the
+        same way; error locations name the preview's fields.
+
+        Raises:
+            ApiError: ``422`` when invalid.
+        """
+        scan_request = ScanRequest(
+            target=base_url,
+            mcp_endpoints=request.mcp_endpoints,
+            auth=request.auth,
+            safety=SafetyOptions(allowed_domains=request.allowed_domains)
+            if request.allowed_domains is not None
+            else None,
+        )
+        try:
+            return self.build_config(scan_request, spec=None)
+        except ApiError as exc:
+            exc.details = _preview_details(exc.details)
+            raise
 
     # ------------------------------------------------------------- submit
 
@@ -716,6 +744,23 @@ def _request_loc(item: dict[str, Any]) -> dict[str, Any]:
     elif loc[:1] == ["target"] and len(loc) > 1 and loc[1] in _TARGET_FIELDS:
         loc = loc[1:]
     return {**item, "loc": ["body", *loc]}
+
+
+def _preview_details(details: Any) -> Any:
+    """Scan-request error locations as preview fields (``target`` → ``base_url``)."""
+    if not isinstance(details, list):
+        return details
+    out: list[Any] = []
+    for item in details:
+        if isinstance(item, dict) and isinstance(item.get("loc"), list):
+            loc = list(item["loc"])
+            if loc[:2] == ["body", "target"]:
+                loc = ["body", "base_url", *loc[2:]]
+            elif loc[:3] == ["body", "safety", "allowed_domains"]:
+                loc = ["body", "allowed_domains", *loc[3:]]
+            item = {**item, "loc": loc}
+        out.append(item)
+    return out
 
 
 __all__ = [

@@ -48,11 +48,15 @@ class GenericCheck(ActiveCheck):
         payloads = list(profile.payloads)
         for payload in payloads[: ctx.max_payloads()]:
             spec = inject(case.base_request, point, payload.value)
-            spec = spec.model_copy(update={"tags": {**spec.tags, "payload": str(payload.value)}})
+            spec = spec.model_copy(
+                update={"tags": {**spec.tags, "payload": str(payload.value)}}
+            )
             attack = await ctx.send(spec)
             if attack.response is None:
                 continue
-            result = matchers.evaluate(profile.matchers, profile.matchers_condition, attack, baseline)
+            result = matchers.evaluate(
+                profile.matchers, profile.matchers_condition, attack, baseline
+            )
             if not result.matched:
                 continue
             if result.status_only:

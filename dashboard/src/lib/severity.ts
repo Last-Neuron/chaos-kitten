@@ -87,8 +87,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
   cryptography: "Cryptography",
   "resource-consumption": "Resource consumption",
   other: "Other",
+  // Finding categories of the agentic checks (`reporting/taxonomy.py::category_label`).
+  mcp: "MCP",
+  llm: "LLM",
 };
 
 export function categoryLabel(category: string): string {
-  return CATEGORY_LABELS[category] ?? category.replace(/[-_]/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  const key = category.trim();
+  if (!key) return "Uncategorized";
+  return CATEGORY_LABELS[key] ?? CATEGORY_LABELS[key.toLowerCase()] ?? key.replace(/[-_]/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }

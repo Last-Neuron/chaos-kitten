@@ -38,8 +38,9 @@ pip install "chaos-kitten[ai]"
 
 ## Optional extras
 
-The core install scans APIs and writes HTML, JSON, SARIF, JUnit and Markdown
-reports, and serves the dashboard. Extras add the rest:
+The core install scans APIs (including MCP servers and LLM endpoints) and
+writes HTML, JSON, SARIF, JUnit and Markdown reports, and serves the dashboard.
+Extras add the rest:
 
 | Extra | Adds | Needed for |
 | --- | --- | --- |
@@ -47,6 +48,7 @@ reports, and serves the dashboard. Extras add the rest:
 | `mfa` | `pyotp` | Login flows that need a TOTP code (`totp_secret`). |
 | `pdf` | `weasyprint` | PDF reports. WeasyPrint also needs Pango from your OS package manager; see the [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html). |
 | `demo` | `flask` | The vulnerable lab started by `chaos-kitten demo`. |
+| `mcp` | `mcp` (the MCP Python SDK 2.x) | `chaos-kitten mcp`, the MCP server that lets [coding agents](../guides/coding-agents.md) run scans. Scanning an MCP server (`--mcp /mcp`) does not need it. |
 | `all` | all of the above | |
 
 Without an extra, the feature that needs it fails with a message that names
@@ -97,6 +99,7 @@ For development or to run unreleased changes:
 git clone https://github.com/Last-Neuron/chaos-kitten.git
 cd chaos-kitten
 make dev        # creates .venv with uv and installs ".[dev,ai,mfa]" plus pre-commit
+make dev EXTRAS=dev,ai,mfa,mcp   # also the MCP server extra (tests/mcp_server)
 source .venv/bin/activate
 ```
 
@@ -104,7 +107,7 @@ Without `make` or `uv`:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,ai,mfa]"
+pip install -e ".[dev,ai,mfa,mcp]"
 ```
 
 The dashboard is a separate web app. `make dashboard` builds it into

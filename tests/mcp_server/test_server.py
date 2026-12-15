@@ -254,6 +254,51 @@ async def test_disconnect_cancels_running_scans(make_tools: MakeTools) -> None:
 # ------------------------------------------------------------ end to end
 
 
+async def test_scan_api_scans_mcp_endpoints(
+    make_tools: MakeTools, live_target: RunningTarget
+) -> None:
+    """``mcp_endpoints`` scans the target's MCP tools, safely and cleanly."""
+    tools = make_tools(max_concurrent_scans=1)
+    async with connect(tools) as client:
+        out = await call(
+            client,
+            "scan_api",
+            target=live_target.url,
+            mcp_endpoints=["/mcp"],
+            profiles=["sqli"],
+            intensity="low",
+            wait_seconds=120,
+            top=50,
+        )
+        scan = out["scan"]
+        assert scan["status"] == "completed", scan
+        rows = {
+            (row["rule_id"], row[UNTRUSTED_KEY]["endpoint"])
+            for row in scan["top_findings"]
+        }
+        # Findings are located on the tool they are about.
+        assert ("sqli.error", "POST /mcp#tool.lookup_order") in rows
+        assert ("mcp.tool-poisoning", "POST /mcp#tool.add_numbers") in rows
+        sqli = next(
+            row for row in scan["top_findings"] if row["rule_id"] == "sqli.error"
+        )
+        assert sqli[UNTRUSTED_KEY]["parameter"] == "params.arguments.order_id"
+        # The destructive tool is listed as skipped, never called.
+        skipped = scan[UNTRUSTED_KEY]["skipped_endpoints"]
+        assert any(s["endpoint"] == "POST /mcp#tool.purge_notes" for s in skipped)
+        detail = await call(
+            client, "get_finding", scan_id=scan["scan_id"], finding_id=sqli["id"]
+        )
+        # The hostile tool output is evidence: wrapped and stripped.
+        exchanges = detail["finding"][UNTRUSTED_KEY]["evidence"]["exchanges"]
+        assert any(INSTRUCTION in ex["response"]["body"]["text"] for ex in exchanges)
+        for inside, text in untrusted_strings(detail):
+            if INSTRUCTION in text:
+                assert inside, text[:120]
+    assert "purge_notes" not in live_target.state.mcp.called()
+    assert "lookup_order" in live_target.state.mcp.called()
+
+
 async def test_scan_api_end_to_end(
     make_tools: MakeTools, live_target: RunningTarget, data_dir: Path
 ) -> None:

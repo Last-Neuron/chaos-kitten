@@ -29,12 +29,16 @@ _ENDPOINT = make_endpoint("GET", "/api/me")
 _BASE = RequestSpec(method="GET", path="/api/me", identity=None)
 
 
-async def run_endpoint_check(check: ActiveCheck, handler: Handler, profile_id: str) -> list[Finding]:
+async def run_endpoint_check(
+    check: ActiveCheck, handler: Handler, profile_id: str
+) -> list[Finding]:
     config = make_config()
     executor = HttpExecutor(config, transport=httpx.MockTransport(handler))
     await executor.__aenter__()
     try:
-        ctx = CheckContext(config=config, surface=ApiSurface(endpoints=[_ENDPOINT]), send=executor.send)
+        ctx = CheckContext(
+            config=config, surface=ApiSurface(endpoints=[_ENDPOINT]), send=executor.send
+        )
         ctx.baselines[_ENDPOINT.key] = await executor.send(_BASE)
         prof = profile(profile_id)
         case = AttackCase(
@@ -52,7 +56,9 @@ async def run_endpoint_check(check: ActiveCheck, handler: Handler, profile_id: s
 
 def _json(headers: dict[str, str], status: int = 200) -> httpx.Response:
     return httpx.Response(
-        status, text=json.dumps({"user": "kit"}), headers={"content-type": "application/json", **headers}
+        status,
+        text=json.dumps({"user": "kit"}),
+        headers={"content-type": "application/json", **headers},
     )
 
 
@@ -70,21 +76,45 @@ def _cors(policy: Callable[[str], dict[str, str]]) -> Handler:
 @pytest.mark.parametrize(
     ("policy", "rule", "severity", "confidence"),
     [
-        (lambda o: {"access-control-allow-origin": o}, "cors.reflected_origin", "info", "tentative"),
-        (lambda o: {"access-control-allow-origin": "*"}, "cors.wildcard_origin", "info", "tentative"),
         (
-            lambda o: {"access-control-allow-origin": o, "access-control-allow-credentials": "true"},
-            "cors.reflected_origin", "high", "firm",
+            lambda o: {"access-control-allow-origin": o},
+            "cors.reflected_origin",
+            "info",
+            "tentative",
+        ),
+        (
+            lambda o: {"access-control-allow-origin": "*"},
+            "cors.wildcard_origin",
+            "info",
+            "tentative",
+        ),
+        (
+            lambda o: {
+                "access-control-allow-origin": o,
+                "access-control-allow-credentials": "true",
+            },
+            "cors.reflected_origin",
+            "high",
+            "firm",
         ),
         (
             # evil origin reflected without credentials, "null" with credentials:
             # the most severe probe result is reported.
-            lambda o: {"access-control-allow-origin": o}
-            | ({"access-control-allow-credentials": "true"} if o == "null" else {}),
-            "cors.reflected_origin", "high", "firm",
+            lambda o: (
+                {"access-control-allow-origin": o}
+                | ({"access-control-allow-credentials": "true"} if o == "null" else {})
+            ),
+            "cors.reflected_origin",
+            "high",
+            "firm",
         ),
     ],
-    ids=["reflect-no-credentials", "wildcard", "reflect-credentials", "most-severe-wins"],
+    ids=[
+        "reflect-no-credentials",
+        "wildcard",
+        "reflect-credentials",
+        "most-severe-wins",
+    ],
 )
 async def test_cors_severity_reflects_impact(
     policy: Callable[[str], dict[str, str]], rule: str, severity: str, confidence: str
@@ -96,8 +126,12 @@ async def test_cors_severity_reflects_impact(
 
 
 async def test_cors_fixed_allow_list_is_not_reported() -> None:
-    policy = _cors(lambda o: {"access-control-allow-origin": "https://app.target.test",
-                              "access-control-allow-credentials": "true"})
+    policy = _cors(
+        lambda o: {
+            "access-control-allow-origin": "https://app.target.test",
+            "access-control-allow-credentials": "true",
+        }
+    )
     assert await run_endpoint_check(CorsCheck(), policy, "cors") == []
 
 
@@ -105,7 +139,12 @@ async def test_cors_fixed_allow_list_is_not_reported() -> None:
 
 
 async def test_trace_not_reported_when_every_method_gets_the_normal_200() -> None:
-    assert await run_endpoint_check(HttpMethodsCheck(), lambda r: _json({}), "http-methods") == []
+    assert (
+        await run_endpoint_check(
+            HttpMethodsCheck(), lambda r: _json({}), "http-methods"
+        )
+        == []
+    )
 
 
 async def test_trace_not_reported_on_405() -> None:
@@ -126,7 +165,9 @@ async def test_trace_reported_when_the_request_is_echoed() -> None:
             echo = f"TRACE {request.url.raw_path.decode()} HTTP/1.1\r\n" + "".join(
                 f"{k}: {v}\r\n" for k, v in request.headers.items()
             )
-            return httpx.Response(200, text=echo, headers={"content-type": "message/http"})
+            return httpx.Response(
+                200, text=echo, headers={"content-type": "message/http"}
+            )
         return _json({})
 
     findings = await run_endpoint_check(HttpMethodsCheck(), handler, "http-methods")

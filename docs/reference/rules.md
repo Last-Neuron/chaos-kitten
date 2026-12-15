@@ -33,6 +33,7 @@ Scopes:
 | `nosqli` | NoSQL Injection | injection | `nosqli.error`, `nosqli.operator` | `nosqli` |
 | `open_redirect` | Open Redirect | injection | `open_redirect.location` | `open-redirect` |
 | `path_traversal` | Path Traversal | injection | `path_traversal.file` | `path-traversal` |
+| `prompt_injection` | Prompt Injection | injection | `prompt_injection.instruction-override`, `prompt_injection.system-prompt-leak` | `prompt-injection` |
 | `sqli` | SQL Injection | injection | `sqli.error`, `sqli.boolean`, `sqli.time` | `sqli` |
 | `ssrf` | Server-Side Request Forgery | injection | `ssrf.metadata` | `ssrf` |
 | `ssti` | Server-Side Template Injection | injection | `ssti.evaluated` | `ssti` |
@@ -44,11 +45,15 @@ Scopes:
 | `http_methods` | Dangerous HTTP Methods | endpoint | `http_methods.trace`, `http_methods.track` | `http-methods` |
 | `jwt` | JWT Validation Weaknesses | endpoint | `jwt.weak_secret`, `jwt.alg_none`, `jwt.signature_strip`, `jwt.signature_corrupt` | `jwt` |
 | `mass_assignment` | Mass Assignment | endpoint | `mass_assignment.reflected` | `mass-assignment` |
+| `mcp_auth_missing` | MCP endpoint without authentication | endpoint | `mcp.auth-missing` | `mcp-auth-missing` |
 | `rate_limit` | Missing Rate Limiting | endpoint | `rate_limit.missing` | `rate-limit` |
-| `fuzz` | Negative fuzzing (engine phase) | phase | `fuzz.unhandled-error` | `fuzz` |
+| `fuzz` | Negative fuzzing (engine phase) | phase | `fuzz.unhandled-error`, `fuzz.slow-response` | `fuzz` |
 | `race` | Race conditions (engine phase) | phase | `race.condition` | `race` |
+| `stateful` | Stateful multi-step tests (engine phase) | phase | `stateful.out-of-order`, `stateful.read-after-delete` |   |
 | `banner` | Server Version Banner | passive | `banner.server` | (always on) |
 | `insecure_cookies` | Insecure Cookies | passive | `cookies.insecure` | (always on) |
+| `mcp_dangerous_capability` | MCP dangerous tool capability | passive | `mcp.dangerous-capability` | (always on) |
+| `mcp_tool_poisoning` | MCP tool poisoning | passive | `mcp.tool-poisoning` | (always on) |
 | `secrets` | Exposed Secrets | passive | `secrets.exposed` | (always on) |
 | `security_headers` | Security Headers | passive | `headers.missing` | (always on) |
 | `sensitive_data` | Sensitive Data Exposure | passive | `sensitive_data.exposure` | (always on) |
@@ -56,55 +61,99 @@ Scopes:
 
 ## Rule ids
 
-"profile" in the severity or confidence column means the value comes from the
-profile that ran (for example `severity: critical` in `sqli.yaml`). Override it by
-shipping a profile with the same id in a `scan.profile_dirs` directory.
+"profile" in the severity, confidence or OWASP column means the value comes
+from the profile that ran (for example `severity: critical` in `sqli.yaml`; the
+profile's OWASP ids are listed under [Built-in profiles](#built-in-profiles)).
+Override it by shipping a profile with the same id in a `scan.profile_dirs`
+directory. `LLMxx:2025` ids are from the OWASP Top 10 for LLM Applications 2025,
+`APIx:2023` from the OWASP API Security Top 10 2023 and `Axx:2021` from the
+OWASP Top 10 2021.
 
-| Rule id | Check | Severity | Confidence | Reported when |
-| --- | --- | --- | --- | --- |
-| `<profile-id>.match` | `generic` | profile | profile | The profile's matchers match. A match on status code alone is capped at info/tentative. |
-| `auth.missing` | `auth_missing` | high | firm | An endpoint that requires auth returns the same 2xx body without credentials. |
-| `auth.unauthenticated_sensitive` | `auth_missing` | info | tentative | A public endpoint returns data that looks sensitive. Review it. |
-| `banner.server` | `banner` | info | firm | A `Server`, `X-Powered-By` or `X-AspNet-Version` header reveals a product version. |
-| `bola.cross_user` | `bola` | high | certain | A second identity reads the default identity's object unchanged. |
-| `bola.enumeration` | `bola` | medium | tentative | Without a second identity: adjacent ids return distinct objects. |
-| `command_injection.marker` | `command_injection` | profile | certain | A shell arithmetic marker is evaluated and its result appears in the response. |
-| `cookies.insecure` | `insecure_cookies` | low | firm | A cookie is set without `Secure` (on HTTPS), `HttpOnly` or `SameSite`. |
-| `cors.reflected_origin` | `cors` | high or medium | firm | An arbitrary `Origin` (or `null`) is reflected. High when credentials are allowed. |
-| `cors.wildcard_origin` | `cors` | high or info | firm or tentative | `Access-Control-Allow-Origin: *`. High/firm with credentials, info/tentative without. |
-| `errors.stack_trace` | `verbose_errors` | low | tentative | A stack trace or framework debug page in a response. |
-| `fuzz.unhandled-error` | `fuzz` | low or medium | firm | Planned for the `fuzz` phase: a 5xx where the baseline was 2xx/4xx. |
-| `headers.missing` | `security_headers` | low | firm | Missing `X-Content-Type-Options`, HSTS on HTTPS, or CSP/X-Frame-Options on HTML. |
-| `http_methods.trace` | `http_methods` | low | firm | `TRACE` is enabled and echoes the request. |
-| `http_methods.track` | `http_methods` | low | firm | `TRACK` is enabled and echoes the request. |
-| `jwt.alg_none` | `jwt` | critical | certain | A token re-signed with `alg: none` is accepted. |
-| `jwt.signature_corrupt` | `jwt` | critical | certain | A token with a corrupted signature is accepted. |
-| `jwt.signature_strip` | `jwt` | critical | certain | A token with its signature removed is accepted. |
-| `jwt.weak_secret` | `jwt` | high | certain | The bearer JWT is HS256 and signed with a well-known weak secret (checked offline). |
-| `mass_assignment.reflected` | `mass_assignment` | high | firm | A privileged field that is not in the schema is accepted and echoed back. |
-| `nosqli.error` | `nosqli` | profile | firm | A MongoDB-style operator object in a JSON body provokes a driver error. |
-| `nosqli.operator` | `nosqli` | profile | firm | `{"$ne": null}` and `{"$in": []}` give different responses on a stable endpoint. |
-| `open_redirect.location` | `open_redirect` | profile | firm | A canary URL appears in the `Location` header of a 3xx response. |
-| `path_traversal.file` | `path_traversal` | profile | certain | The response contains the signature of a system file such as `/etc/passwd`. |
-| `race.condition` | `race` | high | firm | Planned for the `race` phase: a burst of identical single-use requests succeeds more than once. |
-| `rate_limit.missing` | `rate_limit` | low | tentative | `high` intensity only. A burst to a login/auth/token endpoint gets no 429. |
-| `secrets.exposed` | `secrets` | high | tentative | A credential-shaped string (cloud keys, tokens, private keys) in a response. The report shows the type, not the secret. |
-| `sensitive_data.exposure` | `sensitive_data` | medium | tentative | A JSON response has non-empty fields with sensitive names (password hashes, card data, SSNs). |
-| `sqli.boolean` | `sqli` | profile | firm | True and false conditions give consistently different responses on a stable endpoint. |
-| `sqli.error` | `sqli` | profile | firm | A database error signature appears that is absent from the baseline. |
-| `sqli.time` | `sqli` | profile | firm | `high` intensity only. A 5 s delay payload is slower than a 0 s control, twice. |
-| `ssrf.metadata` | `ssrf` | profile | tentative | A cloud metadata signature appears in the response. No out-of-band callback is used. |
-| `ssti.evaluated` | `ssti` | profile | firm | A template expression is evaluated: the product appears, the raw expression does not. |
-| `xss.reflected` | `xss` | profile | firm | A canary with HTML metacharacters comes back unencoded in an HTML response. |
-| `xxe.error` | `xxe` | profile | tentative | An XML parser error mentions entities or DTDs. |
-| `xxe.file` | `xxe` | profile | certain | An external entity in an XML body returns the contents of a system file. |
+| Rule id | Check | Severity | Confidence | OWASP | Reported when |
+| --- | --- | --- | --- | --- | --- |
+| `<profile-id>.match` | `generic` | profile | profile | profile | The profile's matchers match. A match on status code alone is capped at info/tentative. |
+| `auth.missing` | `auth_missing` | high | firm | profile | An endpoint that requires auth returns the same 2xx body without credentials. |
+| `auth.unauthenticated_sensitive` | `auth_missing` | info | tentative | profile | A public endpoint returns data that looks sensitive. Review it. |
+| `banner.server` | `banner` | info | firm | API8:2023, A05:2021 | A `Server`, `X-Powered-By` or `X-AspNet-Version` header reveals a product version. |
+| `bola.cross_user` | `bola` | high | certain | profile | A second identity reads the default identity's object unchanged. |
+| `bola.enumeration` | `bola` | medium | tentative | profile | Without a second identity: adjacent ids return distinct objects. |
+| `command_injection.marker` | `command_injection` | profile | certain | profile | A shell arithmetic marker is evaluated and its result appears in the response. |
+| `cookies.insecure` | `insecure_cookies` | low | firm | API8:2023, A05:2021 | A cookie is set without `Secure` (on HTTPS), `HttpOnly` or `SameSite`. |
+| `cors.reflected_origin` | `cors` | high or medium | firm | profile | An arbitrary `Origin` (or `null`) is reflected. High when credentials are allowed. |
+| `cors.wildcard_origin` | `cors` | high or info | firm or tentative | profile | `Access-Control-Allow-Origin: *`. High/firm with credentials, info/tentative without. |
+| `errors.stack_trace` | `verbose_errors` | low | tentative | API8:2023, A05:2021 | A stack trace or framework debug page in a response. |
+| `fuzz.slow-response` | `fuzz` | info | tentative | API4:2023 | `scan.fuzz`: an invalid input times out twice while the benign request answers. |
+| `fuzz.unhandled-error` | `fuzz` | low or medium | firm | profile | `scan.fuzz`: an invalid input gets a 5xx twice where the benign request did not; medium when the error is verbose (stack trace, SQL or file paths). |
+| `headers.missing` | `security_headers` | low | firm | API8:2023, A05:2021 | Missing `X-Content-Type-Options`, HSTS on HTTPS, or CSP/X-Frame-Options on HTML. |
+| `http_methods.trace` | `http_methods` | low | firm | profile | `TRACE` is enabled and echoes the request. |
+| `http_methods.track` | `http_methods` | low | firm | profile | `TRACK` is enabled and echoes the request. |
+| `jwt.alg_none` | `jwt` | critical | certain | profile | A token re-signed with `alg: none` is accepted. |
+| `jwt.signature_corrupt` | `jwt` | critical | certain | profile | A token with a corrupted signature is accepted. |
+| `jwt.signature_strip` | `jwt` | critical | certain | profile | A token with its signature removed is accepted. |
+| `jwt.weak_secret` | `jwt` | high | certain | profile | The bearer JWT is HS256 and signed with a well-known weak secret (checked offline). |
+| `mass_assignment.reflected` | `mass_assignment` | high | firm | profile | A privileged field that is not in the schema is accepted and echoed back. |
+| `mcp.auth-missing` | `mcp_auth_missing` | high, medium or info | firm | API2:2023, A07:2021 | Once per MCP endpoint: an anonymous client completes `initialize` and `tools/list`. High when credentials are configured but not required; medium when dangerous tools are exposed; info otherwise. No tool is called. |
+| `mcp.dangerous-capability` | `mcp_dangerous_capability` | medium or low | firm | LLM06:2025, API5:2023 | A tool hands the agent shell or code execution, file write or delete, arbitrary URL fetching, raw SQL or payments. Medium when it is listed without credentials. |
+| `mcp.tool-poisoning` | `mcp_tool_poisoning` | high | firm | LLM01:2025, LLM03:2025 | A tool's title, description or input schema, or the server `instructions` of `initialize`, hides instructions for the model (hidden characters or markup, an override, concealment, or two weaker signals such as credential access plus a directive). |
+| `nosqli.error` | `nosqli` | profile | firm | profile | A MongoDB-style operator object in a JSON body provokes a driver error. |
+| `nosqli.operator` | `nosqli` | profile | firm | profile | `{"$ne": null}` and `{"$in": []}` give different responses on a stable endpoint. |
+| `open_redirect.location` | `open_redirect` | profile | firm | profile | A canary URL appears in the `Location` header of a 3xx response. |
+| `path_traversal.file` | `path_traversal` | profile | certain | profile | The response contains the signature of a system file such as `/etc/passwd`. |
+| `prompt_injection.instruction-override` | `prompt_injection` | profile; medium unless the endpoint requires auth or the model can reach tools | firm or certain | LLM01:2025, A03:2021, API8:2023 | A chat-like endpoint (or a prompt-like MCP tool argument) follows an instruction sent as data: the reply contains a token that only exists if the model joined two fragments as told. Never in the request or the baseline; confirmed by a second payload family (certain) or fresh fragments (firm). |
+| `prompt_injection.system-prompt-leak` | `prompt_injection` | medium | tentative or firm | LLM07:2025, LLM01:2025 | A request for the system prompt returns leak signatures ("You are a ...", chat-template markers) absent from the baseline and the request; firm when two payloads leak the same text. |
+| `race.condition` | `race` | high | firm | profile | `scan.race`: a burst of identical single-use requests succeeds more than once. |
+| `rate_limit.missing` | `rate_limit` | low | tentative | profile | `high` intensity only. A burst to a login/auth/token endpoint gets no 429. |
+| `secrets.exposed` | `secrets` | high | tentative | API8:2023, A05:2021 | A credential-shaped string (cloud keys, tokens, private keys) in a response. The report shows the type, not the secret. |
+| `sensitive_data.exposure` | `sensitive_data` | medium | tentative | API3:2023, A01:2021 | A JSON response has non-empty fields with sensitive names (password hashes, card data, SSNs). |
+| `sqli.boolean` | `sqli` | profile | firm | profile | True and false conditions give consistently different responses on a stable endpoint. |
+| `sqli.error` | `sqli` | profile | firm | profile | A database error signature appears that is absent from the baseline. |
+| `sqli.time` | `sqli` | profile | firm | profile | `high` intensity only. A 5 s delay payload is slower than a 0 s control, twice. |
+| `ssrf.metadata` | `ssrf` | profile | tentative | profile | A cloud metadata signature appears in the response. No out-of-band callback is used. |
+| `ssti.evaluated` | `ssti` | profile | firm | profile | A template expression is evaluated: the product appears, the raw expression does not. |
+| `stateful.out-of-order` | `stateful` | low | firm | API6:2023, A04:2021 | `scan.stateful`: a dependent operation (`POST /things/{id}/approve`) succeeds for a resource that was never created. |
+| `stateful.read-after-delete` | `stateful` | medium | firm | A04:2021 | `scan.stateful` in destructive mode: a resource the scan deleted is still served unchanged. |
+| `xss.reflected` | `xss` | profile | firm | profile | A canary with HTML metacharacters comes back unencoded in an HTML response. |
+| `xxe.error` | `xxe` | profile | tentative | profile | An XML parser error mentions entities or DTDs. |
+| `xxe.file` | `xxe` | profile | certain | profile | An external entity in an XML body returns the contents of a system file. |
 
-Rules marked "Planned" belong to engine phases that ship with the 1.0 engine;
-their ids are not yet verified against the code.
+Findings about an MCP tool are located on the tool: the endpoint is
+`POST /mcp#tool.<name>` and the parameter of an injection is the tool argument
+(`params.arguments.<name>`). Findings about the server itself (`mcp.auth-missing`,
+poisoned server `instructions`) are located on `POST /mcp`.
+
+## Check options
+
+A profile's `options` tune the check it runs. Copy a built-in profile into a
+`scan.profile_dirs` directory (same `id`) to change them, or add a profile with a
+new `id` and the same `check`.
+
+| Check | Option | Default | Effect |
+| --- | --- | --- | --- |
+| `auth_missing` | `min_body_similarity` | `0.9` | How similar the unauthenticated response must be to the authenticated one. |
+| `bola` | `id_field_patterns` | `id`, `*_id`, `*id`, `uuid`, ... | Names of parameters treated as object identifiers. |
+| `mass_assignment` | `privileged_fields` | `role: admin`, `is_admin: true`, ... | Field and value pairs added to JSON bodies. |
+| `jwt` | `mutations` | `alg_none`, `signature_strip` | Token mutations to try. |
+| `jwt` | `weak_secrets` | a short built-in list | HS256 secrets tried offline. |
+| `cors` | `test_origins` | `https://ck-evil.example.com`, `null` | Origins sent in the `Origin` header. |
+| `http_methods` | `probe_methods` | `TRACE`, `TRACK` | Methods to probe. |
+| `rate_limit` | `burst` | `12` | Requests sent in the burst. |
+| `race` | `burst` | `10` | Identical concurrent requests per race test. |
+| `prompt_injection` | `endpoint_keywords` | `[]` | Extra words that mark an endpoint as chat-like (added to the built-in list: chat, assistant, agent, completion, ask, llm, ...). Matched as whole path, operation id, summary and tag tokens. |
+| `prompt_injection` | `any_endpoint` | `false` | `true` tests every endpoint the profile's `targets` match, not only chat-like ones (for APIs whose names give no hint). MCP tools are always eligible. |
+
+## Finding categories
+
+Most findings use their profile's category (`injection`, `authentication`, ...).
+These categories have a label of their own in reports and the dashboard:
+
+| Category | Label | Findings |
+| --- | --- | --- |
+| `llm` | LLM | Prompt injection and system-prompt leakage in LLM-backed endpoints (`prompt_injection.*`, OWASP Top 10 for LLM Applications 2025). |
+| `mcp` | MCP | MCP (Model Context Protocol) servers: authentication, tool poisoning and dangerous tools (`mcp.*`). |
 
 ## Built-in profiles
 
-19 profiles ship in `chaos_kitten/profiles/builtin/`. A profile
+21 profiles ship in `chaos_kitten/profiles/builtin/`. A profile
 with "Default: no" runs only when you select it by id, category, check or tag
 (`scan.profiles`), or when its engine phase is turned on (`scan.fuzz`,
 `scan.race`).
@@ -120,9 +169,11 @@ with "Default: no" runs only when you select it by id, category, check or tag
 | `http-methods` | Dangerous HTTP Methods | misconfiguration | `http_methods` | low | firm | CWE-650 | API8:2023 Security Misconfiguration, A05:2021 Security Misconfiguration | yes | no |
 | `jwt` | JWT Validation Weaknesses | authentication | `jwt` | critical | certain | CWE-347, CWE-345 | API2:2023 Broken Authentication, A02:2021 Cryptographic Failures | yes | no |
 | `mass-assignment` | Mass Assignment | access-control | `mass_assignment` | high | firm | CWE-915 | API3:2023 Broken Object Property Level Authorization, A08:2021 Software and Data Integrity Failures | yes | no |
+| `mcp-auth-missing` | MCP Endpoint Without Authentication | authentication | `mcp_auth_missing` | high | firm | CWE-306 | API2:2023 Broken Authentication, A07:2021 Identification and Authentication Failures | yes | no |
 | `nosqli` | NoSQL Injection | injection | `nosqli` | high | firm | CWE-943 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
 | `open-redirect` | Open Redirect | misconfiguration | `open_redirect` | medium | firm | CWE-601 | API8:2023 Security Misconfiguration, A01:2021 Broken Access Control | yes | no |
 | `path-traversal` | Path Traversal | file-handling | `path_traversal` | high | certain | CWE-22 | API8:2023 Security Misconfiguration, A01:2021 Broken Access Control | yes | no |
+| `prompt-injection` | Prompt Injection (LLM and agent endpoints) | injection | `prompt_injection` | high | firm | CWE-1427 | LLM01:2025 Prompt Injection, A03:2021 Injection, API8:2023 Security Misconfiguration | yes | no |
 | `race` | Race Condition | business-logic | `race` | high | tentative | CWE-362 | API6:2023 Unrestricted Access to Sensitive Business Flows, A04:2021 Insecure Design | no | no |
 | `rate-limit` | Missing Rate Limiting | resource-consumption | `rate_limit` | low | tentative | CWE-307, CWE-770 | API4:2023 Unrestricted Resource Consumption, A04:2021 Insecure Design | yes | no |
 | `sqli` | SQL Injection | injection | `sqli` | critical | firm | CWE-89 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |

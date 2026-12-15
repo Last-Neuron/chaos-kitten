@@ -119,7 +119,11 @@ def _auth_params(surface: ApiSurface | None) -> set[tuple[ParamLocation, str]]:
     names: set[tuple[ParamLocation, str]] = set()
     if surface is not None:
         for scheme in surface.security_schemes.values():
-            if scheme.type == "apiKey" and scheme.location is not None and scheme.param_name:
+            if (
+                scheme.type == "apiKey"
+                and scheme.location is not None
+                and scheme.param_name
+            ):
                 names.add((scheme.location, scheme.param_name.lower()))
     return names
 
@@ -131,7 +135,11 @@ def _is_auth_param(
     if (location, lower) in auth:
         return True
     if location == ParamLocation.HEADER:
-        return lower in _AUTH_HEADERS or lower in _NEVER_INJECT_HEADERS or is_secret_name(name)
+        return (
+            lower in _AUTH_HEADERS
+            or lower in _NEVER_INJECT_HEADERS
+            or is_secret_name(name)
+        )
     if location == ParamLocation.COOKIE:
         return is_secret_name(name)
     return False
@@ -190,15 +198,19 @@ def _serialize_query(param: Parameter, value: Any) -> list[tuple[str, str]]:
     collection = schema.get("x-collection-format")
     if collection is not None:  # Swagger 2.0
         explode = collection == "multi"
-        style = {"ssv": "spaceDelimited", "pipes": "pipeDelimited", "tsv": "tabDelimited"}.get(
-            str(collection), "form"
-        )
+        style = {
+            "ssv": "spaceDelimited",
+            "pipes": "pipeDelimited",
+            "tsv": "tabDelimited",
+        }.get(str(collection), "form")
     if style == "deepObject" and isinstance(value, (dict, list)):
         return _bracket_pairs(name, value)
     if isinstance(value, list):
         if explode:
             return [(name, to_text(v)) for v in value]
-        sep = {"spaceDelimited": " ", "pipeDelimited": "|", "tabDelimited": "\t"}.get(str(style), ",")
+        sep = {"spaceDelimited": " ", "pipeDelimited": "|", "tabDelimited": "\t"}.get(
+            str(style), ","
+        )
         return [(name, sep.join(to_text(v) for v in value))]
     if isinstance(value, dict):
         if explode:
@@ -300,7 +312,9 @@ def _encodings(schema: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
 
 
-def _form_pairs(name: str, value: Any, encoding: Mapping[str, Any]) -> list[tuple[str, str]]:
+def _form_pairs(
+    name: str, value: Any, encoding: Mapping[str, Any]
+) -> list[tuple[str, str]]:
     """One urlencoded property, per its Encoding Object (OpenAPI defaults otherwise)."""
     if _is_json_media(encoding.get("contentType")):
         return [(name, _content_text(value, "application/json"))]
@@ -323,7 +337,9 @@ def _form_pairs(name: str, value: Any, encoding: Mapping[str, Any]) -> list[tupl
     return [(name, to_text(value))]
 
 
-def _form_fields(value: Any, schema: Mapping[str, Any] | None = None) -> list[tuple[str, str]]:
+def _form_fields(
+    value: Any, schema: Mapping[str, Any] | None = None
+) -> list[tuple[str, str]]:
     """``application/x-www-form-urlencoded`` fields of a body value.
 
     Scalars and arrays of scalars follow the OpenAPI default (``form``,
@@ -364,7 +380,9 @@ _FILE_SAMPLES: Final[dict[str, tuple[str, str]]] = {
 _WILDCARD_SAMPLES: Final[dict[str, str]] = {"image": "image/png", "text": "text/plain"}
 
 
-def _file_part(field: str, prop: Mapping[str, Any], encoding: Mapping[str, Any]) -> FilePart:
+def _file_part(
+    field: str, prop: Mapping[str, Any], encoding: Mapping[str, Any]
+) -> FilePart:
     """A file part honouring the declared part type (``encoding.contentType``,
     else the schema's ``contentMediaType``); ``text/plain`` when undeclared."""
     declared = encoding.get("contentType") or prop.get("contentMediaType")
@@ -386,14 +404,27 @@ def _multipart(value: Any, schema: dict[str, Any]) -> MultipartBody:
     fields: list[tuple[str, str]] = []
     files: list[FilePart] = []
     if not isinstance(value, dict):
-        files.append(FilePart(field="file", filename="kitten.txt", content=_FILE_CONTENT, content_type="text/plain"))
+        files.append(
+            FilePart(
+                field="file",
+                filename="kitten.txt",
+                content=_FILE_CONTENT,
+                content_type="text/plain",
+            )
+        )
         return MultipartBody(fields=fields, files=files)
     for key, item in value.items():
         prop = props.get(str(key), {})
         items_schema = prop.get("items") if isinstance(prop.get("items"), dict) else {}
         encoding = encodings.get(str(key), {})
         if is_binary(prop) or is_binary(items_schema):
-            files.append(_file_part(str(key), items_schema if is_binary(items_schema) else prop, encoding))
+            files.append(
+                _file_part(
+                    str(key),
+                    items_schema if is_binary(items_schema) else prop,
+                    encoding,
+                )
+            )
         elif isinstance(item, list):
             fields.extend((str(key), to_text(v)) for v in item)
         else:
@@ -403,7 +434,9 @@ def _multipart(value: Any, schema: dict[str, Any]) -> MultipartBody:
 
 def _xml_name(name: str, fallback: str = "item") -> str:
     cleaned = _XML_NAME.sub("_", name) or fallback
-    if not (cleaned[0].isalpha() or cleaned[0] == "_") or cleaned.lower().startswith("xml"):
+    if not (cleaned[0].isalpha() or cleaned[0] == "_") or cleaned.lower().startswith(
+        "xml"
+    ):
         cleaned = "_" + cleaned
     return cleaned
 
@@ -415,7 +448,9 @@ def _xml_fill(element: ET.Element, value: Any, depth: int) -> None:
         for key, item in value.items():
             if isinstance(item, list):
                 for entry in item:
-                    _xml_fill(ET.SubElement(element, _xml_name(str(key))), entry, depth + 1)
+                    _xml_fill(
+                        ET.SubElement(element, _xml_name(str(key))), entry, depth + 1
+                    )
             else:
                 _xml_fill(ET.SubElement(element, _xml_name(str(key))), item, depth + 1)
     elif isinstance(value, list):
@@ -429,7 +464,9 @@ def to_xml(value: Any, root: str = "request") -> str:
     """Serialize a JSON-like value to XML (no DTD; text is escaped)."""
     element = ET.Element(_xml_name(root, "request"))
     _xml_fill(element, value, 0)
-    return '<?xml version="1.0" encoding="UTF-8"?>' + ET.tostring(element, encoding="unicode")
+    return '<?xml version="1.0" encoding="UTF-8"?>' + ET.tostring(
+        element, encoding="unicode"
+    )
 
 
 def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
@@ -446,11 +483,16 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
         )
     if endpoint.graphql is not None:
         variables = example_for_schema(endpoint.graphql.variables_schema)
-        match = re.match(r"\s*(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)", endpoint.graphql.document)
+        match = re.match(
+            r"\s*(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)",
+            endpoint.graphql.document,
+        )
         return (
             GraphQLBody(
                 query=endpoint.graphql.document,
-                variables=variables if isinstance(variables, dict) and variables else None,
+                variables=variables
+                if isinstance(variables, dict) and variables
+                else None,
                 operation_name=match.group(1) if match else None,
             ),
             None,
@@ -470,12 +512,16 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
     if body.is_xml:
         xml_meta = body.json_schema.get("xml")
         root = xml_meta.get("name") if isinstance(xml_meta, dict) else None
-        return RawBody(content=to_xml(value, str(root or "request")), content_type=media), None
+        return RawBody(
+            content=to_xml(value, str(root or "request")), content_type=media
+        ), None
     if is_binary(body.json_schema) or media == "application/octet-stream":
         return RawBody(content=_FILE_CONTENT, content_type=media), None
     if isinstance(value, (dict, list)):
         return RawBody(content=to_text(value), content_type=media), None
-    return RawBody(content=to_text(value) if value is not None else "test", content_type=media), None
+    return RawBody(
+        content=to_text(value) if value is not None else "test", content_type=media
+    ), None
 
 
 # --------------------------------------------------------------------------- safety
@@ -487,19 +533,74 @@ def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
 # ``VirtualMachines_PowerOff`` are caught while ``/deleted-items`` is not.
 _DESTRUCTIVE_VERBS: Final = frozenset(
     {
-        "delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate",
-        "obliterate", "nuke", "prune", "discard", "trash", "evict", "flush", "clear",
-        "empty", "revoke", "invalidate", "expire", "cancel", "void", "refund",
-        "terminate", "kill", "abort", "halt", "stop", "shutdown", "poweroff", "reboot",
-        "restart", "close", "deactivate", "disable", "suspend", "ban", "archive",
-        "unpublish", "uninstall", "unsubscribe", "unregister", "deregister", "unenroll",
-        "unlink", "detach", "disconnect", "decommission", "deprovision", "reset",
-        "rollback", "revert", "restore", "logout", "logoff", "signout",
+        "delete",
+        "remove",
+        "destroy",
+        "purge",
+        "drop",
+        "wipe",
+        "erase",
+        "truncate",
+        "obliterate",
+        "nuke",
+        "prune",
+        "discard",
+        "trash",
+        "evict",
+        "flush",
+        "clear",
+        "empty",
+        "revoke",
+        "invalidate",
+        "expire",
+        "cancel",
+        "void",
+        "refund",
+        "terminate",
+        "kill",
+        "abort",
+        "halt",
+        "stop",
+        "shutdown",
+        "poweroff",
+        "reboot",
+        "restart",
+        "close",
+        "deactivate",
+        "disable",
+        "suspend",
+        "ban",
+        "archive",
+        "unpublish",
+        "uninstall",
+        "unsubscribe",
+        "unregister",
+        "deregister",
+        "unenroll",
+        "unlink",
+        "detach",
+        "disconnect",
+        "decommission",
+        "deprovision",
+        "reset",
+        "rollback",
+        "revert",
+        "restore",
+        "logout",
+        "logoff",
+        "signout",
     }
 )
 # Two-token spellings of the same verbs (``PowerOff``, ``log-out``).
 _DESTRUCTIVE_BIGRAMS: Final = frozenset(
-    {("power", "off"), ("shut", "down"), ("log", "out"), ("log", "off"), ("sign", "out"), ("tear", "down")}
+    {
+        ("power", "off"),
+        ("shut", "down"),
+        ("log", "out"),
+        ("log", "off"),
+        ("sign", "out"),
+        ("tear", "down"),
+    }
 )
 # Safe methods are only checked where the *verb* of the name sits (first
 # token of the operationId or last path segment, ``:verb`` suffixes), with
@@ -507,15 +608,37 @@ _DESTRUCTIVE_BIGRAMS: Final = frozenset(
 # destructive, ``GET /users/{id}/archive`` and ``GET /deleted-items`` are not.
 _SAFE_METHOD_VERBS: Final = frozenset(
     {
-        "delete", "remove", "destroy", "purge", "drop", "wipe", "erase", "truncate",
-        "revoke", "cancel", "terminate", "kill", "uninstall", "unsubscribe", "unregister",
-        "deregister", "deactivate", "disable", "shutdown", "poweroff", "reboot",
-        "logout", "logoff", "signout",
+        "delete",
+        "remove",
+        "destroy",
+        "purge",
+        "drop",
+        "wipe",
+        "erase",
+        "truncate",
+        "revoke",
+        "cancel",
+        "terminate",
+        "kill",
+        "uninstall",
+        "unsubscribe",
+        "unregister",
+        "deregister",
+        "deactivate",
+        "disable",
+        "shutdown",
+        "poweroff",
+        "reboot",
+        "logout",
+        "logoff",
+        "signout",
     }
 )
 _SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 _DESTRUCTIVE_METHODS: Final = frozenset({"DELETE", "PURGE"})
-_HTTP_VERB_TOKENS: Final = frozenset({"get", "post", "put", "patch", "head", "options", "http"})
+_HTTP_VERB_TOKENS: Final = frozenset(
+    {"get", "post", "put", "patch", "head", "options", "http"}
+)
 _WORD: Final = re.compile(r"[A-Za-z0-9]+")
 _CAMEL_BOUNDARY: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _MAX_NAME: Final = 512
@@ -617,15 +740,19 @@ def is_destructive(endpoint: Endpoint) -> bool:
     if endpoint.graphql is not None:
         if endpoint.graphql.operation_type != "mutation":
             return False
-        return _has_destructive_verb(_verb_tokens(endpoint.graphql.field_name), _DESTRUCTIVE_VERBS)
+        return _has_destructive_verb(
+            _verb_tokens(endpoint.graphql.field_name), _DESTRUCTIVE_VERBS
+        )
     verb_slots, rpc_names, all_names = _name_parts(endpoint)
     if endpoint.method in _SAFE_METHODS:
         # An RPC discriminator names the operation whatever the HTTP method
         # (AWS Query: ``GET /?Action=StopInstances`` stops instances).
-        return any(_has_destructive_verb(t, _DESTRUCTIVE_VERBS) for t in rpc_names) or any(
-            _has_destructive_verb(t, _SAFE_METHOD_VERBS) for t in verb_slots
-        )
-    return any(_has_destructive_verb(tokens, _DESTRUCTIVE_VERBS) for tokens in all_names)
+        return any(
+            _has_destructive_verb(t, _DESTRUCTIVE_VERBS) for t in rpc_names
+        ) or any(_has_destructive_verb(t, _SAFE_METHOD_VERBS) for t in verb_slots)
+    return any(
+        _has_destructive_verb(tokens, _DESTRUCTIVE_VERBS) for tokens in all_names
+    )
 
 
 # --------------------------------------------------------------------------- baseline
@@ -781,11 +908,15 @@ def _walk_json(
     if isinstance(value, dict) and value:
         for key, item in value.items():
             token = str(key)
-            yield from _walk_json(item, _child_schema(schema, token), [*tokens, token], depth + 1)
+            yield from _walk_json(
+                item, _child_schema(schema, token), [*tokens, token], depth + 1
+            )
     elif isinstance(value, list) and value:
         for index, item in enumerate(value[:_MAX_ARRAY_POINTS]):
             token = str(index)
-            yield from _walk_json(item, _child_schema(schema, token), [*tokens, token], depth + 1)
+            yield from _walk_json(
+                item, _child_schema(schema, token), [*tokens, token], depth + 1
+            )
     else:
         yield tokens, _schema_type(schema, value)
 
@@ -812,7 +943,9 @@ def _param_type(param: Parameter | None) -> str:
     if param is None:
         return "string"
     return primary_type(param.json_schema) or (
-        declared_types(param.json_schema)[0] if declared_types(param.json_schema) else "string"
+        declared_types(param.json_schema)[0]
+        if declared_types(param.json_schema)
+        else "string"
     )
 
 
@@ -878,13 +1011,21 @@ def injection_points(
 
     declared = {(p.location, p.name): p for p in endpoint.parameters}
     for name in request.path_params:
-        add(ParamLocation.PATH, name, _param_type(declared.get((ParamLocation.PATH, name))))
+        add(
+            ParamLocation.PATH,
+            name,
+            _param_type(declared.get((ParamLocation.PATH, name))),
+        )
     for param in endpoint.params_in(ParamLocation.QUERY):
         if not _is_auth_param(ParamLocation.QUERY, param.name, auth):
             add(ParamLocation.QUERY, param.name, _param_type(param))
     for name, _value in request.query:
         if not _is_auth_param(ParamLocation.QUERY, name, auth):
-            add(ParamLocation.QUERY, name, _param_type(declared.get((ParamLocation.QUERY, name))))
+            add(
+                ParamLocation.QUERY,
+                name,
+                _param_type(declared.get((ParamLocation.QUERY, name))),
+            )
     for location in (ParamLocation.HEADER, ParamLocation.COOKIE):
         for param in endpoint.params_in(location):
             if not _is_auth_param(location, param.name, auth):
@@ -914,15 +1055,21 @@ def injection_points(
                 break
             add(ParamLocation.BODY, join_pointer(tokens), json_type)
     elif isinstance(body, GraphQLBody):
-        variables_schema = endpoint.graphql.variables_schema if endpoint.graphql else None
-        for tokens, json_type in _walk_json(body.variables or {}, variables_schema, [], 0):
+        variables_schema = (
+            endpoint.graphql.variables_schema if endpoint.graphql else None
+        )
+        for tokens, json_type in _walk_json(
+            body.variables or {}, variables_schema, [], 0
+        ):
             if len(points) >= _MAX_POINTS:
                 break
             if tokens:
                 add(ParamLocation.BODY, join_pointer(tokens), json_type)
     elif isinstance(body, FormBody):
         for name, _value in body.fields:
-            add(ParamLocation.BODY, name, _leaf_type(schema, _form_tokens(name), _value))
+            add(
+                ParamLocation.BODY, name, _leaf_type(schema, _form_tokens(name), _value)
+            )
     elif isinstance(body, MultipartBody):
         for name, _value in body.fields:
             add(ParamLocation.BODY, name, _leaf_type(schema, [name], _value))
@@ -992,18 +1139,30 @@ def _inject_xml(content: str, pointer: str, payload: Any, mode: InjectMode) -> s
     element: ET.Element | None = root
     for tag in tokens[1:]:
         # Literal tag match: Element.find() would evaluate ElementPath syntax.
-        element = next((c for c in element if c.tag == tag), None) if element is not None else None
+        element = (
+            next((c for c in element if c.tag == tag), None)
+            if element is not None
+            else None
+        )
     if element is None:
         raise ValueError(f"XML element {pointer!r} not found")
     element.text = _combine(element.text or "", payload, mode)
-    declaration = '<?xml version="1.0" encoding="UTF-8"?>' if content.lstrip().startswith("<?xml") else ""
+    declaration = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        if content.lstrip().startswith("<?xml")
+        else ""
+    )
     return declaration + ET.tostring(root, encoding="unicode")
 
 
-def _inject_body(request: RequestSpec, name: str, payload: Any, mode: InjectMode) -> None:
+def _inject_body(
+    request: RequestSpec, name: str, payload: Any, mode: InjectMode
+) -> None:
     body = request.body
     if body is None:
-        body = JsonBody(value=None) if name == "" or name.startswith("/") else FormBody()
+        body = (
+            JsonBody(value=None) if name == "" or name.startswith("/") else FormBody()
+        )
     elif isinstance(body, (FormBody, MultipartBody)) and name.startswith("/"):
         name = "/".join(split_pointer(name))  # tolerate "/field" for form fields
     if isinstance(body, JsonBody):
@@ -1072,6 +1231,45 @@ def inject(
     return new
 
 
+def point_value(request: RequestSpec, point: InjectionPoint) -> str | None:
+    """The text of the value ``request`` carries at ``point`` (``None`` if absent).
+
+    The read counterpart of :func:`inject` (what ``append`` mode extends):
+    path / query / header / cookie values, JSON and GraphQL-variable members
+    by pointer, form and multipart fields, and a whole raw body. XML elements
+    are not read (``None``). Never raises.
+    """
+    name = point.name
+    if point.location == ParamLocation.PATH:
+        return request.path_params.get(name)
+    if point.location == ParamLocation.QUERY:
+        return next((v for k, v in request.query if k == name), None)
+    if point.location == ParamLocation.HEADER:
+        return next(
+            (v for k, v in request.headers.items() if k.lower() == name.lower()), None
+        )
+    if point.location == ParamLocation.COOKIE:
+        return request.cookies.get(name)
+    body = request.body
+    document: Any = None
+    if isinstance(body, JsonBody):
+        document = body.value
+    elif isinstance(body, GraphQLBody):
+        document = body.variables or {}
+    elif isinstance(body, (FormBody, MultipartBody)):
+        field = "/".join(split_pointer(name)) if name.startswith("/") else name
+        return next((v for k, v in body.fields if k == field), None)
+    elif isinstance(body, RawBody):
+        return body.content if name == "" else None
+    else:
+        return None
+    try:
+        value = resolve_pointer(document, _pointer_tokens(name))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return None if value is None else to_text(value)
+
+
 # --------------------------------------------------------------------------- identities
 
 
@@ -1111,6 +1309,7 @@ __all__ = [
     "inject",
     "injection_points",
     "is_destructive",
+    "point_value",
     "to_text",
     "to_xml",
     "with_identity",

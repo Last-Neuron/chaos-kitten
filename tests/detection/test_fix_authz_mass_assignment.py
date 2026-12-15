@@ -32,7 +32,9 @@ from chaos_kitten.models.surface import ApiSurface, Parameter, RequestBody
 
 
 def _body(schema: dict[str, Any]) -> RequestBody:
-    return RequestBody.model_validate({"media_type": "application/json", "schema": schema})
+    return RequestBody.model_validate(
+        {"media_type": "application/json", "schema": schema}
+    )
 
 
 SCHEMA: dict[str, Any] = {
@@ -45,7 +47,9 @@ SCHEMA: dict[str, Any] = {
 }
 CREATE = make_endpoint("POST", "/users", request_body=_body(SCHEMA))
 ITEM = make_endpoint(
-    "GET", "/users/{id}", parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)]
+    "GET",
+    "/users/{id}",
+    parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
 )
 ALLOWED = ("email", "name", "password")
 
@@ -54,7 +58,9 @@ def _create_spec() -> RequestSpec:
     return RequestSpec(
         method="POST",
         path="/users",
-        body=JsonBody(value={"email": "user@example.com", "name": "string", "password": "pw"}),
+        body=JsonBody(
+            value={"email": "user@example.com", "name": "string", "password": "pw"}
+        ),
     )
 
 
@@ -63,7 +69,9 @@ class _Store:
 
     def __init__(self, *, vulnerable: bool, echo: bool, location: bool = False) -> None:
         self.vulnerable, self.echo, self.location = vulnerable, echo, location
-        self.users: dict[int, dict[str, Any]] = {1: {"id": 1, "email": "root@corp.test", "role": "user"}}
+        self.users: dict[int, dict[str, Any]] = {
+            1: {"id": 1, "email": "root@corp.test", "role": "user"}
+        }
         self.ids = itertools.count(2)
         self.seen: list[tuple[str, str]] = []
 
@@ -73,19 +81,31 @@ class _Store:
             body = request_body_json(request) or {}
             if any(u.get("email") == body.get("email") for u in self.users.values()):
                 return json_response({"error": "email already registered"}, status=409)
-            kept = body if self.vulnerable else {k: v for k, v in body.items() if k in ALLOWED}
+            kept = (
+                body
+                if self.vulnerable
+                else {k: v for k, v in body.items() if k in ALLOWED}
+            )
             user = {"role": "user", "active": True, **kept, "id": next(self.ids)}
             user.pop("password", None)
             self.users[user["id"]] = user
             headers = {"location": f"/users/{user['id']}"} if self.location else {}
-            return json_response(user if self.echo else {"id": user["id"]}, status=201, **headers)
+            return json_response(
+                user if self.echo else {"id": user["id"]}, status=201, **headers
+            )
         if request.method == "GET" and request.url.path.startswith("/users/"):
             found = self.users.get(int(request.url.path.rsplit("/", 1)[-1]))
-            return json_response(found) if found else json_response({"error": "not found"}, status=404)
+            return (
+                json_response(found)
+                if found
+                else json_response({"error": "not found"}, status=404)
+            )
         return json_response({"error": "nope"}, status=405)
 
 
-async def _run(handler: Any, *, surface: ApiSurface | None = None, **config: Any) -> list[Any]:
+async def _run(
+    handler: Any, *, surface: ApiSurface | None = None, **config: Any
+) -> list[Any]:
     return await run_active(
         MassAssignmentCheck(),
         target=FakeTarget(handler=handler, config=make_config(**config)),
@@ -102,12 +122,16 @@ async def _run(handler: Any, *, surface: ApiSurface | None = None, **config: Any
 
 class TestRejectedFields:
     @pytest.mark.parametrize("status", [400, 422])
-    async def test_error_echo_of_unknown_fields_is_not_acceptance(self, status: int) -> None:
+    async def test_error_echo_of_unknown_fields_is_not_acceptance(
+        self, status: int
+    ) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             body = request_body_json(request) or {}
             unknown = {k: v for k, v in body.items() if k not in ALLOWED}
             if unknown:
-                return json_response({"message": "unknown fields", **unknown}, status=status)
+                return json_response(
+                    {"message": "unknown fields", **unknown}, status=status
+                )
             return json_response({"id": 9, **body}, status=201)
 
         assert await _run(handler) == []
@@ -117,7 +141,9 @@ class TestRejectedFields:
             body = request_body_json(request) or {}
             safe = {k: v for k, v in body.items() if k in ALLOWED}
             rejected = {k: v for k, v in body.items() if k not in ALLOWED}
-            return json_response({"created": True, **safe, "ignored_fields": rejected}, status=201)
+            return json_response(
+                {"created": True, **safe, "ignored_fields": rejected}, status=201
+            )
 
         assert await _run(handler) == []
 
@@ -125,7 +151,10 @@ class TestRejectedFields:
         store = _Store(vulnerable=True, echo=True)
         findings = await _run(store)
         assert [f.rule_id for f in findings] == ["mass_assignment.reflected"]
-        assert (findings[0].severity, findings[0].confidence) == (Severity.HIGH, Confidence.FIRM)
+        assert (findings[0].severity, findings[0].confidence) == (
+            Severity.HIGH,
+            Confidence.FIRM,
+        )
 
 
 # ------------------------------------------------- #8 unique values, read-back
@@ -138,13 +167,19 @@ class TestUniqueValues:
         assert [f.rule_id for f in findings] == ["mass_assignment.reflected"]
         attack = findings[0].evidence.exchanges[0]
         sent = attack.request.body if attack.request is not None else ""
-        assert "user@example.com" not in str(sent)  # a fresh, unique email avoided the 409
+        assert "user@example.com" not in str(
+            sent
+        )  # a fresh, unique email avoided the 409
 
     async def test_constrained_unique_fields_keep_their_valid_value(self) -> None:
         from chaos_kitten.detection.active.access_control import _uniquified
 
-        schema = {"properties": {"username": {"type": "string", "pattern": "^[a-z]{3,8}$"}}}
-        assert _uniquified({"username": "alice"}, schema, "ck123") == {"username": "alice"}
+        schema = {
+            "properties": {"username": {"type": "string", "pattern": "^[a-z]{3,8}$"}}
+        }
+        assert _uniquified({"username": "alice"}, schema, "ck123") == {
+            "username": "alice"
+        }
         email = _uniquified({"email": "a@corp.test"}, {}, "ck123")["email"]
         assert email == "ck123@corp.test"
 
@@ -154,7 +189,10 @@ class TestReadBack:
         store = _Store(vulnerable=True, echo=False)
         findings = await _run(store, surface=ApiSurface(endpoints=[CREATE, ITEM]))
         assert [f.rule_id for f in findings] == ["mass_assignment.persisted"]
-        assert (findings[0].severity, findings[0].confidence) == (Severity.HIGH, Confidence.FIRM)
+        assert (findings[0].severity, findings[0].confidence) == (
+            Severity.HIGH,
+            Confidence.FIRM,
+        )
         assert "role" in findings[0].evidence.matched
         # Server defaults shared by every new object (active=true) are not blamed.
         assert "active" not in findings[0].evidence.matched
@@ -171,7 +209,9 @@ class TestReadBack:
     async def test_cross_origin_location_is_never_followed(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             assert request.url.host == "target.test", f"left the target: {request.url}"
-            return json_response({"id": 5}, status=201, location="http://elsewhere.test/users/5")
+            return json_response(
+                {"id": 5}, status=201, location="http://elsewhere.test/users/5"
+            )
 
         assert await _run(handler) == []
 
@@ -180,7 +220,9 @@ class TestReadBack:
 
         def handler(request: httpx.Request) -> httpx.Response:
             if request.method == "PUT":
-                user.update(request_body_json(request) or {})  # vulnerable: binds everything
+                user.update(
+                    request_body_json(request) or {}
+                )  # vulnerable: binds everything
                 return httpx.Response(204)
             return json_response(user)
 
@@ -188,10 +230,14 @@ class TestReadBack:
         put = make_endpoint(
             "PUT",
             "/users/{id}",
-            parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+            parameters=[
+                Parameter(name="id", location=ParamLocation.PATH, required=True)
+            ],
             request_body=_body(schema),
         )
-        spec = RequestSpec(method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"}))
+        spec = RequestSpec(
+            method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"})
+        )
         spec.path_params = {"id": "4"}
         findings = await run_active(
             MassAssignmentCheck(),
@@ -218,10 +264,14 @@ class TestReadBack:
         put = make_endpoint(
             "PUT",
             "/users/{id}",
-            parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+            parameters=[
+                Parameter(name="id", location=ParamLocation.PATH, required=True)
+            ],
             request_body=_body(schema),
         )
-        spec = RequestSpec(method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"}))
+        spec = RequestSpec(
+            method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"})
+        )
         spec.path_params = {"id": "4"}
         findings = await run_active(
             MassAssignmentCheck(),

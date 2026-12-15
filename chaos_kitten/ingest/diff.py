@@ -141,11 +141,18 @@ class EndpointChange(BaseModel):
 
     @property
     def max_severity(self) -> Severity:
-        return max((c.severity for c in self.changes), default=Severity.INFO, key=lambda s: s.rank)
+        return max(
+            (c.severity for c in self.changes),
+            default=Severity.INFO,
+            key=lambda s: s.rank,
+        )
 
     @property
     def security_regression(self) -> bool:
-        return any(c.kind.security_relevant and c.severity >= Severity.MEDIUM for c in self.changes)
+        return any(
+            c.kind.security_relevant and c.severity >= Severity.MEDIUM
+            for c in self.changes
+        )
 
 
 class SurfaceDiff(BaseModel):
@@ -157,10 +164,12 @@ class SurfaceDiff(BaseModel):
     removed: list[Endpoint] = Field(default_factory=list)
     changed: list[EndpointChange] = Field(default_factory=list)
     added_changes: list[EndpointChange] = Field(
-        default_factory=list, description="Per added endpoint, the ENDPOINT_ADDED* change."
+        default_factory=list,
+        description="Per added endpoint, the ENDPOINT_ADDED* change.",
     )
     changed_endpoints: list[Endpoint] = Field(
-        default_factory=list, description="New versions of the changed endpoints (same order)."
+        default_factory=list,
+        description="New versions of the changed endpoints (same order).",
     )
     global_changes: list[Change] = Field(default_factory=list)
     unchanged_count: int = 0
@@ -204,7 +213,9 @@ class SurfaceDiff(BaseModel):
     @property
     def max_severity(self) -> Severity:
         return max(
-            (c.severity for _, c in self.all_changes), default=Severity.INFO, key=lambda s: s.rank
+            (c.severity for _, c in self.all_changes),
+            default=Severity.INFO,
+            key=lambda s: s.rank,
         )
 
     def summary(self) -> dict[str, Any]:
@@ -232,7 +243,9 @@ def match_key(endpoint: Endpoint) -> str:
 
 
 def _privileged(name: str) -> bool:
-    return any(t in _PRIVILEGED_TOKENS for t in name_tokens(name)) or name.lower().startswith("is_")
+    return any(
+        t in _PRIVILEGED_TOKENS for t in name_tokens(name)
+    ) or name.lower().startswith("is_")
 
 
 # --------------------------------------------------------------------------- security
@@ -246,7 +259,9 @@ def _scheme_strength(scheme: SecurityScheme | None) -> int:
     if scheme.type == "http":
         return 3 if (scheme.scheme or "").lower() in ("bearer", "digest", "hoba") else 2
     if scheme.type == "apiKey":
-        return 1 if scheme.location is not None and scheme.location.value == "query" else 2
+        return (
+            1 if scheme.location is not None and scheme.location.value == "query" else 2
+        )
     return 2
 
 
@@ -259,7 +274,10 @@ def _requirements(endpoint: Endpoint) -> list[dict[str, list[str]]] | None:
 
 
 def _security_changes(
-    old: Endpoint, new: Endpoint, old_schemes: dict[str, SecurityScheme], new_schemes: dict[str, SecurityScheme]
+    old: Endpoint,
+    new: Endpoint,
+    old_schemes: dict[str, SecurityScheme],
+    new_schemes: dict[str, SecurityScheme],
 ) -> list[Change]:
     old_req, new_req = _requirements(old), _requirements(new)
     old_auth, new_auth = old.requires_auth, new.requires_auth
@@ -283,9 +301,21 @@ def _security_changes(
             )
         ]
     if not old_auth and new_auth:
-        return [Change(kind=ChangeKind.AUTH_ADDED, severity=Severity.INFO, detail="authentication now required")]
+        return [
+            Change(
+                kind=ChangeKind.AUTH_ADDED,
+                severity=Severity.INFO,
+                detail="authentication now required",
+            )
+        ]
     if old_optional and not new_optional and new_auth:
-        return [Change(kind=ChangeKind.AUTH_ADDED, severity=Severity.INFO, detail="authentication no longer optional")]
+        return [
+            Change(
+                kind=ChangeKind.AUTH_ADDED,
+                severity=Severity.INFO,
+                detail="authentication no longer optional",
+            )
+        ]
     if not (old_req and new_req):
         return changes
 
@@ -293,26 +323,44 @@ def _security_changes(
     new_sets = [frozenset(r) for r in new_req if r]
     if set(old_sets) != set(new_sets):
 
-        def strength(sets: list[frozenset[str]], schemes: dict[str, SecurityScheme]) -> int:
+        def strength(
+            sets: list[frozenset[str]], schemes: dict[str, SecurityScheme]
+        ) -> int:
             return min(
-                (max((_scheme_strength(schemes.get(n)) for n in s), default=0) for s in sets),
+                (
+                    max((_scheme_strength(schemes.get(n)) for n in s), default=0)
+                    for s in sets
+                ),
                 default=0,
             )
 
         old_strength = strength(old_sets, old_schemes)
         new_strength = strength(new_sets, new_schemes)
-        added = sorted({n for s in new_sets for n in s} - {n for s in old_sets for n in s})
-        removed = sorted({n for s in old_sets for n in s} - {n for s in new_sets for n in s})
+        added = sorted(
+            {n for s in new_sets for n in s} - {n for s in old_sets for n in s}
+        )
+        removed = sorted(
+            {n for s in old_sets for n in s} - {n for s in new_sets for n in s}
+        )
         detail = f"security schemes changed (removed: {', '.join(removed) or '-'}; added: {', '.join(added) or '-'})"
         # A new alternative that is a strict subset of an old requirement set
         # (and no superset of any) means a factor of an AND was dropped.
         dropped_factor = any(
-            not any(o <= n for o in old_sets) and any(n < o for o in old_sets) for n in new_sets
+            not any(o <= n for o in old_sets) and any(n < o for o in old_sets)
+            for n in new_sets
         )
         if new_strength < old_strength or dropped_factor:
-            changes.append(Change(kind=ChangeKind.AUTH_WEAKENED, severity=Severity.HIGH, detail=detail))
+            changes.append(
+                Change(
+                    kind=ChangeKind.AUTH_WEAKENED, severity=Severity.HIGH, detail=detail
+                )
+            )
         else:
-            changes.append(Change(kind=ChangeKind.AUTH_CHANGED, severity=Severity.LOW, detail=detail))
+            changes.append(
+                Change(
+                    kind=ChangeKind.AUTH_CHANGED, severity=Severity.LOW, detail=detail
+                )
+            )
 
     old_scopes = {n: set(s) for r in old_req for n, s in r.items()}
     new_scopes = {n: set(s) for r in new_req for n, s in r.items()}
@@ -393,7 +441,9 @@ def _param_changes(old: Endpoint, new: Endpoint) -> list[Change]:
         if o.required != n.required:
             diffs.append("now required" if n.required else "now optional")
         if primary_type(o.json_schema) != primary_type(n.json_schema):
-            diffs.append(f"type {primary_type(o.json_schema)} -> {primary_type(n.json_schema)}")
+            diffs.append(
+                f"type {primary_type(o.json_schema)} -> {primary_type(n.json_schema)}"
+            )
         if diffs:
             changes.append(
                 Change(
@@ -434,7 +484,11 @@ def _flatten_fields(
 ) -> None:
     """Collect every property path of ``schema`` (nested objects, array items,
     every ``oneOf``/``anyOf``/``allOf`` branch), bounded in depth and count."""
-    if not isinstance(schema, dict) or depth > _MAX_FIELD_DEPTH or len(out) >= _MAX_FIELDS:
+    if (
+        not isinstance(schema, dict)
+        or depth > _MAX_FIELD_DEPTH
+        or len(out) >= _MAX_FIELDS
+    ):
         return
     required = set(required_names(schema))
     for name, prop in object_properties(schema).items():
@@ -488,10 +542,20 @@ def _body_changes(old: Endpoint, new: Endpoint) -> list[Change]:
     ob, nb = old.request_body, new.request_body
     if ob is None and nb is not None:
         changes.append(
-            Change(kind=ChangeKind.BODY_ADDED, severity=Severity.LOW, detail=f"request body added ({nb.media_type})")
+            Change(
+                kind=ChangeKind.BODY_ADDED,
+                severity=Severity.LOW,
+                detail=f"request body added ({nb.media_type})",
+            )
         )
     elif ob is not None and nb is None:
-        changes.append(Change(kind=ChangeKind.BODY_REMOVED, severity=Severity.INFO, detail="request body removed"))
+        changes.append(
+            Change(
+                kind=ChangeKind.BODY_REMOVED,
+                severity=Severity.INFO,
+                detail="request body removed",
+            )
+        )
     elif ob is not None and nb is not None and ob.media_type != nb.media_type:
         changes.append(
             Change(
@@ -501,7 +565,11 @@ def _body_changes(old: Endpoint, new: Endpoint) -> list[Change]:
             )
         )
     old_fields, new_fields = _body_fields(old), _body_fields(new)
-    added = {path for path in new_fields.keys() - old_fields.keys() if not new_fields[path].read_only}
+    added = {
+        path
+        for path in new_fields.keys() - old_fields.keys()
+        if not new_fields[path].read_only
+    }
     # Report the topmost new field of each new subtree; a privilege-like name
     # anywhere inside it (``settings.isAdmin``) raises its severity.
     privileged = _privileged_subtrees(added)
@@ -513,7 +581,8 @@ def _body_changes(old: Endpoint, new: Endpoint) -> list[Change]:
             Change(
                 kind=ChangeKind.BODY_FIELD_ADDED,
                 severity=Severity.MEDIUM if path in privileged else Severity.LOW,
-                detail=f"new request field {name!r}" + (" (required)" if new_fields[path].required else ""),
+                detail=f"new request field {name!r}"
+                + (" (required)" if new_fields[path].required else ""),
                 name=name,
             )
         )
@@ -553,7 +622,13 @@ def _endpoint_changes(
             )
         )
     if not old.deprecated and new.deprecated:
-        changes.append(Change(kind=ChangeKind.DEPRECATED, severity=Severity.INFO, detail="endpoint deprecated"))
+        changes.append(
+            Change(
+                kind=ChangeKind.DEPRECATED,
+                severity=Severity.INFO,
+                detail="endpoint deprecated",
+            )
+        )
     return sorted(changes, key=lambda c: (-c.severity.rank, c.kind.value, c.name or ""))
 
 
@@ -561,11 +636,21 @@ def _scheme_changes(old: ApiSurface, new: ApiSurface) -> list[Change]:
     changes: list[Change] = []
     for name in sorted(old.security_schemes.keys() - new.security_schemes.keys()):
         changes.append(
-            Change(kind=ChangeKind.SCHEME_REMOVED, severity=Severity.INFO, detail=f"security scheme {name!r} removed", name=name)
+            Change(
+                kind=ChangeKind.SCHEME_REMOVED,
+                severity=Severity.INFO,
+                detail=f"security scheme {name!r} removed",
+                name=name,
+            )
         )
     for name in sorted(old.security_schemes.keys() & new.security_schemes.keys()):
         o, n = old.security_schemes[name], new.security_schemes[name]
-        if (o.type, o.scheme, o.location, o.param_name) != (n.type, n.scheme, n.location, n.param_name):
+        if (o.type, o.scheme, o.location, o.param_name) != (
+            n.type,
+            n.scheme,
+            n.location,
+            n.param_name,
+        ):
             weaker = _scheme_strength(n) < _scheme_strength(o)
             changes.append(
                 Change(
@@ -591,7 +676,9 @@ def diff_surfaces(old: ApiSurface, new: ApiSurface) -> SurfaceDiff:
     for ep in new.endpoints:
         new_index.setdefault(match_key(ep), ep)
 
-    api_has_auth = any(ep.requires_auth for ep in old.endpoints) or bool(new.security_schemes)
+    api_has_auth = any(ep.requires_auth for ep in old.endpoints) or bool(
+        new.security_schemes
+    )
     added: list[Endpoint] = []
     added_changes: list[EndpointChange] = []
     for key in sorted(new_index.keys() - old_index.keys()):
@@ -599,12 +686,20 @@ def diff_surfaces(old: ApiSurface, new: ApiSurface) -> SurfaceDiff:
         added.append(ep)
         public = api_has_auth and not ep.requires_auth
         change = Change(
-            kind=ChangeKind.ENDPOINT_ADDED_PUBLIC if public else ChangeKind.ENDPOINT_ADDED,
+            kind=ChangeKind.ENDPOINT_ADDED_PUBLIC
+            if public
+            else ChangeKind.ENDPOINT_ADDED,
             severity=Severity.MEDIUM if public else Severity.INFO,
             detail="new endpoint without authentication" if public else "new endpoint",
         )
         added_changes.append(
-            EndpointChange(key=ep.key, method=ep.method, path=ep.path, old_path=ep.path, changes=[change])
+            EndpointChange(
+                key=ep.key,
+                method=ep.method,
+                path=ep.path,
+                old_path=ep.path,
+                changes=[change],
+            )
         )
     removed = [old_index[k] for k in sorted(old_index.keys() - new_index.keys())]
 
@@ -616,12 +711,21 @@ def diff_surfaces(old: ApiSurface, new: ApiSurface) -> SurfaceDiff:
         changes = _endpoint_changes(o, n, old.security_schemes, new.security_schemes)
         if changes:
             changed.append(
-                EndpointChange(key=n.key, method=n.method, path=n.path, old_path=o.path, changes=changes)
+                EndpointChange(
+                    key=n.key,
+                    method=n.method,
+                    path=n.path,
+                    old_path=o.path,
+                    changes=changes,
+                )
             )
             changed_new.append(n)
         else:
             unchanged += 1
-    order = sorted(range(len(changed)), key=lambda i: (-changed[i].max_severity.rank, changed[i].key))
+    order = sorted(
+        range(len(changed)),
+        key=lambda i: (-changed[i].max_severity.rank, changed[i].key),
+    )
     return SurfaceDiff(
         added=added,
         removed=removed,

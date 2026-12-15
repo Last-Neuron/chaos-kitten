@@ -51,7 +51,8 @@ chaos-kitten scan --demo
 ```
 
 `--demo` is a shortcut for the lab: target `http://127.0.0.1:5000`, the lab's
-bundled OpenAPI spec, two users (alice as the `default` identity and bob as
+bundled OpenAPI spec, its two MCP servers (`/mcp` and the authenticated
+control `/mcp-secure`), two users (alice as the `default` identity and bob as
 `user_b`, so cross-user checks can run), and HTML plus JSON reports. The scan
 shows live progress while it runs.
 
@@ -69,9 +70,11 @@ Open `chaos-kitten-reports/chaos-kitten-report.html` in a browser. It is a
 single file with no external resources, so you can attach it to a ticket or
 send it around.
 
-The lab has twelve documented vulnerabilities, labelled `VULN-01` to `VULN-12`
-in [`examples/demo_api/README.md`](../../examples/demo_api/README.md). Expect
-findings such as:
+The lab has twenty-three documented vulnerabilities, labelled `VULN-01` to
+`VULN-23` in [`examples/demo_api/README.md`](../../examples/demo_api/README.md).
+A default scan finds all but two: VULN-22 (notes without an owner check) needs
+`--stateful` and VULN-23 (a coupon race) needs `--race --allow-destructive`;
+see [Advanced modes](../guides/advanced-modes.md). Expect findings such as:
 
 | Lab issue | Rule id | Where |
 | --- | --- | --- |
@@ -84,12 +87,18 @@ findings such as:
 | CORS with credentials | `cors.reflected_origin` | every route |
 | Leaked secret, password hashes, stack trace | `secrets.exposed`, `sensitive_data.exposure`, `errors.stack_trace` | various |
 | Open redirect | `open_redirect.location` | `GET /api/redirect` |
+| Prompt injection, system-prompt leak | `prompt_injection.instruction-override`, `prompt_injection.system-prompt-leak` | `POST /api/assistant/chat` |
+| MCP server without authentication | `mcp.auth-missing` | `POST /mcp` |
+| Poisoned and dangerous MCP tools | `mcp.tool-poisoning`, `mcp.dangerous-capability` | `POST /mcp · tool add_numbers`, `fetch_url`, `run_diagnostics` |
+| Injection through MCP tool arguments | `sqli.error`, `path_traversal.file`, `ssrf.metadata`, `command_injection.marker` | `POST /mcp · tool lookup_order`, `read_file`, `fetch_url`, `run_diagnostics` |
 
 Each finding has a severity, a confidence (`tentative`, `firm` or `certain`),
 the request and response that prove it, a remediation note and a `curl`
 command that reproduces it. The lab also has *safe* endpoints such as
-`/api/safe-search`; a finding there would be a false positive, and the
-project's end-to-end benchmark fails if one appears.
+`/api/safe-search`, the FAQ bot `/api/assistant/faq` and the MCP tool
+`get_weather`; a finding there would be a false positive, and the project's
+end-to-end benchmark fails if one appears. The destructive MCP tool
+`purge_notes` is never called unless you pass `--allow-destructive`.
 
 The JSON report next to it holds the same data for scripts. See
 [Reports](../guides/reports.md).

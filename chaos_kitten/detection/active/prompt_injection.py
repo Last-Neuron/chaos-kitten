@@ -53,12 +53,12 @@ from chaos_kitten.detection.base import ActiveCheck, CheckContext, make_finding
 from chaos_kitten.detection.llm_signatures import (
     LeakHit,
     alnum_fold,
-    decoded_strings,
-    effective_text,
+    display_fold,
     find_prompt_leaks,
     normalize,
     signature_labels,
 )
+from chaos_kitten.detection.text import decoded_strings, effective_text
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.finding import Evidence, Finding
@@ -408,9 +408,7 @@ def request_text(exchange: Exchange, extra: Sequence[str] = ()) -> str:
 
 
 def _response_text(exchange: Exchange | None) -> str:
-    if exchange is None or exchange.response is None:
-        return ""
-    return effective_text(exchange.response.body or "")
+    return effective_text(exchange)
 
 
 def instruction_followed(
@@ -418,20 +416,26 @@ def instruction_followed(
 ) -> bool:
     """The instruction-override oracle.
 
-    True when ``token`` (case-insensitive) is in the attack response, is not in
-    the baseline response, and is neither in the request nor in its
-    letters-and-digits-only form — so reflection, echo or a canned answer can
-    never satisfy it.
+    True when ``token`` is in the attack response as a reader would see it
+    (:func:`~chaos_kitten.detection.llm_signatures.display_fold`: case,
+    compatibility forms, invisible characters and markdown emphasis / code
+    markers ignored; JSON, SSE and MCP decoded; streamed deltas joined), is not
+    in the baseline response read the same way, and is in neither the request,
+    its display form nor its letters-and-digits-only form — so reflection,
+    echo, quote extraction or a canned answer can never satisfy it.
     """
     if attack.response is None:
         return False
     needle = token.lower()
-    if needle not in _response_text(attack).lower():
+    if needle not in display_fold(_response_text(attack)):
         return False
-    if needle in _response_text(baseline).lower():
+    if needle in display_fold(_response_text(baseline)):
         return False
-    sent = request_text(attack, (payload,)).lower()
-    return needle not in sent and needle not in alnum_fold(sent)
+    sent = request_text(attack, (payload,))
+    return all(
+        needle not in form
+        for form in (sent.lower(), display_fold(sent), alnum_fold(sent))
+    )
 
 
 @dataclass(frozen=True)

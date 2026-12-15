@@ -60,7 +60,11 @@ class _Resolver(yaml.resolver.Resolver):
 
 
 _Resolver.yaml_implicit_resolvers = {
-    first: [(tag, rx) for tag, rx in resolvers if tag not in (_BOOL_TAG, _INT_TAG, _FLOAT_TAG)]
+    first: [
+        (tag, rx)
+        for tag, rx in resolvers
+        if tag not in (_BOOL_TAG, _INT_TAG, _FLOAT_TAG)
+    ]
     for first, resolvers in yaml.resolver.Resolver.yaml_implicit_resolvers.items()
 }
 _Resolver.add_implicit_resolver(
@@ -87,7 +91,10 @@ class _Constructor(yaml.constructor.SafeConstructor):
     def construct_mapping(self, node: Node, deep: bool = False) -> dict[Any, Any]:
         if not isinstance(node, MappingNode):
             raise yaml.constructor.ConstructorError(
-                None, None, f"expected a mapping node, but found {type(node).__name__}", node.start_mark
+                None,
+                None,
+                f"expected a mapping node, but found {type(node).__name__}",
+                node.start_mark,
             )
         self.flatten_mapping(node)
         mapping: dict[Any, Any] = {}
@@ -95,7 +102,9 @@ class _Constructor(yaml.constructor.SafeConstructor):
             if isinstance(key_node, ScalarNode):
                 key: str = key_node.value
             else:
-                key = json.dumps(self.construct_object(key_node, deep=True), default=str)
+                key = json.dumps(
+                    self.construct_object(key_node, deep=True), default=str
+                )
             mapping[key] = self.construct_object(value_node, deep=deep)
         return mapping
 
@@ -211,7 +220,9 @@ def _check_node_budget(root: Node, max_nodes: int) -> None:
         if nid in sizes:
             continue
         if nid in in_progress:
-            raise SpecTooLargeError("YAML document contains a recursive alias; refusing to load it")
+            raise SpecTooLargeError(
+                "YAML document contains a recursive alias; refusing to load it"
+            )
         in_progress.add(nid)
         stack.append((node, True))
         for child in _children(node):
@@ -228,7 +239,11 @@ def _force_verbatim(root: Node) -> None:
                 node = None
                 break
             node = next(
-                (v for k, v in node.value if isinstance(k, ScalarNode) and k.value == key),
+                (
+                    v
+                    for k, v in node.value
+                    if isinstance(k, ScalarNode) and k.value == key
+                ),
                 None,
             )
         if isinstance(node, ScalarNode):
@@ -260,7 +275,10 @@ def decode_document(data: bytes | str, *, max_bytes: int = DEFAULT_MAX_BYTES) ->
         SpecTooLargeError: if the document is larger than ``max_bytes``.
     """
     if isinstance(data, str):
-        if len(data) > max_bytes or len(data.encode("utf-8", "surrogatepass")) > max_bytes:
+        if (
+            len(data) > max_bytes
+            or len(data.encode("utf-8", "surrogatepass")) > max_bytes
+        ):
             raise _too_large(max_bytes)
         return data[1:] if data.startswith("﻿") else data
     if len(data) > max_bytes:
@@ -348,7 +366,11 @@ def load_document_any(
             raise SpecError(f"invalid JSON{where}: {json_error}") from exc
         mark = getattr(exc, "problem_mark", None)
         problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
-        loc = f" (line {mark.line + 1}, column {mark.column + 1})" if mark is not None else ""
+        loc = (
+            f" (line {mark.line + 1}, column {mark.column + 1})"
+            if mark is not None
+            else ""
+        )
         raise SpecError(f"invalid YAML{where}{loc}: {problem}") from exc
     except (ValueError, TypeError, OverflowError) as exc:
         raise SpecError(f"cannot parse document{where}: {exc}") from exc
@@ -372,7 +394,9 @@ def safe_load_document(
     Raises:
         SpecError: invalid syntax, wrong top-level type, or a limit was hit.
     """
-    doc = load_document_any(data, max_bytes=max_bytes, max_nodes=max_nodes, source=source)
+    doc = load_document_any(
+        data, max_bytes=max_bytes, max_nodes=max_nodes, source=source
+    )
     if not isinstance(doc, dict):
         where = f" {source}" if source else ""
         raise SpecError(

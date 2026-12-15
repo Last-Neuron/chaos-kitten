@@ -63,7 +63,11 @@ class ProfileTargets(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     locations: list[ParamLocation] = Field(
-        default_factory=lambda: [ParamLocation.QUERY, ParamLocation.BODY, ParamLocation.PATH]
+        default_factory=lambda: [
+            ParamLocation.QUERY,
+            ParamLocation.BODY,
+            ParamLocation.PATH,
+        ]
     )
     fields: list[str] = Field(default_factory=list)
     json_types: list[str] = Field(default_factory=list)  # "string", "integer", ...
@@ -174,7 +178,9 @@ class AttackProfile(BaseModel):
     @classmethod
     def _valid_id(cls, v: str) -> str:
         if not _ID_RE.match(v):
-            raise ValueError("id must be lowercase letters, digits and dashes (2-64 chars)")
+            raise ValueError(
+                "id must be lowercase letters, digits and dashes (2-64 chars)"
+            )
         return v
 
     @field_validator("payloads", mode="before")
@@ -212,4 +218,6 @@ class AttackProfile(BaseModel):
     def matches_selector(self, selector: str) -> bool:
         """True if ``selector`` names this profile by id, category or tag."""
         s = selector.strip().lower()
-        return s in (self.id, self.category, self.check) or s in (t.lower() for t in self.tags)
+        return s in (self.id, self.category, self.check) or s in (
+            t.lower() for t in self.tags
+        )

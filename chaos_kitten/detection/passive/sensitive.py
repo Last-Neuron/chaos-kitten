@@ -70,7 +70,20 @@ _ERROR_PARENTS: Final = frozenset(
 _MASK_CHARS: Final = frozenset("*xX•●·#")
 _SEPARATORS: Final = frozenset(" -_./")
 _PLACEHOLDERS: Final = frozenset(
-    {"redacted", "[redacted]", "<redacted>", "hidden", "masked", "null", "none", "n/a", "na", "-", "set", "unset"}
+    {
+        "redacted",
+        "[redacted]",
+        "<redacted>",
+        "hidden",
+        "masked",
+        "null",
+        "none",
+        "n/a",
+        "na",
+        "-",
+        "set",
+        "unset",
+    }
 )
 _SSN: Final = re.compile(r"^\d{3}-?\d{2}-?\d{4}$")
 _CVV: Final = re.compile(r"^\d{3,4}$")
@@ -171,7 +184,10 @@ class SensitiveDataCheck(PassiveCheck):
                 method=exchange.spec.method,
                 path=exchange.spec.path,
                 cwe=["CWE-200"],
-                owasp=["API3:2023 Broken Object Property Level Authorization", "A01:2021 Broken Access Control"],
+                owasp=[
+                    "API3:2023 Broken Object Property Level Authorization",
+                    "A01:2021 Broken Access Control",
+                ],
                 remediation=(
                     "Return only the fields a client needs. Bind responses to an explicit output "
                     "schema/DTO and keep secrets (password hashes, card data, SSNs) out of it entirely."

@@ -27,7 +27,7 @@ from typing import IO, Final
 
 from chaos_kitten.cli._text import clean
 from chaos_kitten.models.common import Severity
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.scan import ScanResult
 
 logger = logging.getLogger(__name__)
@@ -103,12 +103,14 @@ def operation_line(
 
 
 def _message(finding: Finding) -> str:
-    where = " ".join(p for p in (finding.method or "", finding.path or "") if p)
+    where = location_label(finding.method, finding.path)
+    _, tool, parameter = mcp_location(finding.path, finding.parameter)
     parts = [clean(finding.title, 200, single_line=True)]
     if where:
         parts.append(f"on {clean(where, 200, single_line=True)}")
-    if finding.parameter:
-        parts.append(f"(parameter {clean(finding.parameter, 80, single_line=True)})")
+    if parameter:
+        kind = "argument" if tool else "parameter"
+        parts.append(f"({kind} {clean(parameter, 80, single_line=True)})")
     text = " ".join(parts)
     text += f". Rule {finding.rule_id}, {finding.severity.value} severity, {finding.confidence.value} confidence."
     description = (finding.description or "").strip().splitlines()

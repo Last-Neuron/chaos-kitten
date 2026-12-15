@@ -11,7 +11,8 @@ socket is opened. Each :class:`McpServer` serves one or more endpoints
 * ``page_size``: ``tools/list`` pagination with ``nextCursor``;
 * ``token``: require ``Authorization: Bearer <token>`` (401 otherwise);
 * ``anonymous_tools``: tool names listed to clients without a token
-  (``None`` = all tools; requires ``token`` to be ``None``-checked lazily).
+  (``None`` = all tools; requires ``token`` to be ``None``-checked lazily);
+* ``instructions``: the server instructions returned by ``initialize``.
 
 Tools are :class:`Tool` objects with a listing entry and a handler. The
 server records every request and every tool call, and :meth:`McpServer.expire`
@@ -135,6 +136,7 @@ class Endpoint:
     server_info: dict[str, Any] = field(
         default_factory=lambda: {"name": "test-mcp", "version": "1.2.3"}
     )
+    instructions: str | None = None
 
 
 @dataclass
@@ -244,6 +246,8 @@ class McpServer:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": endpoint.server_info,
             }
+            if endpoint.instructions is not None:
+                result["instructions"] = endpoint.instructions
             return self._answer(endpoint, headers, body["id"], result, out_headers)
         if endpoint.stateful:
             session = headers.get("mcp-session-id")

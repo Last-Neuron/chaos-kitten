@@ -14,7 +14,7 @@ from __future__ import annotations
 import html
 import re
 
-from chaos_kitten.models.finding import Finding
+from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._exchange import exchange_text
 from chaos_kitten.reporting._text import neutralize, paragraphs, safe_url, shorten
@@ -130,7 +130,7 @@ def _links(finding: Finding) -> str:
 
 
 def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> str:
-    endpoint = finding.endpoint or "(scan-wide)"
+    endpoint = location_label(finding.method, finding.path) or "(scan-wide)"
     lines = [
         "<details>",
         f"<summary><strong>{index}. {SEVERITY_ICON[finding.severity.value]} "
@@ -143,9 +143,12 @@ def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> s
         f"**Confidence:** {md_inline(finding.confidence.value)}",
         f"**Category:** {md_inline(category_label(finding.category))}",
     ]
-    if finding.parameter:
+    _, tool, parameter = mcp_location(finding.path, finding.parameter)
+    if tool:
+        meta.append(f"**MCP tool:** {md_code(tool)}")
+    if parameter:
         where = f"{finding.location.value}: " if finding.location else ""
-        meta.append(f"**Parameter:** {md_code(where + finding.parameter)}")
+        meta.append(f"**Parameter:** {md_code(where + parameter)}")
     links = _links(finding)
     if links:
         meta.append(f"**Classification:** {links}")
@@ -248,7 +251,7 @@ def _top_table(findings: list[Finding], limit: int) -> list[str]:
     for i, f in enumerate(findings[:limit], start=1):
         lines.append(
             f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} | {md_inline(f.title, 120)} "
-            f"| {md_code(f.endpoint or '(scan-wide)', 120)} |"
+            f"| {md_code(location_label(f.method, f.path) or '(scan-wide)', 120)} |"
         )
     if len(findings) > limit:
         lines.append(f"| | | | _…and {len(findings) - limit} more_ | |")
