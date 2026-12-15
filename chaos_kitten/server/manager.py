@@ -104,11 +104,22 @@ LLMFactory = Callable[[ChaosKittenConfig], "LLMAssistant | None"]
 
 
 def default_llm_factory(config: ChaosKittenConfig) -> LLMAssistant | None:
-    """The assistant from ``config.llm`` (``None`` when unavailable; never raises)."""
+    """The assistant from ``config.llm`` (``None`` when unavailable; never raises).
+
+    The scan's configured secret values (identity tokens, passwords, API
+    keys, sensitive ``target.headers``) are handed to the assistant so they
+    are masked in every prompt, even where the target reflected them into
+    evidence.
+    """
+    from chaos_kitten.http.redaction import config_secrets
     from chaos_kitten.llm import create_assistant
 
     try:
-        return create_assistant(config.llm, allowed_hosts=[config.target.host])
+        return create_assistant(
+            config.llm,
+            allowed_hosts=[config.target.host],
+            secrets=config_secrets(config),
+        )
     except Exception as exc:  # an LLM problem must never stop a scan
         logger.warning("AI assistant off: %s: %s", type(exc).__name__, exc)
         return None

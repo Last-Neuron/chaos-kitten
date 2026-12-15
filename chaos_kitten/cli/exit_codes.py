@@ -32,11 +32,15 @@ class ExitCode(IntEnum):
     INTERRUPTED = 130
 
 
-#: Prefixes of ``ScanResult.errors`` entries that the engine writes when a scan
-#: FAILED because of the user's setup rather than the target or the scan
-#: itself (see ``ScanEngine._fail`` and ``DiscoveryPhase._load_spec``). Such
-#: failures exit with :attr:`ExitCode.USAGE`, like the same problem detected
-#: before the scan started.
+#: ``ScanResult.failure`` kinds caused by the user's setup rather than by the
+#: target or the scan itself. Such failures exit with :attr:`ExitCode.USAGE`,
+#: like the same problem detected before the scan started; the others
+#: (``target_unreachable``, ``no_endpoints``, ``internal``) exit with
+#: :attr:`ExitCode.INCOMPLETE`.
+SETUP_FAILURES: frozenset[str] = frozenset({"auth", "spec", "config"})
+
+#: Fallback for results stored before ``ScanResult.failure`` existed: prefixes
+#: of the first ``ScanResult.errors`` entry the engine wrote for setup failures.
 SETUP_FAILURE_PREFIXES: tuple[str, ...] = (
     "authentication failed",
     "could not load the api specification",
@@ -44,8 +48,16 @@ SETUP_FAILURE_PREFIXES: tuple[str, ...] = (
 
 
 def is_setup_failure(result: ScanResult) -> bool:
-    """Whether a ``FAILED`` result was caused by a spec or authentication problem."""
-    if result.status is not ScanStatus.FAILED or not result.errors:
+    """Whether a ``FAILED`` result was caused by an auth, spec or config problem.
+
+    Uses the engine's structured ``result.failure``; only results without it
+    (stored by older versions) are classified by their first error message.
+    """
+    if result.status is not ScanStatus.FAILED:
+        return False
+    if result.failure is not None:
+        return result.failure in SETUP_FAILURES
+    if not result.errors:
         return False
     return result.errors[0].strip().lower().startswith(SETUP_FAILURE_PREFIXES)
 
@@ -70,6 +82,7 @@ def scan_exit_code(
 
 
 __all__ = [
+    "SETUP_FAILURES",
     "SETUP_FAILURE_PREFIXES",
     "ExitCode",
     "is_setup_failure",

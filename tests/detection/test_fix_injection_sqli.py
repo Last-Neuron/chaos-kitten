@@ -403,7 +403,8 @@ def _vulnerable_api(*, leak_errors: bool) -> Handler:
                 if row is None:
                     return jresp({"error": "invalid username or password"}, 401)
                 return jresp({"token": f"tok-{row[0]}", "user": row[1]})
-        except sqlite3.Error as exc:
+        # Python < 3.12 raises sqlite3.Warning (not an Error) for "; stacked" queries.
+        except (sqlite3.Error, sqlite3.Warning) as exc:
             return fail(exc)
         return jresp({"error": "no route"}, 404)
 

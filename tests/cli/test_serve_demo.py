@@ -117,9 +117,11 @@ def test_serve_defaults(cli: Cli, fake_server: Callable[..., FakeServer]) -> Non
     assert result.exit_code == 0, result.output
     host, port, kwargs = server.calls[0]
     assert (host, port) == ("127.0.0.1", 8484)
-    assert kwargs["token"] is None and kwargs["open_browser"] is False
+    # A random token protects the API by default (see test_serve_token.py).
+    assert isinstance(kwargs["token"], str) and len(kwargs["token"]) >= 32
+    assert kwargs["open_browser"] is False
     assert kwargs["log_level"] == "warning"
-    assert "http://127.0.0.1:8484" in result.stderr
+    assert f"http://127.0.0.1:8484/#token={kwargs['token']}" in result.stderr
     assert "Server stopped" in result.stderr
 
 
@@ -156,9 +158,9 @@ def test_serve_refuses_public_host_without_token(
     cli: Cli, fake_server: Callable[..., FakeServer]
 ) -> None:
     server = fake_server()
-    result = cli("serve", "--host", "0.0.0.0")
+    result = cli("serve", "--host", "0.0.0.0", "--no-token")
     assert result.exit_code == 2
-    assert "without a token" in result.stderr
+    assert "only allowed on a loopback address" in result.stderr
     assert server.calls == []
 
 

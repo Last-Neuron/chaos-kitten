@@ -105,13 +105,13 @@ export function SettingsPage() {
         </Card>
 
         <Card aria-labelledby="auth-title">
-          <CardHeader id="auth-title" icon={<KeyRound className="size-4" aria-hidden />} title="Access" description="API token for servers started with --token" />
+          <CardHeader id="auth-title" icon={<KeyRound className="size-4" aria-hidden />} title="Access" description="chaos-kitten serve protects the API with a token by default" />
           <CardBody>
             <dl className="divide-y divide-line">
               <Row label="Server requires a token">
-                {info.data ? <YesNo ok={info.data.auth_required} yes="Yes — every API call is authenticated" no="No (loopback only)" /> : "—"}
+                {info.data ? <YesNo ok={info.data.auth_required} yes="Yes — every API call is authenticated" no="No (--no-token, loopback only)" /> : "—"}
               </Row>
-              <Row label="Token in this browser" hint="Stored in localStorage and sent as Authorization: Bearer …">
+              <Row label="Token in this tab" hint="Kept in sessionStorage (this tab only) and sent as Authorization: Bearer …">
                 <div className="flex flex-wrap items-center gap-2">
                   {hasToken ? <Badge tone="success">Saved</Badge> : <Badge>None</Badge>}
                   <Button
@@ -130,7 +130,7 @@ export function SettingsPage() {
                       onClick={() => {
                         tokenStore.set(null);
                         void qc.invalidateQueries();
-                        toast({ tone: "info", title: "Token removed from this browser" });
+                        toast({ tone: "info", title: "Token removed from this tab" });
                       }}
                     >
                       Forget token
@@ -140,8 +140,9 @@ export function SettingsPage() {
               </Row>
             </dl>
             <p className="mt-3 text-[12.5px] text-subtle">
-              Binding the server to a non-loopback address without a token is refused. Start it with{" "}
-              <code className="font-mono text-muted">chaos-kitten serve --host 0.0.0.0 --token …</code> to share it on your network.
+              <code className="font-mono text-muted">chaos-kitten serve</code> prints a link ending in{" "}
+              <code className="font-mono text-muted">#token=…</code>: the fragment never reaches the server or its logs, and the dashboard removes it
+              from the address bar. <code className="font-mono text-muted">--no-token</code> is only accepted on a loopback address.
             </p>
           </CardBody>
         </Card>

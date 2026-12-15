@@ -29,6 +29,22 @@ class ScanStatus(str, Enum):
         return self not in (ScanStatus.PENDING, ScanStatus.RUNNING)
 
 
+#: Why a ``FAILED`` scan could not run (``ScanResult.failure``):
+#:
+#: * ``auth`` — an identity could not authenticate (scans fail closed);
+#: * ``spec`` — the API description could not be found, loaded or understood;
+#: * ``config`` — invalid settings, profiles, data directory or a missing extra;
+#: * ``target_unreachable`` — the target never answered;
+#: * ``no_endpoints`` — nothing to test (empty spec, or everything filtered out);
+#: * ``internal`` — a bug in Chaos Kitten.
+FailureKind = Literal[
+    "auth", "spec", "config", "target_unreachable", "no_endpoints", "internal"
+]
+FAILURE_KINDS: frozenset[str] = frozenset(
+    {"auth", "spec", "config", "target_unreachable", "no_endpoints", "internal"}
+)
+
+
 class EndpointCoverage(BaseModel):
     """Per-endpoint coverage shown in reports and the dashboard."""
 
@@ -83,6 +99,9 @@ class ScanResult(BaseModel):
     stats: ScanStats = Field(default_factory=ScanStats)
     errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    #: Structured reason of a ``FAILED`` scan (``None`` otherwise, and in
+    #: results stored by versions that did not record it).
+    failure: FailureKind | None = None
 
     def counts(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}

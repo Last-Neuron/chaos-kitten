@@ -407,6 +407,7 @@ class EngineContext:
             baselines=base.baselines,
             send_burst=burst,
             log=base.log,
+            credential_lookup=base.credential_lookup,
             payload_cap=payload_cap,
         )
 

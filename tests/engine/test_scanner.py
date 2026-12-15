@@ -240,6 +240,7 @@ async def test_no_spec_anywhere_fails_with_a_clear_message(tmp_path: Path) -> No
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
     assert result.errors and NO_SPEC_MESSAGE in result.errors[0]
+    assert result.failure == "spec"
     assert "/openapi.json" in result.errors[0]  # the hint lists what was tried
     assert result.findings == []
     assert len(api.requests) == len(candidate_spec_urls(TARGET))
@@ -264,6 +265,7 @@ async def test_missing_spec_file_fails(tmp_path: Path) -> None:
     )
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "spec"
     assert "nope.yaml" in result.errors[0]
 
 
@@ -276,6 +278,7 @@ async def test_spec_without_endpoints_fails(tmp_path: Path) -> None:
     engine = ScanEngine(config, persist=False, executor_factory=factory_for(FakeApi()))
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "no_endpoints"
     assert "no endpoints" in result.errors[0]
 
 
@@ -283,6 +286,7 @@ async def test_no_endpoint_left_after_filters_fails(tmp_path: Path) -> None:
     engine, _ = _engine(tmp_path, FakeApi(), scan={"include_endpoints": ["/nothing/*"]})
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "no_endpoints"
     assert "no endpoint left to test" in result.errors[0]
     assert all(c.skipped_reason for c in result.coverage)
 
@@ -320,6 +324,7 @@ async def test_graphql_introspection_failure_fails_the_scan(tmp_path: Path) -> N
     engine = ScanEngine(config, persist=False, executor_factory=factory_for(FakeApi()))
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "spec"
     assert "introspection" in result.errors[0]
 
 
@@ -388,6 +393,7 @@ async def test_authentication_failure_fails_the_scan(tmp_path: Path) -> None:
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
     assert result.errors[0].startswith("authentication failed")
+    assert result.failure == "auth"
     assert api.paths() == ["/auth/login"]  # nothing else was sent
     assert store.load_result(result.id).status is ScanStatus.FAILED
 
@@ -401,7 +407,35 @@ async def test_unreachable_target_fails(tmp_path: Path) -> None:
     engine = ScanEngine(config, persist=False, executor_factory=factory_for(down))
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "target_unreachable"
     assert "unreachable" in result.errors[0]
+
+
+@pytest.mark.parametrize("graphql", [False, True])
+async def test_unreachable_target_without_a_spec_is_not_a_spec_problem(
+    tmp_path: Path, graphql: bool
+) -> None:
+    """Spec probing / introspection against a dead target: target_unreachable."""
+
+    async def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    target: dict[str, Any] = {"base_url": TARGET}
+    if graphql:
+        target["graphql_endpoint"] = "/graphql"
+    config = make_config(target=target)
+    engine = ScanEngine(config, persist=False, executor_factory=factory_for(down))
+    result = await engine.run()
+    assert result.status is ScanStatus.FAILED
+    assert result.failure == "target_unreachable"
+    assert "unreachable" in result.errors[0] or "did not answer" in result.errors[0]
+
+
+async def test_completed_scans_have_no_failure_kind(tmp_path: Path) -> None:
+    engine, _ = _engine(tmp_path, FakeApi(), scan=SQLI_ONLY)
+    result = await engine.run()
+    assert result.status is ScanStatus.COMPLETED
+    assert result.failure is None
 
 
 async def test_rejected_credentials_produce_a_warning(tmp_path: Path) -> None:
@@ -662,6 +696,7 @@ async def test_critical_phase_failure_fails(tmp_path: Path) -> None:
     )
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
+    assert result.failure == "internal"
     assert "internal error in the broken phase" in result.errors[0]
 
 
@@ -869,3 +904,60 @@ def test_apply_triage_never_raises_or_renames() -> None:
         Severity.LOW,
         Confidence.TENTATIVE,
     )
+
+
+async def test_jwt_check_sees_the_live_token_of_a_login_identity(
+    tmp_path: Path,
+) -> None:
+    """The engine wires ``HttpExecutor.current_token`` as the credential lookup,
+    so a token obtained at runtime by a ``login`` identity is tested too."""
+    import base64
+
+    def b64(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+    head = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    body = b64(json.dumps({"sub": "alice"}).encode())
+    live = f"{head}.{body}.{b64(b'not-a-real-signature')}"
+
+    def accepted(token: str) -> bool:
+        if token == live:
+            return True
+        try:  # vulnerable: any alg=none token is accepted
+            raw = token.split(".")[0]
+            return bool(
+                json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))[
+                    "alg"
+                ].lower()
+                == "none"
+            )
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def hook(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path == "/auth/login":
+            return json_response({"access_token": live})
+        if request.url.path == "/me":
+            sent = request.headers.get("x-session", "")
+            if sent.startswith("Token ") and accepted(sent[len("Token ") :]):
+                return json_response({"id": 1, "username": "alice"})
+            return json_response({"error": "unauthorized"}, 401)
+        return None
+
+    login = {
+        "path": "/auth/login",
+        "body": {"username": "alice"},
+        "token_path": "access_token",
+        "header_name": "X-Session",
+        "header_prefix": "Token ",
+    }
+    engine, _ = _engine(
+        tmp_path,
+        FakeApi(hook=hook),
+        auth={"identities": {"default": {"type": "login", "login": login}}},
+        scan={"profiles": ["jwt"]},
+    )
+    result = await engine.run()
+    assert result.status is ScanStatus.COMPLETED, result.errors
+    rules = {(f.rule_id, f.path) for f in result.findings}
+    assert ("jwt.alg_none", "/me") in rules

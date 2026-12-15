@@ -1,11 +1,22 @@
-"""``chaos-kitten serve``: the local web dashboard and its REST API."""
+"""``chaos-kitten serve``: the local web dashboard and its REST API.
+
+The API is protected by a bearer token **by default**, like Jupyter: without
+``--token`` / ``$CHAOS_KITTEN_SERVER_TOKEN`` a random one is generated for the
+run and printed as part of the dashboard link, in the URL *fragment*
+(``http://127.0.0.1:8484/#token=…``). Browsers never send the fragment to the
+server, so the token does not end up in access logs; the dashboard reads it
+once, keeps it in ``sessionStorage`` and removes it from the address bar.
+``--no-token`` turns authentication off, and is only accepted on loopback.
+"""
 
 from __future__ import annotations
 
 import inspect
 import logging
+import secrets
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import quote
 
 import typer
 from rich.text import Text
@@ -20,6 +31,18 @@ from chaos_kitten.exceptions import ChaosKittenError
 TOKEN_ENV = "CHAOS_KITTEN_SERVER_TOKEN"
 DEFAULT_PORT = 8484
 _MIN_TOKEN_LENGTH = 16
+#: Random bytes in a generated token (``secrets.token_urlsafe``: 43 URL-safe characters).
+GENERATED_TOKEN_BYTES = 32
+
+
+def generate_token() -> str:
+    """A fresh random API token (URL-safe, so it can sit in a URL fragment as is)."""
+    return secrets.token_urlsafe(GENERATED_TOKEN_BYTES)
+
+
+def token_url(url: str, token: str) -> str:
+    """``url`` with ``#token=<token>`` (the fragment never reaches the server)."""
+    return f"{url.rstrip('/')}/#token={quote(token, safe='')}"
 
 
 def server_log_level(state: CliState) -> str:
@@ -77,7 +100,9 @@ def serve(
     host: Annotated[
         str,
         typer.Option(
-            "--host", help="Address to bind. Anything but loopback requires --token."
+            "--host",
+            help="Address to bind. Anything but loopback must keep token auth on "
+            "(the default).",
         ),
     ] = "127.0.0.1",
     port: Annotated[
@@ -88,11 +113,20 @@ def serve(
         typer.Option(
             "--token",
             envvar=TOKEN_ENV,
-            help="Require 'Authorization: Bearer <token>' on every API call. Prefer the "
-            "environment variable over the command line.",
+            help="API token ('Authorization: Bearer <token>'). Default: a random token "
+            "for this run, printed in the dashboard link. Prefer the environment "
+            "variable over the command line.",
             show_default=False,
         ),
     ] = None,
+    no_token: Annotated[
+        bool,
+        typer.Option(
+            "--no-token",
+            help="Turn API authentication off (only allowed on a loopback address): "
+            "any program on this machine can then drive the API.",
+        ),
+    ] = False,
     data_dir: Annotated[
         Path | None,
         typer.Option(
@@ -115,23 +149,67 @@ def serve(
         ),
     ] = 2,
 ) -> None:
-    """Start the local web dashboard and REST API (Ctrl+C to stop)."""
+    """Start the local web dashboard and REST API (Ctrl+C to stop).
+
+    A random API token protects the API unless you pass --token (or set
+    $CHAOS_KITTEN_SERVER_TOKEN) or --no-token; open the printed link to sign in.
+    """
     state = get_state(ctx)
     secret = (token or "").strip() or None
     if token is not None and secret is None:
         raise UsageError("--token is empty", hint=f"Check ${TOKEN_ENV}.")
-    if not is_loopback_host(host) and secret is None:
-        raise UsageError(
-            f"refusing to serve on {host!r} without a token: anyone who can reach it could start scans",
-            hint=f'export {TOKEN_ENV}="$(openssl rand -hex 16)" and run this again.',
-        )
+    if no_token:
+        if secret is not None:
+            # Compare by name: typer vendors its own click (and ParameterSource enum).
+            source = ctx.get_parameter_source("token")
+            if getattr(source, "name", None) == "COMMANDLINE":
+                raise UsageError("--token and --no-token cannot be used together")
+            state.warn(f"--no-token given: ignoring ${TOKEN_ENV}")
+            secret = None
+        if not is_loopback_host(host):
+            raise UsageError(
+                f"--no-token is only allowed on a loopback address, not {host!r}: anyone "
+                "who can reach the server could start scans and read their results",
+                hint="Drop --no-token (a random token is generated) or bind to 127.0.0.1.",
+            )
+    generated = secret is None and not no_token
+    if generated:
+        secret = generate_token()
     run = _server_run()
     print_banner(state.err, "dashboard")
     url = display_url(host, port)
-    state.err.print(Text.assemble(("Dashboard: ", "bold"), (url, "bold cyan")))
-    if secret is not None:
+    if generated and secret is not None:
+        # soft_wrap: never break the link, so it stays clickable and copyable.
         state.err.print(
-            Text("API token required (sent as Authorization: Bearer ...).", style="dim")
+            Text.assemble(
+                ("Dashboard: ", "bold"), (token_url(url, secret), "bold cyan")
+            ),
+            soft_wrap=True,
+        )
+        state.err.print(
+            Text(
+                "A random API token was generated for this run; it is in the link's "
+                "#fragment, which the browser never sends to the server. Scripts send it "
+                f"as 'Authorization: Bearer <token>'. Set --token or ${TOKEN_ENV} for a "
+                "stable token, or use --no-token on loopback to turn auth off.",
+                style="dim",
+            )
+        )
+    else:
+        state.err.print(Text.assemble(("Dashboard: ", "bold"), (url, "bold cyan")))
+    if no_token:
+        state.warn(
+            "API authentication is off (--no-token): any program or user on this "
+            "machine can start scans and read their results"
+        )
+    elif not generated and secret is not None:
+        state.err.print(
+            Text(
+                "API token required: the dashboard asks for it once per tab (or open "
+                f"{url}/#token=<your token>); scripts send 'Authorization: Bearer <token>'.",
+                style="dim",
+            ),
+            soft_wrap=True,
         )
         if len(secret) < _MIN_TOKEN_LENGTH:
             state.warn(
@@ -172,4 +250,13 @@ def serve(
     state.err.print(Text("Server stopped.", style="dim"))
 
 
-__all__ = ["DEFAULT_PORT", "TOKEN_ENV", "display_url", "serve", "server_log_level"]
+__all__ = [
+    "DEFAULT_PORT",
+    "GENERATED_TOKEN_BYTES",
+    "TOKEN_ENV",
+    "display_url",
+    "generate_token",
+    "serve",
+    "server_log_level",
+    "token_url",
+]

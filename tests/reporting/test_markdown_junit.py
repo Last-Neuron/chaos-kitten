@@ -182,3 +182,13 @@ def test_junit_case_names_include_parameter() -> None:
     root = junit_of(ScanResult(id="s", target="https://a.example", findings=[f]))
     case = root.find(".//testcase[@classname='chaos_kitten.sqli.error']")
     assert case is not None and case.get("name") == "GET /u [id]"
+
+
+def test_reports_link_to_the_project_repository(result: ScanResult) -> None:
+    """The footer / tool metadata point at the canonical repository."""
+    canonical = "https://github.com/Last-Neuron/chaos-kitten"
+    assert canonical in render(result, "markdown")
+    assert canonical in str(render(result, "sarif"))
+    assert canonical in str(render(result, "html"))
+    for fmt in ("markdown", "sarif", "html"):
+        assert "mdhaarishussain" not in str(render(result, fmt))

@@ -11,6 +11,7 @@ import {
   KeyRound,
   Link2,
   Rocket,
+  Search,
   Shield,
   ShieldAlert,
   Shapes,
@@ -22,6 +23,7 @@ import { useId, useState, type DragEvent, type ReactNode, type SubmitEvent } fro
 import { useNavigate } from "react-router";
 
 import { errorMessage, fieldErrors } from "../api/errors";
+import type { SpecPreview } from "../api/types";
 import { useConfigDefaults, useCreateScan, usePreviewSpec, useProfiles, useServerInfo } from "../api/queries";
 import { PageHeader } from "../components/layout/PageHeader";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
@@ -42,6 +44,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { cn } from "../lib/cn";
 import { formatBytes, formatNumber, hostOf } from "../lib/format";
 import {
+  buildPreviewRequest,
   buildScanRequest,
   destructivePhrase,
   initialScanForm,
@@ -53,8 +56,11 @@ import {
   type SpecMode,
 } from "../lib/scanForm";
 
-const DEMO_TARGET = "http://localhost:5000";
-const DEMO_SPEC_URL = "http://localhost:5000/openapi.yaml";
+/** The bundled lab (`chaos-kitten demo` / `examples/demo_api`) binds 127.0.0.1:5000. */
+const DEMO_TARGET = "http://127.0.0.1:5000";
+
+/** Paths the engine probes when no spec is given (mirrors `WELL_KNOWN_SPEC_PATHS`). */
+const WELL_KNOWN_SPEC_HINT = "/openapi.json, /openapi.yaml, /swagger.json, /v3/api-docs";
 
 /** Which section each validation key lives in (for the error summary). */
 const SECTION_OF: Record<string, string> = {
@@ -197,6 +203,29 @@ function ChecklistItem({ ok, warn = false, label, value }: { ok: boolean; warn?:
   );
 }
 
+/** The checklist line for the spec section. */
+function specSummary(form: ScanFormState, preview: SpecPreview | null, previewFailed: boolean): string {
+  const count = preview ? ` · ${String(preview.endpoints.length)} endpoint${preview.endpoints.length === 1 ? "" : "s"}` : "";
+  switch (form.specMode) {
+    case "auto":
+      if (preview) return `Found ${preview.source ? pathOf(preview.source) : "a spec"}${count}`;
+      return previewFailed ? "Auto-discover (nothing found yet)" : "Auto-discover on the target";
+    case "url":
+      return form.specUrl.trim() ? form.specUrl.trim() + count : "Not set";
+    case "upload":
+    case "paste":
+      return form.specContent ? (form.specFileName || "Pasted spec") + count : "Not set";
+  }
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
 export function NewScanPage() {
   useDocumentTitle("New scan");
   const navigate = useNavigate();
@@ -244,14 +273,11 @@ export function NewScanPage() {
     preview.reset();
   };
 
+  const previewRequest = buildPreviewRequest(form);
   const runPreview = () => {
-    const body =
-      form.specMode === "url"
-        ? { spec_url: form.specUrl.trim(), ...(form.target.trim() ? { base_url: form.target.trim() } : {}) }
-        : { spec_content: form.specContent, ...(form.target.trim() ? { base_url: form.target.trim() } : {}) };
-    preview.mutate(body);
+    if (previewRequest) preview.mutate(previewRequest);
   };
-  const canPreview = form.specMode === "url" ? form.specUrl.trim() !== "" && !clientErrors.specUrl : form.specContent.trim() !== "";
+  const canPreview = previewRequest !== null;
 
   const focusSection = (key: string) => {
     const section = document.getElementById(sectionFor(key));
@@ -295,7 +321,7 @@ export function NewScanPage() {
   };
 
   const fillDemo = () => {
-    updateSpec({ target: DEMO_TARGET, specMode: "url", specUrl: DEMO_SPEC_URL, name: form.name || "Demo lab" });
+    updateSpec({ target: DEMO_TARGET, specMode: "auto", name: form.name || "Demo lab" });
   };
 
   const safetyLabel = form.dryRun ? "Dry run — nothing is sent" : form.destructive ? "Destructive mode ON" : "Safe (non-destructive)";
@@ -321,7 +347,7 @@ export function NewScanPage() {
             }
           >
             <div className="grid gap-4 md:grid-cols-[3fr_2fr]">
-              <Field label="Target URL" required error={errors.target} hint="e.g. http://localhost:5000 or https://staging.example.com/api">
+              <Field label="Target URL" required error={errors.target} hint="e.g. http://127.0.0.1:5000 or https://staging.example.com/api">
                 {(p) => (
                   <input
                     {...p}
@@ -334,7 +360,7 @@ export function NewScanPage() {
                     onChange={(e) => {
                       update({ target: e.target.value });
                     }}
-                    placeholder="http://localhost:5000"
+                    placeholder="http://127.0.0.1:5000"
                   />
                 )}
               </Field>
@@ -360,7 +386,13 @@ export function NewScanPage() {
             step={2}
             icon={FileUp}
             title="API specification"
-            description="OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL. The spec tells the kitten every endpoint and parameter to play with."
+            description={
+              <>
+                Optional. OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL: the spec tells the kitten every endpoint and parameter to play with. Without
+                one, the kitten looks for a spec on the target at well-known URLs ({WELL_KNOWN_SPEC_HINT}, …).
+              </>
+            }
+            actions={<Badge tone="neutral">Optional</Badge>}
           >
             <SegmentedControl<SpecMode>
               label="How to provide the spec"
@@ -369,11 +401,19 @@ export function NewScanPage() {
                 updateSpec({ specMode });
               }}
               options={[
+                { value: "auto", label: "Auto-discover", icon: <Search className="size-4" aria-hidden /> },
                 { value: "url", label: "From URL", icon: <Link2 className="size-4" aria-hidden /> },
                 { value: "upload", label: "Upload file", icon: <FileUp className="size-4" aria-hidden /> },
                 { value: "paste", label: "Paste", icon: <ClipboardPaste className="size-4" aria-hidden /> },
               ]}
             />
+            {form.specMode === "auto" ? (
+              <p className="rounded-xl border border-line bg-surface-2/50 px-4 py-3 text-[13px] text-muted">
+                No spec needed. When the scan starts, the kitten tries <span className="font-mono text-fg">{WELL_KNOWN_SPEC_HINT}</span> and a few
+                more paths on the target (then on its origin) and uses the first spec it can read.{" "}
+                {form.target.trim() ? "Preview to check that one is found." : "Enter the target URL first to preview what it finds."}
+              </p>
+            ) : null}
             {form.specMode === "url" ? (
               <Field label="Spec URL" required error={errors.specUrl} hint="Fetched by the server, inside the scan scope.">
                 {(p) => (
@@ -387,7 +427,7 @@ export function NewScanPage() {
                     onChange={(e) => {
                       updateSpec({ specUrl: e.target.value });
                     }}
-                    placeholder="http://localhost:5000/openapi.yaml"
+                    placeholder="http://127.0.0.1:5000/openapi.yaml"
                   />
                 )}
               </Field>
@@ -428,13 +468,15 @@ export function NewScanPage() {
               >
                 Preview endpoints
               </Button>
-              <span className="text-[13px] text-subtle">Check what the kitten will see before launching.</span>
+              <span className="text-[13px] text-subtle">
+                {form.specMode === "auto" ? "Look for a spec on the target now, as the scan will." : "Check what the kitten will see before launching."}
+              </span>
             </div>
             {preview.isError ? (
               <div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/8 px-4 py-3 text-sm">
                 <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                 <div>
-                  <p className="font-medium">The spec could not be read</p>
+                  <p className="font-medium">{form.specMode === "auto" ? "No spec found on the target" : "The spec could not be read"}</p>
                   <p className="mt-0.5 text-[13px] text-muted">{errorMessage(preview.error)}</p>
                 </div>
               </div>
@@ -711,14 +753,9 @@ export function NewScanPage() {
                 <ChecklistItem ok={!clientErrors.target} label="Target" value={form.target.trim() ? <span className="font-mono">{form.target.trim()}</span> : "Not set"} />
                 <ChecklistItem
                   ok={!clientErrors.specUrl && !clientErrors.specContent}
+                  warn={form.specMode === "auto" && preview.isError}
                   label="Spec"
-                  value={
-                    form.specMode === "url"
-                      ? form.specUrl.trim() || "Not set"
-                      : form.specContent
-                        ? (form.specFileName || "Pasted spec") + (preview.data ? ` · ${preview.data.endpoints.length} endpoints` : "")
-                        : "Not set"
-                  }
+                  value={specSummary(form, preview.data ?? null, preview.isError)}
                 />
                 <ChecklistItem ok={form.profiles.length > 0} label="Profiles" value={`${form.profiles.length} selected · ${form.intensity} intensity`} />
                 <ChecklistItem ok warn={form.destructive} label="Safety" value={<span className={cn(form.destructive && "text-danger")}>{safetyLabel}</span>} />

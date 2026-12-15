@@ -1,8 +1,9 @@
-import { EVENT_TYPES, type EventType, type ScanEvent } from "./types";
+import { ApiError, errorFromResponse, networkError } from "./errors";
+import { EVENT_TYPES, type EventType, type Finding, type ScanEvent } from "./types";
 
 // ---------------------------------------------------------------------------
-// Wire-format parser (WHATWG "server-sent events" interpretation rules).
-// Used by the in-browser mock EventSource and handy for fetch-based readers.
+// Wire-format parser (WHATWG "server-sent events" interpretation rules), fed
+// by the fetch()-based reader below.
 // ---------------------------------------------------------------------------
 
 export interface SseMessage {
@@ -21,7 +22,15 @@ export interface SseParser {
   end(): void;
 }
 
-export function createSseParser(onMessage: (message: SseMessage) => void): SseParser {
+export interface SseParserOptions {
+  /**
+   * Called as soon as a valid `retry:` field is parsed (per the spec it sets
+   * the reconnection time immediately, even in a block without `data:`).
+   */
+  onRetry?: (ms: number) => void;
+}
+
+export function createSseParser(onMessage: (message: SseMessage) => void, options: SseParserOptions = {}): SseParser {
   let buffer = "";
   let data: string[] = [];
   let eventType = "";
@@ -71,7 +80,10 @@ export function createSseParser(onMessage: (message: SseMessage) => void): SsePa
         if (!value.includes("\u0000")) lastId = value;
         break;
       case "retry":
-        if (/^\d+$/.test(value)) retry = Number(value);
+        if (/^\d+$/.test(value)) {
+          retry = Number(value);
+          options.onRetry?.(retry);
+        }
         break;
       default:
         break; // unknown fields are ignored
@@ -122,6 +134,26 @@ export function formatSseEvent(event: { seq: number; type: string; data: unknown
 const KNOWN_TYPES = new Set<string>(EVENT_TYPES);
 
 /**
+ * `finding` events carry the Finding without `evidence.exchanges` and
+ * `evidence.baseline` (they can be large); give them the full shape so the
+ * UI can treat live and stored findings alike.
+ */
+function normalizeFinding(data: object): Finding {
+  const finding = data as Finding;
+  const raw = (finding as { evidence?: unknown }).evidence;
+  const evidence = typeof raw === "object" && raw !== null ? (raw as Partial<Finding["evidence"]>) : {};
+  return {
+    ...finding,
+    evidence: {
+      summary: typeof evidence.summary === "string" ? evidence.summary : "",
+      matched: Array.isArray(evidence.matched) ? evidence.matched : [],
+      exchanges: Array.isArray(evidence.exchanges) ? evidence.exchanges : [],
+      baseline: evidence.baseline ?? null,
+    },
+  };
+}
+
+/**
  * Decode the JSON `data:` payload of one SSE message into a `ScanEvent`.
  * Returns `null` for anything malformed (never throws): a broken event must
  * not take down the live view.
@@ -140,7 +172,11 @@ export function parseScanEventData(raw: string, lastEventId = "", fallbackType =
   let seq = typeof obj.seq === "number" ? obj.seq : Number.NaN;
   if (!Number.isFinite(seq) && /^\d+$/.test(lastEventId)) seq = Number(lastEventId);
   if (!Number.isFinite(seq)) return null;
-  const data = typeof obj.data === "object" && obj.data !== null ? obj.data : {};
+  let data: object = typeof obj.data === "object" && obj.data !== null ? obj.data : {};
+  if (type === "finding") {
+    if (typeof (data as { id?: unknown }).id !== "string") return null;
+    data = normalizeFinding(data);
+  }
   return {
     seq,
     scan_id: typeof obj.scan_id === "string" ? obj.scan_id : "",
@@ -151,70 +187,88 @@ export function parseScanEventData(raw: string, lastEventId = "", fallbackType =
 }
 
 // ---------------------------------------------------------------------------
-// Live stream over EventSource with dedupe + manual reconnect
+// Live stream over fetch() (Authorization header, Last-Event-ID resume)
 // ---------------------------------------------------------------------------
 
-/** The subset of `EventSource` we rely on (lets tests and the mock plug in). */
-export interface EventSourceLike {
-  readonly readyState: number;
-  onopen: ((this: EventSourceLike, ev: Event) => unknown) | null;
-  onerror: ((this: EventSourceLike, ev: Event) => unknown) | null;
-  addEventListener(type: string, listener: (ev: MessageEvent<string>) => void): void;
-  close(): void;
-}
-
-export type EventSourceFactory = (url: string) => EventSourceLike;
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type StreamStatus = "connecting" | "open" | "reconnecting" | "closed" | "error";
 
 export interface ScanEventStreamOptions {
-  /** Builds the stream URL; `after` is the last seen sequence number. */
-  url: (after: number | null) => string;
-  factory: EventSourceFactory;
+  /** URL of `/api/v1/scans/{id}/events` (never carries credentials). */
+  url: string;
+  fetch: FetchLike;
+  /** Extra request headers, read on every (re)connect so a new token applies at once. */
+  headers?: () => Record<string, string>;
   onEvent: (event: ScanEvent) => void;
   onStatus?: (status: StreamStatus) => void;
-  /** Manual reconnect attempts after the browser gives up (default 8). */
+  /** The server answered 401: the token is missing or wrong (no retries). */
+  onUnauthorized?: (error: ApiError) => void;
+  /** Terminal failure (non-retryable status, or retries exhausted). */
+  onError?: (error: ApiError) => void;
+  /** Reconnect attempts in a row without receiving a new event (default 8). */
   maxRetries?: number;
-  /** First backoff delay in ms (doubles, capped at 15 s). */
+  /** First backoff delay in ms after an error (doubles, capped at 15 s). */
   baseDelayMs?: number;
+  /** Reconnection delay after a clean end of stream, until the server sends `retry:` (default 3000). */
+  retryMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
 
-const CLOSED = 2;
+const MAX_BACKOFF_MS = 15_000;
+const STREAM_TYPE = "text/event-stream";
+
+/** Statuses worth retrying: the server or a proxy may recover. */
+function retryable(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
 
 /**
- * Subscribes to `/api/v1/scans/{id}/events`.
+ * Follows `/api/v1/scans/{id}/events` with `fetch()` instead of
+ * `EventSource`, so the API token travels in the `Authorization` header and
+ * never in a URL (where it would land in history, logs and proxies).
  *
- * * Listens to every named event type (the server sends `event: <type>`, so
- *   `onmessage` alone would never fire) plus unnamed messages.
- * * Drops events whose `seq` it has already seen (history replay after a
- *   reconnect overlaps with what we have).
- * * Closes itself on `scan.finished` — otherwise EventSource would
- *   reconnect forever once the server ends the stream.
- * * While the browser auto-reconnects it sends `Last-Event-ID` itself; if
- *   the browser gives up (`readyState === CLOSED`, e.g. the server restarted
- *   and briefly returned 5xx) we reconnect with `?after=<seq>` and backoff.
+ * Same semantics as `EventSource`:
+ *
+ * * parses the wire format with {@link createSseParser}, honours `retry:`;
+ * * reconnects after the stream ends or the network drops, sending
+ *   `Last-Event-ID: <last seq>` so the server replays only what was missed;
+ * * drops events whose `seq` it has already seen.
+ *
+ * Plus what the dashboard needs:
+ *
+ * * stops for good after `scan.finished`, on `204 No Content` (the scan is
+ *   over and nothing is left to replay) and on non-retryable errors
+ *   (401 → `onUnauthorized`, 404 …);
+ * * exponential backoff on errors, giving up after `maxRetries` reconnects
+ *   in a row that brought no new event.
  */
 export class ScanEventStream {
-  private source: EventSourceLike | null = null;
   private lastSeq = 0;
-  private retries = 0;
+  private failures = 0;
   private timer: unknown = null;
+  private controller: AbortController | null = null;
+  private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private stopped = false;
-  private readonly opts: Required<Omit<ScanEventStreamOptions, "onStatus">> &
-    Pick<ScanEventStreamOptions, "onStatus">;
+  private retryMs: number;
+  private readonly opts: Required<
+    Omit<ScanEventStreamOptions, "onStatus" | "onUnauthorized" | "onError" | "headers">
+  > &
+    Pick<ScanEventStreamOptions, "onStatus" | "onUnauthorized" | "onError" | "headers">;
 
   constructor(options: ScanEventStreamOptions) {
     this.opts = {
       maxRetries: 8,
       baseDelayMs: 1000,
+      retryMs: 3000,
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (handle) => {
         clearTimeout(handle as ReturnType<typeof setTimeout>);
       },
       ...options,
     };
+    this.retryMs = this.opts.retryMs;
   }
 
   get lastSequence(): number {
@@ -223,7 +277,7 @@ export class ScanEventStream {
 
   start(): this {
     this.stopped = false;
-    this.connect();
+    void this.connect();
     return this;
   }
 
@@ -233,66 +287,166 @@ export class ScanEventStream {
       this.opts.clearTimer(this.timer);
       this.timer = null;
     }
-    this.source?.close();
-    this.source = null;
+    this.controller?.abort();
+    this.controller = null;
+    void this.reader?.cancel().catch(() => undefined);
+    this.reader = null;
+  }
+
+  /** `close()` may run while a fetch or read is pending; a method call is re-read after every `await`. */
+  private isStopped(): boolean {
+    return this.stopped;
   }
 
   private setStatus(status: StreamStatus): void {
+    if (!this.stopped || status === "closed") this.opts.onStatus?.(status);
+  }
+
+  private finish(status: "closed" | "error", error?: ApiError): void {
+    this.close();
+    if (error) this.opts.onError?.(error);
     this.opts.onStatus?.(status);
   }
 
-  private connect(): void {
-    this.setStatus(this.retries === 0 ? "connecting" : "reconnecting");
-    const source = this.opts.factory(this.opts.url(this.lastSeq > 0 ? this.lastSeq : null));
-    this.source = source;
+  private schedule(delay: number): void {
+    this.setStatus("reconnecting");
+    this.timer = this.opts.setTimer(() => {
+      this.timer = null;
+      if (!this.stopped) void this.connect();
+    }, delay);
+  }
 
-    const handle = (ev: MessageEvent<string>, fallbackType: string) => {
-      if (this.stopped || this.source !== source) return;
-      const event = parseScanEventData(ev.data, ev.lastEventId, fallbackType);
-      if (!event || event.seq <= this.lastSeq) return;
-      this.lastSeq = event.seq;
-      this.opts.onEvent(event);
-      if (event.type === "scan.finished") {
-        this.close();
-        this.setStatus("closed");
-      }
-    };
-
-    for (const type of EVENT_TYPES) {
-      source.addEventListener(type, (ev) => {
-        handle(ev, type);
-      });
+  /** After an error: exponential backoff; gives up after `maxRetries` attempts in a row. */
+  private retryAfterError(error: ApiError): void {
+    if (this.stopped) return;
+    if (this.failures >= this.opts.maxRetries) {
+      this.finish("error", error);
+      return;
     }
-    source.addEventListener("message", (ev) => {
-      handle(ev, "");
-    });
+    const delay = Math.min(this.opts.baseDelayMs * 2 ** this.failures, MAX_BACKOFF_MS);
+    this.failures += 1;
+    this.schedule(delay);
+  }
 
-    source.onopen = () => {
-      if (this.stopped || this.source !== source) return;
-      this.retries = 0;
-      this.setStatus("open");
+  private async connect(): Promise<void> {
+    if (this.stopped) return;
+    this.setStatus(this.lastSeq === 0 && this.failures === 0 ? "connecting" : "reconnecting");
+    const controller = new AbortController();
+    this.controller = controller;
+    const headers: Record<string, string> = {
+      Accept: STREAM_TYPE,
+      "Cache-Control": "no-cache",
+      ...(this.opts.headers?.() ?? {}),
     };
+    if (this.lastSeq > 0) headers["Last-Event-ID"] = String(this.lastSeq);
 
-    source.onerror = () => {
-      if (this.stopped || this.source !== source) return;
-      if (source.readyState !== CLOSED) {
-        // The browser is retrying on its own (and will send Last-Event-ID).
-        this.setStatus("reconnecting");
-        return;
+    let response: Response;
+    try {
+      response = await this.opts.fetch(this.opts.url, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+    } catch (cause) {
+      if (this.isStopped() || controller.signal.aborted) return;
+      this.retryAfterError(networkError(cause));
+      return;
+    }
+    if (this.isStopped() || this.controller !== controller) {
+      void response.body?.cancel().catch(() => undefined);
+      return;
+    }
+    if (response.status === 204) {
+      // The scan is over and every event was delivered: nothing will ever come.
+      this.finish("closed");
+      return;
+    }
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      const error = errorFromResponse(response.status, response.statusText, text);
+      if (error.isUnauthorized) {
+        this.opts.onUnauthorized?.(error);
+        this.finish("error", error);
+      } else if (retryable(response.status)) {
+        this.retryAfterError(error);
+      } else {
+        this.finish("error", error);
       }
-      source.close();
-      this.source = null;
-      if (this.retries >= this.opts.maxRetries) {
-        this.setStatus("error");
-        return;
+      return;
+    }
+    const type = response.headers.get("Content-Type") ?? "";
+    if (!type.toLowerCase().startsWith(STREAM_TYPE) || !response.body) {
+      void response.body?.cancel().catch(() => undefined);
+      this.retryAfterError(
+        new ApiError(response.status, "invalid_response", `Expected an event stream, got ${type || "no content type"}.`),
+      );
+      return;
+    }
+
+    this.setStatus("open");
+    const received = await this.read(response.body, controller);
+    if (this.isStopped() || this.controller !== controller) return;
+    this.controller = null;
+    if (received.error) {
+      this.retryAfterError(received.error);
+    } else if (received.fresh) {
+      // A clean end after progress: reconnect like EventSource does.
+      this.failures = 0;
+      this.schedule(this.retryMs);
+    } else {
+      // Ended without delivering anything new: back off so a server that
+      // keeps closing right away is not hammered.
+      this.retryAfterError(new ApiError(0, "network", "The event stream ended without new events."));
+    }
+  }
+
+  /** Pump one response body through the parser; reports whether new events arrived. */
+  private async read(
+    body: ReadableStream<Uint8Array>,
+    controller: AbortController,
+  ): Promise<{ fresh: boolean; error?: ApiError }> {
+    const reader = body.getReader();
+    this.reader = reader;
+    const decoder = new TextDecoder();
+    let fresh = false;
+    const parser = createSseParser(
+      (message) => {
+        if (this.stopped || this.controller !== controller) return;
+        const event = parseScanEventData(message.data, message.id, message.event === "message" ? "" : message.event);
+        if (!event || event.seq <= this.lastSeq) return;
+        this.lastSeq = event.seq;
+        fresh = true;
+        this.failures = 0;
+        this.opts.onEvent(event);
+        if (event.type === "scan.finished") this.finish("closed");
+      },
+      {
+        onRetry: (ms) => {
+          this.retryMs = ms;
+        },
+      },
+    );
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || this.stopped) break;
+        parser.push(decoder.decode(value, { stream: true }));
       }
-      const delay = Math.min(this.opts.baseDelayMs * 2 ** this.retries, 15_000);
-      this.retries += 1;
-      this.setStatus("reconnecting");
-      this.timer = this.opts.setTimer(() => {
-        this.timer = null;
-        if (!this.stopped) this.connect();
-      }, delay);
-    };
+      parser.push(decoder.decode());
+      parser.end();
+      return { fresh };
+    } catch (cause) {
+      if (this.stopped) return { fresh };
+      return { fresh, error: networkError(cause) };
+    } finally {
+      if (this.reader === reader) this.reader = null;
+      try {
+        reader.releaseLock();
+      } catch {
+        /* a read may still be pending after cancel(); the stream is gone anyway */
+      }
+    }
   }
 }

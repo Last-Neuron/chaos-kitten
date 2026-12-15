@@ -20,7 +20,7 @@ from chaos_kitten.models.http import (
     ResponseRecord,
 )
 from chaos_kitten.reporting._redact import mask_body, mask_header_value
-from chaos_kitten.reporting._text import Excerpt, excerpt, neutralize
+from chaos_kitten.reporting._text import Excerpt, excerpt, json_text, neutralize
 from chaos_kitten.reporting.poc import serialize_spec_body
 
 __all__ = ["ExchangeText", "exchange_text"]
@@ -83,7 +83,7 @@ def _pretty_json(body: str, response: ResponseRecord, focus: Sequence[str]) -> s
     if not response.is_json or response.body_truncated or len(body) > _PRETTY_JSON_MAX:
         return body
     try:
-        pretty = json.dumps(json.loads(body), indent=2, ensure_ascii=False)
+        pretty = json_text(json.loads(body), indent=2)
     except (ValueError, RecursionError):
         return body
     low_raw, low_pretty = body.lower(), pretty.lower()

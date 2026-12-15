@@ -46,14 +46,42 @@ describe("liveReducer", () => {
     expect(state.currentPhase).toBe("planning");
   });
 
-  it("inserts optional phases before finalize and records phase errors", () => {
+  it("inserts optional phases after the running core phases and records phase errors", () => {
     const state = fold([
-      makeEvent("phase.started", 1, { phase: "fuzz", total: 50 }),
-      makeEvent("phase.finished", 2, { phase: "fuzz", duration_s: 3, error: "budget exhausted" }),
+      makeEvent("phase.started", 1, { phase: "discovery" }),
+      makeEvent("phase.finished", 2, { phase: "discovery", duration_s: 0.2, endpoints: 20, skipped: 0 }),
+      makeEvent("phase.started", 3, { phase: "baseline" }),
+      makeEvent("phase.finished", 4, { phase: "baseline", duration_s: 1 }),
+      makeEvent("phase.started", 5, { phase: "planning" }),
+      makeEvent("phase.finished", 6, { phase: "planning", duration_s: 0.1, attack_cases: 300 }),
+      makeEvent("phase.started", 7, { phase: "active" }),
+      makeEvent("phase.finished", 8, { phase: "active", duration_s: 30 }),
+      makeEvent("phase.started", 9, { phase: "fuzz" }),
+      makeEvent("phase.finished", 10, { phase: "fuzz", duration_s: 3, error: "budget exhausted" }),
     ]);
     const names = state.phases.map((p) => p.name);
-    expect(names.indexOf("fuzz")).toBe(names.indexOf("finalize") - 1);
+    expect(names).toEqual(["discovery", "baseline", "planning", "active", "fuzz"]);
+    expect(names).not.toContain("finalize");
     expect(state.phases.find((p) => p.name === "fuzz")).toMatchObject({ status: "error", error: "budget exhausted" });
+  });
+
+  it("shows the engine's triage phase only when it runs (no phantom phase stays pending)", () => {
+    const base = fold([makeEvent("phase.started", 1, { phase: "active" })]);
+    expect(base.phases.map((p) => p.name)).toEqual(["discovery", "baseline", "planning", "active"]);
+    const triaged = liveReducer(base, makeEvent("phase.started", 2, { phase: "triage" }));
+    expect(triaged.phases.map((p) => p.name).at(-1)).toBe("triage");
+  });
+
+  it("marks a cancelled phase and finishes every running phase on scan.finished", () => {
+    const state = fold([
+      makeEvent("phase.started", 1, { phase: "active" }),
+      makeEvent("phase.finished", 2, { phase: "active", duration_s: 4, cancelled: true }),
+      makeEvent("phase.started", 3, { phase: "triage" }),
+      makeEvent("scan.finished", 4, { status: "cancelled", stats: makeStats(), findings: 2, max_severity: "high", errors: [] }),
+    ]);
+    expect(state.phases.find((p) => p.name === "active")).toMatchObject({ status: "error", error: "cancelled" });
+    expect(state.phases.some((p) => p.status === "running")).toBe(false);
+    expect(state.finished?.status).toBe("cancelled");
   });
 
   it("is complete after scan.finished", () => {
@@ -80,6 +108,20 @@ describe("describeEvent / filterActivity", () => {
     makeEvent("log", 5, { level: "debug", message: "noise" }),
     makeEvent("scan.finished", 6, { status: "failed", stats: makeStats() }),
   ].map(describeEvent);
+
+  it("does not claim zero endpoints from scan.started (the engine sends 0 before discovery)", () => {
+    const started = describeEvent(
+      makeEvent("scan.started", 1, { target: "http://127.0.0.1:5000", name: null, spec: null, endpoints: 0, profiles: ["a"], dry_run: true }),
+    );
+    expect(started.detail).not.toMatch(/0 endpoints/);
+    expect(started.detail).toMatch(/dry run/);
+    const discovered = describeEvent(makeEvent("phase.finished", 2, { phase: "discovery", duration_s: 0.4, endpoints: 20, skipped: 1 }));
+    expect(discovered.detail ?? discovered.message).toMatch(/20 endpoints/);
+    const planned = describeEvent(makeEvent("phase.finished", 3, { phase: "planning", duration_s: 0.1, attack_cases: 312 }));
+    expect(planned.detail ?? planned.message).toMatch(/312 attack cases/);
+    const cancelled = describeEvent(makeEvent("phase.finished", 4, { phase: "active", duration_s: 2, cancelled: true }));
+    expect(cancelled).toMatchObject({ kind: "warning", detail: "cancelled" });
+  });
 
   it("writes human-readable lines", () => {
     expect(items[0]).toMatchObject({ kind: "phase", message: "Scan started against http://localhost:5000", detail: "20 endpoints · 2 profiles" });

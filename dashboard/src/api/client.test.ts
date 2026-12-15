@@ -38,12 +38,57 @@ describe("ApiClient URLs", () => {
     expect(calls[0]?.url).toBe("/api/v1/scans/a%2Fb/findings/f%201");
   });
 
-  it("puts the token on the SSE URL because EventSource cannot send headers", () => {
-    let token: string | null = null;
-    const api = new ApiClient({ getToken: () => token });
-    expect(api.eventsUrl("s1")).toBe("/api/v1/scans/s1/events");
-    token = "s3cret";
-    expect(api.eventsUrl("s1", 42)).toBe("/api/v1/scans/s1/events?after=42&token=s3cret");
+  it("never puts the token on the event-stream URL", () => {
+    const api = new ApiClient({ getToken: () => "s3cret" });
+    expect(api.eventsUrl("s 1")).toBe("/api/v1/scans/s%201/events");
+  });
+});
+
+describe("ApiClient.streamEvents", () => {
+  const sse = (text: string) =>
+    new Response(text, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+
+  it("follows events with fetch() and sends the token as a bearer header", async () => {
+    let token: string | null = "t1";
+    const body = `retry: 3000\n\nid: 1\nevent: log\ndata: ${JSON.stringify({
+      seq: 1,
+      scan_id: "s1",
+      type: "log",
+      ts: "2026-12-13T10:00:00Z",
+      data: { level: "info", message: "hi" },
+    })}\n\nid: 2\nevent: scan.finished\ndata: ${JSON.stringify({
+      seq: 2,
+      scan_id: "s1",
+      type: "scan.finished",
+      ts: "2026-12-13T10:00:01Z",
+      data: { status: "completed", stats: {} },
+    })}\n\n`;
+    const { fn, calls } = fakeFetch(() => sse(body));
+    const api = new ApiClient({ fetch: fn, getToken: () => token });
+    const seen: number[] = [];
+    const statuses: string[] = [];
+    api.streamEvents("s1", { onEvent: (e) => seen.push(e.seq), onStatus: (s) => statuses.push(s) });
+    await vi.waitFor(() => {
+      expect(statuses.at(-1)).toBe("closed");
+    });
+    expect(seen).toEqual([1, 2]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("/api/v1/scans/s1/events");
+    expect(calls[0]?.url).not.toContain("token");
+    expect(header(calls[0], "Authorization")).toBe("Bearer t1");
+    token = null;
+  });
+
+  it("calls onUnauthorized when the event stream answers 401", async () => {
+    const { fn } = fakeFetch(() => json({ error: { code: "unauthorized", message: "A valid API token is required." } }, 401));
+    const onUnauthorized = vi.fn();
+    const api = new ApiClient({ fetch: fn, getToken: () => "wrong", onUnauthorized });
+    const statuses: string[] = [];
+    api.streamEvents("s1", { onEvent: () => undefined, onStatus: (s) => statuses.push(s) });
+    await vi.waitFor(() => {
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    });
+    expect(statuses.at(-1)).toBe("error");
   });
 });
 
@@ -162,6 +207,16 @@ describe("errorFromResponse", () => {
     expect(errorFromResponse(401, "", "").message).toMatch(/requires an API token/);
   });
 
+  it("maps statuses without an envelope like the server does; 403 never asks for a token", () => {
+    const forbidden = errorFromResponse(403, "Forbidden", "<html>denied</html>");
+    expect(forbidden.code).toBe("forbidden");
+    expect(forbidden.isUnauthorized).toBe(false);
+    expect(errorFromResponse(413, "", "").code).toBe("payload_too_large");
+    expect(errorFromResponse(429, "", "").code).toBe("too_many_requests");
+    expect(errorFromResponse(503, "", "").code).toBe("unavailable");
+    expect(errorFromResponse(401, "", "").isUnauthorized).toBe(true);
+  });
+
   it("flattens envelope details objects into field errors", () => {
     const err = errorFromResponse(
       422,
@@ -189,7 +244,7 @@ describe("filenames", () => {
   });
 
   it("builds fallback report names with the right extension", () => {
-    expect(reportFilename("abc", "junit")).toBe("chaos-kitten-abc.xml");
+    expect(reportFilename("abc", "junit")).toBe("chaos-kitten-abc.junit.xml");
     expect(reportFilename("abc", "markdown")).toBe("chaos-kitten-abc.md");
     expect(reportFilename("abc", "sarif")).toBe("chaos-kitten-abc.sarif");
   });

@@ -295,3 +295,23 @@ def test_env_var_selects_the_default_root(
     monkeypatch.setenv(DATA_DIR_ENV, str(tmp_path / "from-env"))
     assert RunStore().root == tmp_path / "from-env"
     assert "from-env" in repr(RunStore())
+
+
+def test_lone_surrogates_never_stop_the_store(tmp_path: Path) -> None:
+    """Hostile targets/fuzz payloads can put lone surrogates into results."""
+    store = _store(tmp_path)
+    store.create("s1", make_config())
+    finding = _finding("a").model_copy(update={"payload": "x\ud800y"})
+    result = _result("s1").model_copy(
+        update={"findings": [finding], "api_title": "T\udc00"}
+    )
+    store.save_result(result)
+    store.append_finding("s1", finding)
+    store.append_event(
+        ScanEvent(seq=1, scan_id="s1", type="log", data={"msg": "m\ud801"})
+    )
+    loaded = store.load_result("s1")
+    assert loaded.findings[0].payload == "x\\ud800y"
+    assert loaded.api_title == "T\\udc00"
+    assert store.load_findings("s1")[0].payload == "x\\ud800y"
+    assert store.load_events("s1")[0].data == {"msg": "m\\ud801"}

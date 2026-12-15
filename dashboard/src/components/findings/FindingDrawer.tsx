@@ -72,6 +72,7 @@ export function FindingDrawer({
   onNext: (() => void) | null;
 }) {
   const api = useApi();
+  // Live findings (from the event stream) carry no exchanges: load the stored one.
   const needsDetail = finding !== null && finding.evidence.exchanges.length === 0;
   const detail = useQuery({
     queryKey: ["finding", scanId, finding?.id ?? ""],
@@ -203,7 +204,7 @@ export function FindingDrawer({
               exchange={ex}
               title={exchanges.length > 1 ? `Attack exchange ${i + 1} of ${exchanges.length}` : "Attack exchange"}
               highlight={highlight}
-              baseline={i === 0 ? full.evidence.baseline : null}
+              baseline={i === 0 ? (full.evidence.baseline ?? null) : null}
             />
           ))}
         </Section>

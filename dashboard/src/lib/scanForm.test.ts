@@ -4,6 +4,7 @@ import { ApiError, fieldErrors } from "../api/errors";
 import { curlFromExchange, shellQuote } from "./curl";
 import { splitHighlights } from "./highlight";
 import {
+  buildPreviewRequest,
   buildScanRequest,
   destructivePhrase,
   initialScanForm,
@@ -16,6 +17,7 @@ function validForm(overrides: Partial<ScanFormState> = {}): ScanFormState {
   return {
     ...initialScanForm(["sql-injection", "xss-reflected"]),
     target: "http://localhost:5000/",
+    specMode: "url",
     specUrl: "http://localhost:5000/openapi.yaml",
     ...overrides,
   };
@@ -26,10 +28,21 @@ describe("validateScanForm", () => {
     expect(validateScanForm(validForm())).toEqual({});
   });
 
-  it("explains what is missing", () => {
+  it("explains what is missing (the spec is optional)", () => {
     const errors = validateScanForm(initialScanForm([]));
-    expect(Object.keys(errors).sort()).toEqual(["profiles", "specUrl", "target"]);
+    expect(Object.keys(errors).sort()).toEqual(["profiles", "target"]);
     expect(errors.target).toMatch(/pounce/);
+  });
+
+  it("defaults to auto-discovery, which needs no spec", () => {
+    const form = initialScanForm(["sql-injection"]);
+    expect(form.specMode).toBe("auto");
+    expect(validateScanForm({ ...form, target: "http://127.0.0.1:5000" })).toEqual({});
+  });
+
+  it("requires a spec URL once the user picks the URL mode", () => {
+    expect(validateScanForm(validForm({ specUrl: "" })).specUrl).toMatch(/Enter the URL/);
+    expect(validateScanForm(validForm({ specUrl: "file:///etc/passwd" })).specUrl).toMatch(/absolute http/);
   });
 
   it("rejects non-http URLs and bad limits/domains", () => {
@@ -106,6 +119,13 @@ describe("buildScanRequest", () => {
     expect(req.scan?.goal).toBe("be sneaky");
   });
 
+  it("sends no spec at all in auto mode, so the engine probes the target", () => {
+    const req = buildScanRequest(validForm({ specMode: "auto", specContent: "stale", specUrl: "http://localhost:5000/old.yaml" }));
+    expect(req).not.toHaveProperty("spec_url");
+    expect(req).not.toHaveProperty("spec_content");
+    expect(req.target).toBe("http://localhost:5000");
+  });
+
   it("maps server validation paths back onto form fields", () => {
     const error = new ApiError(422, "validation_error", "Invalid", [
       { loc: ["body", "safety", "max_requests"], msg: "too big" },
@@ -113,6 +133,23 @@ describe("buildScanRequest", () => {
     ]);
     const mapped = Object.fromEntries(Object.entries(fieldErrors(error)).map(([k, v]) => [SERVER_FIELD_MAP[k] ?? k, v]));
     expect(mapped).toEqual({ maxRequests: "too big", target: "unreachable" });
+  });
+});
+
+describe("buildPreviewRequest", () => {
+  it("previews auto-discovery with base_url only", () => {
+    expect(buildPreviewRequest(validForm({ specMode: "auto" }))).toEqual({ base_url: "http://localhost:5000" });
+    expect(buildPreviewRequest(validForm({ specMode: "auto", target: "" }))).toBeNull();
+    expect(buildPreviewRequest(validForm({ specMode: "auto", target: "not a url" }))).toBeNull();
+  });
+
+  it("sends the spec URL or content, with the target as base_url when it is valid", () => {
+    expect(buildPreviewRequest(validForm())).toEqual({ spec_url: "http://localhost:5000/openapi.yaml", base_url: "http://localhost:5000" });
+    expect(buildPreviewRequest(validForm({ specUrl: "nope" }))).toBeNull();
+    expect(buildPreviewRequest(validForm({ specMode: "paste", specContent: "openapi: 3.0.0", target: "" }))).toEqual({
+      spec_content: "openapi: 3.0.0",
+    });
+    expect(buildPreviewRequest(validForm({ specMode: "upload", specContent: "  " }))).toBeNull();
   });
 });
 

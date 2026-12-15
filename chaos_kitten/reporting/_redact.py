@@ -18,6 +18,8 @@ from collections.abc import Callable, Collection
 from typing import Any
 from urllib.parse import unquote_plus
 
+from chaos_kitten.reporting._text import json_text
+
 __all__ = [
     "MASK",
     "auth_scheme",
@@ -273,4 +275,4 @@ def mask_body(body: str, content_type: str, keep: Collection[str] = ()) -> str:
     if not isinstance(doc, (dict, list)):
         return body
     masked, count = redact_json(doc, keep, lambda _kind: MASK)
-    return json.dumps(masked, ensure_ascii=False) if count else body
+    return json_text(masked) if count else body

@@ -7,16 +7,13 @@ re-rendered into any other format (``chaos-kitten report scan.json -f html``).
 
 from __future__ import annotations
 
-import json
-
+from chaos_kitten.models.common import json_safe
 from chaos_kitten.models.scan import ScanResult
+from chaos_kitten.reporting._text import json_text
 
 __all__ = ["render_json"]
 
 
 def render_json(result: ScanResult, *, indent: int | None = 2) -> str:
     """Serialize an already prepared ``result`` as pretty JSON (UTF-8 text)."""
-    return (
-        json.dumps(result.model_dump(mode="json"), indent=indent, ensure_ascii=False)
-        + "\n"
-    )
+    return json_text(json_safe(result).model_dump(mode="json"), indent=indent) + "\n"

@@ -99,7 +99,9 @@ class ServerSettings(BaseModel):
         port: TCP port (``0`` picks a free port; useful in tests).
         token: API token. When set, every ``/api`` route except
             ``/api/v1/health`` requires ``Authorization: Bearer <token>``
-            (the event stream also accepts ``?token=``).
+            (the event stream also accepts the deprecated ``?token=``).
+            ``chaos-kitten serve`` generates a random token unless told
+            otherwise; library users pass their own.
         data_dir: scan history location (``--data-dir`` >
             ``$CHAOS_KITTEN_HOME`` > the per-user data directory).
         max_concurrent_scans: scans running at the same time; more are queued.

@@ -1,4 +1,4 @@
-import type { ApiClient } from "../api/client";
+import { REPORT_EXTENSIONS, type ApiClient } from "../api/client";
 import type { ReportFormat } from "../api/types";
 
 export interface ReportFormatMeta {
@@ -9,12 +9,12 @@ export interface ReportFormatMeta {
 }
 
 export const REPORT_FORMATS: ReportFormatMeta[] = [
-  { format: "html", label: "HTML report", ext: ".html", description: "Self-contained, interactive report to share with your team." },
-  { format: "sarif", label: "SARIF 2.1.0", ext: ".sarif", description: "GitHub code scanning, IDEs and security dashboards." },
-  { format: "json", label: "JSON", ext: ".json", description: "The full scan result for scripts, diffs and baselines." },
-  { format: "markdown", label: "Markdown", ext: ".md", description: "GitHub-friendly summary for PR comments and job summaries." },
-  { format: "junit", label: "JUnit XML", ext: ".xml", description: "CI test reports: one test case per endpoint × rule." },
-  { format: "pdf", label: "PDF", ext: ".pdf", description: "Print-ready report for audits and hand-offs." },
+  { format: "html", label: "HTML report", ext: REPORT_EXTENSIONS.html, description: "Self-contained, interactive report to share with your team." },
+  { format: "sarif", label: "SARIF 2.1.0", ext: REPORT_EXTENSIONS.sarif, description: "GitHub code scanning, IDEs and security dashboards." },
+  { format: "json", label: "JSON", ext: REPORT_EXTENSIONS.json, description: "The full scan result for scripts, diffs and baselines." },
+  { format: "markdown", label: "Markdown", ext: REPORT_EXTENSIONS.markdown, description: "GitHub-friendly summary for PR comments and job summaries." },
+  { format: "junit", label: "JUnit XML", ext: REPORT_EXTENSIONS.junit, description: "CI test reports: one test case per endpoint × rule." },
+  { format: "pdf", label: "PDF", ext: REPORT_EXTENSIONS.pdf, description: "Print-ready report for audits and hand-offs." },
 ];
 
 /**

@@ -28,6 +28,11 @@ export function SpecPreviewPanel({ preview }: { preview: SpecPreview }) {
         {preview.servers.length ? (
           <span className="truncate font-mono text-xs text-subtle sm:ml-auto">{preview.servers.join(", ")}</span>
         ) : null}
+        {preview.source ? (
+          <p className="w-full truncate text-xs text-subtle">
+            Read from <span className="font-mono text-muted">{preview.source}</span>
+          </p>
+        ) : null}
       </div>
       {preview.warnings.length ? (
         <ul className="space-y-1 border-b border-line bg-warn/8 px-4 py-2.5 text-[13px] text-muted">

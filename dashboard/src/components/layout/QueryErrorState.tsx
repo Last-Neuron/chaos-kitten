@@ -45,7 +45,7 @@ export function QueryErrorState({
         compact={compact}
         icon={<KeyRound className="size-6" aria-hidden />}
         title="This server needs an API token"
-        description="It was started with --token. Enter the token to continue."
+        description="Open the link chaos-kitten serve printed (…/#token=…), or enter the token to continue."
         actions={
           <Button
             variant="primary"

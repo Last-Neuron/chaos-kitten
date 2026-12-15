@@ -366,6 +366,17 @@ async def test_target_going_down_halts_the_phase_without_findings() -> None:
     )  # the phase stopped instead of hammering a dead target
 
 
+async def test_one_benign_probe_decides_for_all_lanes_when_the_target_dies() -> None:
+    """Concurrent lanes that lose their connection share one "is it down?" probe."""
+    api = FakeApi(orders="down")
+    result = await _scan(
+        api, level=3, executor={"max_concurrency": 8, "per_host_concurrency": 8}
+    )
+    probes = [w for w in result.warnings if w.startswith("fuzz: the target stopped")]
+    assert len(probes) == 1, probes
+    assert result.status == ScanStatus.INCOMPLETE
+
+
 async def test_dropped_connection_on_one_input_is_noted_not_reported() -> None:
     async def api(request: httpx.Request) -> httpx.Response:
         if (

@@ -40,7 +40,7 @@ import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from chaos_kitten._version import __version__
 from chaos_kitten.config.schema import ChaosKittenConfig
@@ -54,14 +54,16 @@ from chaos_kitten.engine.phases import (
     sends_requests,
 )
 from chaos_kitten.engine.store import RunStore, redact_config
-from chaos_kitten.exceptions import AuthError, ChaosKittenError, ScanError
+from chaos_kitten.exceptions import AuthError, ChaosKittenError, ScanError, SpecError
 from chaos_kitten.http.audit import AuditSink, JsonlAuditSink
 from chaos_kitten.http.executor import HttpExecutor, Interceptor
 from chaos_kitten.llm.base import LLMAssistant
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.scan import (
+    FAILURE_KINDS,
     EndpointCoverage,
+    FailureKind,
     ScanEvent,
     ScanResult,
     ScanStats,
@@ -93,6 +95,26 @@ def config_digest(config: ChaosKittenConfig) -> str:
     """Short SHA-256 of the redacted configuration (identifies equal scan setups)."""
     payload = json.dumps(redact_config(config), sort_keys=True, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def failure_kind(exc: ChaosKittenError) -> FailureKind:
+    """Classify the error that made a scan fail (``ScanResult.failure``).
+
+    Authentication, spec and setup problems (configuration, profiles, data
+    directory, a missing extra) are the user's to fix; a :class:`ScanError`
+    carries its own classification, and an unclassified one is an internal
+    error.
+    """
+    if isinstance(exc, AuthError):
+        return "auth"
+    if isinstance(exc, SpecError):
+        return "spec"
+    if isinstance(exc, ScanError):
+        kind = exc.failure
+        if kind in FAILURE_KINDS:
+            return cast(FailureKind, kind)
+        return "internal"
+    return "config"
 
 
 def _error_text(exc: ChaosKittenError) -> str:
@@ -348,6 +370,7 @@ class ScanEngine:
             message = f"authentication failed: {_error_text(exc)}"
         else:
             message = _error_text(exc)
+        ctx.result.failure = failure_kind(exc)
         ctx.error(message)
 
     async def _setup(self, ctx: EngineContext) -> Unsubscribe | None:

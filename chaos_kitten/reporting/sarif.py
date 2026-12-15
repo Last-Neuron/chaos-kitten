@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -25,7 +24,13 @@ from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.http import Exchange
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.reporting._redact import mask_body, mask_header_value
-from chaos_kitten.reporting._text import excerpt, neutralize, safe_url, shorten
+from chaos_kitten.reporting._text import (
+    excerpt,
+    json_text,
+    neutralize,
+    safe_url,
+    shorten,
+)
 from chaos_kitten.reporting.markdown import PROJECT_URL, md_inline
 from chaos_kitten.reporting.summary import risk_score
 from chaos_kitten.reporting.taxonomy import cwe_number, owasp_ref
@@ -415,9 +420,4 @@ def build_sarif(result: ScanResult, *, spec_text: str | None = None) -> dict[str
 
 def render_sarif(result: ScanResult, *, spec_text: str | None = None) -> str:
     """Serialize :func:`build_sarif` as pretty JSON."""
-    return (
-        json.dumps(
-            build_sarif(result, spec_text=spec_text), indent=2, ensure_ascii=False
-        )
-        + "\n"
-    )
+    return json_text(build_sarif(result, spec_text=spec_text), indent=2) + "\n"

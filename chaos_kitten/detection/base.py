@@ -9,19 +9,21 @@ surface / baselines and send requests through the provided scoped senders; they
 never create their own HTTP clients and never mutate shared state.
 
 Security note: responses and specs are attacker-influenced. Helpers here treat
-them as data (no ``eval``), bound the work they do (similarity is computed on
-truncated text), and build findings whose evidence carries redacted request
-records produced by the executor.
+them as data (no ``eval``), bound the work they do (:func:`similarity` is
+linear-time on capped text, so huge or repetitive bodies cannot stall a scan),
+and build findings whose evidence carries redacted request records produced by
+the executor.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from typing import Any, ClassVar, Final, Literal
 
 from chaos_kitten.config.schema import ChaosKittenConfig
@@ -46,8 +48,9 @@ CredentialLookup = Callable[[str], Awaitable["str | None"]]
 #: Payload budget per intensity (``ctx.max_payloads()``).
 _PAYLOAD_CAPS: Final[dict[str, int]] = {"low": 3, "medium": 10, "high": 10_000}
 
-#: Body length (chars) used when computing response similarity.
-_SIMILARITY_CAP: Final = 20_000
+#: Characters of each body compared by :func:`similarity` (head of the body).
+SIMILARITY_CAP: Final = 64 * 1024
+_TOKEN_RE: Final = re.compile(r"\w+|[^\w\s]")
 
 
 @dataclass
@@ -224,18 +227,30 @@ def is_success(exchange: Exchange | None) -> bool:
     return status is not None and 200 <= status < 300
 
 
-def _normalize(text: str) -> str:
-    return " ".join(text[:_SIMILARITY_CAP].split())
-
-
 def similarity(a: str, b: str) -> float:
-    """Ratio in ``[0, 1]`` of how similar two response bodies are (whitespace-normalized)."""
-    na, nb = _normalize(a), _normalize(b)
-    if not na and not nb:
+    """How similar two response bodies are, in ``[0, 1]``, in linear time.
+
+    The Dice coefficient of the two token multisets (words, numbers and single
+    punctuation characters; whitespace ignored) over the first
+    :data:`SIMILARITY_CAP` characters of each body: ``1.0`` for the same
+    content, about ``1 - k/n`` when ``k`` of ``n`` tokens differ (another
+    record of the same shape, a changed timestamp), and low for a different
+    kind of answer (an error instead of a result). Two empty (or
+    whitespace-only) bodies are identical; an empty body is not similar to a
+    non-empty one.
+
+    Unlike :class:`difflib.SequenceMatcher` (quadratic: tens of seconds on a
+    2 MiB repetitive body) the work is bounded, so a hostile target cannot
+    stall the scan with the responses it chooses.
+    """
+    if a == b:
         return 1.0
-    if not na or not nb:
-        return 0.0
-    return SequenceMatcher(None, na, nb, autojunk=False).ratio()
+    ta = Counter(_TOKEN_RE.findall(a[:SIMILARITY_CAP]))
+    tb = Counter(_TOKEN_RE.findall(b[:SIMILARITY_CAP]))
+    total = sum(ta.values()) + sum(tb.values())
+    if total == 0:
+        return 1.0
+    return 2.0 * sum((ta & tb).values()) / total
 
 
 # --------------------------------------------------------------- target matching
@@ -360,6 +375,7 @@ __all__ = [
     "CredentialLookup",
     "Intensity",
     "PassiveCheck",
+    "SIMILARITY_CAP",
     "SendFn",
     "endpoint_matches_targets",
     "is_success",

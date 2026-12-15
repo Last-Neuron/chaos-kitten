@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.detection.base import CheckContext
 from chaos_kitten.engine.context import EngineContext
+from chaos_kitten.engine.phases.baseline import UNREACHABLE
 from chaos_kitten.exceptions import ChaosKittenError, ScanError, ScopeError, SpecError
 from chaos_kitten.ingest import (
     GRAPHQL_INTROSPECTION_QUERY,
@@ -112,6 +113,7 @@ class DiscoveryPhase:
             raise ScanError(
                 "the API specification describes no endpoints",
                 hint="Check that the spec has paths/operations (or requests, for Postman).",
+                failure="no_endpoints",
             )
         if not endpoints:
             raise ScanError(
@@ -119,6 +121,7 @@ class DiscoveryPhase:
                 "excluded by the scan filters",
                 hint="Review scan.include_endpoints / scan.exclude_endpoints, "
                 "safety.exclude_paths, or enable safety.destructive_mode.",
+                failure="no_endpoints",
             )
         executor = ctx.require_executor()
         ctx.check_ctx = CheckContext(
@@ -129,6 +132,7 @@ class DiscoveryPhase:
             identities=tuple(executor.identities),
             baselines=ctx.baselines,
             send_burst=ctx.send_burst,
+            credential_lookup=executor.current_token,
         )
         ctx.log(
             "info",
@@ -178,6 +182,7 @@ class DiscoveryPhase:
         config = ctx.config
         executor = ctx.require_executor()
         tried: list[str] = []
+        answered_before = sum(executor.stats.by_status.values())
         for url in candidate_spec_urls(config.target.base_url):
             if ctx.should_stop():
                 break
@@ -204,14 +209,21 @@ class DiscoveryPhase:
             ctx.result.spec_source = url
             ctx.log("info", f"found an API specification at {url}")
             return surface
+        silent = bool(tried) and sum(executor.stats.by_status.values()) == answered_before
         raise ScanError(
-            NO_SPEC_MESSAGE,
+            NO_SPEC_MESSAGE
+            + (
+                f" (the target {config.target.base_url} did not answer)"
+                if silent
+                else ""
+            ),
             hint="Tried "
             + ", ".join(tried)
             + ". Pass the spec with --spec (file or URL) "
             "or set target.spec in the configuration."
             if tried
             else "Pass the spec with --spec (file or URL) or set target.spec.",
+            failure="target_unreachable" if silent else "spec",
         )
 
     async def _introspect(self, ctx: EngineContext, endpoint: str) -> ApiSurface:
@@ -228,6 +240,13 @@ class DiscoveryPhase:
         )
         exchange = await executor.send(spec)
         response = exchange.response
+        if response is None and exchange.error_kind in UNREACHABLE:
+            raise ScanError(
+                f"the target is unreachable: GraphQL introspection of {endpoint} "
+                f"failed: {exchange.error or exchange.error_kind.value}",
+                hint="Is the API running? Check target.base_url (and executor.proxy).",
+                failure="target_unreachable",
+            )
         if response is None or not exchange.ok:
             raise SpecError(
                 f"GraphQL introspection of {endpoint} failed: "

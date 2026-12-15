@@ -60,7 +60,19 @@ class ReportError(ChaosKittenError):
 
 
 class ScanError(ChaosKittenError):
-    """A scan could not be started or was aborted."""
+    """A scan could not be started or was aborted.
+
+    ``failure`` optionally classifies the problem for
+    :attr:`chaos_kitten.models.scan.ScanResult.failure`
+    (``"target_unreachable"``, ``"no_endpoints"``, ``"spec"`` …); the engine
+    treats an unclassified :class:`ScanError` as ``"internal"``.
+    """
+
+    def __init__(
+        self, message: str = "", *, hint: str | None = None, failure: str | None = None
+    ) -> None:
+        super().__init__(message, hint=hint)
+        self.failure = failure
 
 
 class LLMError(ChaosKittenError):

@@ -9,9 +9,11 @@ Markdown and ElementTree for XML.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 __all__ = [
@@ -20,6 +22,7 @@ __all__ = [
     "code_segments",
     "excerpt",
     "highlight",
+    "json_text",
     "neutralize",
     "paragraphs",
     "safe_url",
@@ -62,6 +65,22 @@ def neutralize(text: str | None) -> str:
     out = _CONTROL_RE.sub(_visible_escape, out)
     out = _BIDI_RE.sub(_visible_escape, out)
     return _SURROGATE_RE.sub(_visible_escape, out)
+
+
+def json_text(value: Any, *, indent: int | None = None) -> str:
+    """``json.dumps`` keeping non-ASCII text readable, but always UTF-8 encodable.
+
+    Decoded JSON may hold lone UTF-16 surrogates (``"\\ud800"`` escapes in a
+    hostile response or a fuzz payload); those cannot be written as UTF-8, so
+    the text then falls back to ASCII ``\\uXXXX`` escapes, which is also exactly
+    what the executor put on the wire.
+    """
+    text = json.dumps(value, indent=indent, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(value, indent=indent, ensure_ascii=True)
+    return text
 
 
 def xml_safe(text: str | None) -> str:

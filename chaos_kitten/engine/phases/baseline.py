@@ -87,6 +87,7 @@ class BaselinePhase:
                 f"the target {ctx.config.target.base_url} is unreachable: "
                 f"{first.error or first.error_kind.value}",
                 hint="Is the API running? Check target.base_url (and executor.proxy).",
+                failure="target_unreachable",
             )
 
     def _check_credentials(self, ctx: EngineContext) -> None:

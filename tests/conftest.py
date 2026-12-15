@@ -42,7 +42,6 @@ except ImportError:
 # Re-import essential modules required later
 import subprocess
 import time
-import requests
 import json
 import yaml
 from unittest.mock import patch
@@ -58,6 +57,10 @@ def demo_api_server():
     """Start the demo API server for integration tests."""
     if not os.path.exists(DEMO_APP_PATH):
         pytest.skip(f"Demo app not found at {DEMO_APP_PATH}")
+    # Imported lazily: `requests` is not a dependency of Chaos Kitten 1.0, and a
+    # module-level import here broke collection of the whole suite on a clean
+    # `pip install -e ".[dev]"` (only the legacy tests use this fixture).
+    requests = pytest.importorskip("requests")
 
     # Check port availability or existing server
     try:

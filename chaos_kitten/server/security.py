@@ -7,9 +7,13 @@
 
   1. unexpected ``Host`` headers (DNS rebinding) → ``400``;
   2. ``/api`` requests without the bearer token (when one is configured) →
-     ``401``. ``/api/v1/health`` is public; the event stream also accepts
-     ``?token=`` because ``EventSource`` cannot send headers. Checked before
-     any body is read, so anonymous clients cannot make the server buffer;
+     ``401``. ``/api/v1/health`` is public. Checked before any body is read,
+     so anonymous clients cannot make the server buffer. The event stream
+     still accepts ``?token=`` for backwards compatibility with
+     ``EventSource`` clients; that is **deprecated** (tokens in URLs end up
+     in browser history and proxy logs; the dashboard reads the stream with
+     ``fetch()`` and the ``Authorization`` header) and may be removed in a
+     future major version;
   3. oversized request bodies → ``413``;
   4. cross-site state-changing requests (``Origin`` neither this server nor
      an allowed CORS origin) → ``403``.
@@ -56,7 +60,7 @@ SECURITY_HEADERS: Final[tuple[tuple[str, str], ...]] = (
 #: Paths that never need the API token.
 PUBLIC_API_PATHS: Final = frozenset({"/api/v1/health"})
 
-#: The only route that accepts the token as a query parameter.
+#: The only route that accepts the token as a query parameter (deprecated).
 SSE_PATH_RE: Final = re.compile(r"^/api/v1/scans/[^/]+/events$")
 
 _UNSAFE_METHODS: Final = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -174,6 +178,7 @@ class GuardMiddleware:
         self._trusted_hosts = settings.trusted_host_names()
         self._cors_origins = frozenset(settings.cors_origins)
         self._max_body = settings.max_body_bytes
+        self._warned_query_token = False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -312,7 +317,15 @@ class GuardMiddleware:
             query = scope.get("query_string", b"").decode("latin-1")
             for name, value in parse_qsl(query, keep_blank_values=True):
                 if name == "token":
-                    return tokens_match(value, expected)
+                    ok = tokens_match(value, expected)
+                    if ok and not self._warned_query_token:
+                        self._warned_query_token = True
+                        logger.warning(
+                            "a client sent the API token as ?token= (deprecated; tokens "
+                            "in URLs leak into history and logs): send "
+                            "'Authorization: Bearer <token>' instead"
+                        )
+                    return ok
         return False
 
 

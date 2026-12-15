@@ -411,8 +411,10 @@ async def scan_events(
 ) -> Response:
     """Server-Sent Events: history after the cursor, then live events, until ``scan.finished``.
 
-    The cursor is ``Last-Event-ID`` (sent by ``EventSource`` on reconnect),
-    else ``?after=``. With a token, ``?token=`` is accepted on this route.
+    The cursor is the ``Last-Event-ID`` header (sent on reconnect by
+    ``EventSource`` and by the dashboard's ``fetch()`` reader), else
+    ``?after=``. Authenticate with ``Authorization: Bearer``; ``?token=`` is
+    still accepted on this route for ``EventSource`` clients but deprecated.
     """
     cursor = parse_last_event_id(last_event_id)
     if cursor is None:
@@ -508,16 +510,22 @@ async def get_profile(profile_id: str, state: State) -> Response:
 
 @router.post("/specs/preview", response_model=SpecPreview, tags=["specs"])
 async def spec_preview(body: SpecPreviewRequest, state: State) -> SpecPreview:
-    """Parse a spec (text or URL) and list what a scan would test."""
+    """Parse a spec (text or URL) and list what a scan would test.
+
+    With only ``base_url``, look for the spec at the target's well-known
+    locations first (``source`` in the response says where it was found).
+    """
     content = (
         body.spec_content if body.spec_content and body.spec_content.strip() else None
     )
     url = body.spec_url.strip() if body.spec_url and body.spec_url.strip() else None
-    if content is None and url is None:
+    has_base = bool(body.base_url and body.base_url.strip())
+    if content is None and url is None and not has_base:
         raise validation_error(
-            "Provide spec_content or spec_url.", loc=("body", "spec_content")
+            "Provide spec_content or spec_url (or base_url to look for a spec there).",
+            loc=("body", "spec_content"),
         )
-    field = "spec_content" if content is not None else "spec_url"
+    field = "spec_content" if content is not None else "spec_url" if url else "base_url"
     try:
         if content is None and url is not None:
             url = check_http_url(url, field="spec_url")

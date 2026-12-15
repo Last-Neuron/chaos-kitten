@@ -70,6 +70,28 @@ def test_scan_exit_code_matrix(
     assert scan_exit_code(result, fail_on) is expected
 
 
+@pytest.mark.parametrize(
+    ("failure", "errors", "expected"),
+    [
+        ("auth", ["login returned 401"], ExitCode.USAGE),
+        ("spec", ["GraphQL introspection of /graphql returned HTTP 403"], ExitCode.USAGE),
+        ("config", ["a scan with id 'x' already exists"], ExitCode.USAGE),
+        ("target_unreachable", ["the target is unreachable"], ExitCode.INCOMPLETE),
+        ("no_endpoints", ["the API specification describes no endpoints"], ExitCode.INCOMPLETE),
+        ("internal", ["internal error: ValueError: boom"], ExitCode.INCOMPLETE),
+        # the structured kind wins over a misleading message prefix
+        ("internal", ["authentication failed: bug"], ExitCode.INCOMPLETE),
+        ("spec", [], ExitCode.USAGE),
+    ],
+)
+def test_structured_failure_kind_decides_the_exit_code(
+    failure: str, errors: list[str], expected: ExitCode
+) -> None:
+    result = make_result(status=ScanStatus.FAILED, errors=errors)
+    result.failure = failure  # type: ignore[assignment]
+    assert scan_exit_code(result, Severity.LOW) is expected
+
+
 def test_interrupted_flag_wins() -> None:
     assert scan_exit_code(make_result(), None, interrupted=True) is ExitCode.INTERRUPTED
 
@@ -475,3 +497,34 @@ def test_scan_result_json_report_round_trips(
         Path("r/chaos-kitten-report.json").read_text("utf-8")
     )
     assert loaded.findings[0].rule_id == "sqli.error"
+
+
+def test_configured_secrets_are_masked_in_llm_prompts(
+    cli: Cli, fake_engine: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI hands every configured secret to the assistant (masked in prompts)."""
+    import chaos_kitten.llm as llm_module
+
+    seen: dict[str, Any] = {}
+
+    def fake_create_assistant(config: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(llm_module, "create_assistant", fake_create_assistant)
+    fake_engine()
+    result = cli(
+        "scan",
+        "--target",
+        TARGET,
+        "--llm-provider",
+        "anthropic",
+        "--token",
+        "tok-not-real-123",
+        "--header",
+        "X-Api-Key: key-not-real-456",
+    )
+    assert result.exit_code == 0, result.stderr
+    secrets = set(seen["secrets"])
+    assert {"tok-not-real-123", "key-not-real-456"} <= secrets
+    assert seen["allowed_hosts"] == ["127.0.0.1"]

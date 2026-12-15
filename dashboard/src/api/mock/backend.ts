@@ -1,13 +1,15 @@
 /**
- * In-browser mock of the `chaos-kitten serve` REST API (PLAN.md contract).
+ * In-browser mock of the `chaos-kitten serve` REST API (PLAN.md contract,
+ * kept in step with `chaos_kitten/server/routes.py`).
  *
  * Powers `npm run dev:mock`, the static public demo (`npm run build:demo`),
  * screenshots and component tests. It speaks real HTTP semantics through a
  * `fetch`-compatible function (status codes, error envelopes, headers) and
- * real SSE wire format through `MockEventSource`, so the production client
- * code paths are exercised unchanged.
+ * streams the real SSE wire format as a `ReadableStream` response body, so
+ * the production client code paths (including the fetch()-based event
+ * reader) are exercised unchanged.
  */
-import { createSseParser, formatSseEvent, type EventSourceLike, type SseParser } from "../sse";
+import { formatSseEvent } from "../sse";
 import type {
   ConfigDefaults,
   Finding,
@@ -19,9 +21,10 @@ import type {
   SpecPreviewEndpoint,
   SpecPreviewRequest,
 } from "../types";
-import { isTerminalStatus } from "../types";
+import { CONFIDENCES, isTerminalStatus, SCAN_STATUSES, SEVERITIES } from "../types";
 import { maxSeverity } from "./builders";
 import { DEMO_TARGET, DEMO_TITLE, demoSpecPreview } from "./demoLab";
+import { REPORT_EXTENSIONS } from "../client";
 import { renderReport, REPORT_CONTENT_TYPES } from "./reports";
 import { PROFILES, profileSummaries } from "./profiles";
 import { DEFAULT_PROFILE_IDS, demoSeed, initialScans, materialize, scanIdFor } from "./scans";
@@ -68,6 +71,34 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
   });
 }
 
+/** Comma-separated query values (`?severity=high,critical`), lower-cased like the server. */
+function splitParam(value: string | null): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function parseEnumParam(qp: URLSearchParams, name: string, valid: readonly string[]): Set<string> {
+  const values = splitParam(qp.get(name));
+  const bad = values.find((v) => !valid.includes(v));
+  if (bad !== undefined) {
+    const message = `unknown ${name} '${bad}' (choose from ${[...valid].sort().join(", ")})`;
+    throw new HttpError(422, "validation_error", message, [{ loc: ["query", name], msg: message, type: "value_error" }]);
+  }
+  return new Set(values);
+}
+
+/** Hosts that mean "the demo lab" (it binds 127.0.0.1:5000; the docs say localhost:5000). */
+function isDemoHost(url: string): boolean {
+  try {
+    const { hostname, port } = new URL(url);
+    return port === "5000" && (hostname === "localhost" || hostname === "127.0.0.1");
+  } catch {
+    return false;
+  }
+}
+
 function summarize(record: MockScanRecord): ScanSummary {
   const r = record.result;
   return {
@@ -84,9 +115,13 @@ function summarize(record: MockScanRecord): ScanSummary {
   };
 }
 
+/** Same fields as the server's `_finding_matches`. */
 function matchesQuery(f: Finding, q: string): boolean {
-  const hay = [f.title, f.endpoint, f.rule_id, f.parameter, f.category, f.description, ...f.cwe].join(" ").toLowerCase();
-  return hay.includes(q.toLowerCase());
+  const hay = [f.title, f.endpoint, f.rule_id, f.parameter, f.category, f.description, f.profile_id, ...f.cwe, ...f.owasp]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q.trim().toLowerCase());
 }
 
 const CONFIG_DEFAULTS: ConfigDefaults = {
@@ -123,11 +158,15 @@ const CONFIG_DEFAULTS: ConfigDefaults = {
     rate_limit: 10,
     burst: 10,
     timeout: { connect: 5, read: 30, total: 60 },
+    retry: { max_retries: 3, base_backoff: 0.5, max_backoff: 30, max_retry_after: 120, jitter: true },
     max_response_bytes: 2_097_152,
     follow_redirects: false,
     max_redirects: 5,
     verify_tls: true,
+    ca_bundle: null,
     proxy: null,
+    http2: false,
+    user_agent: null,
   },
   llm: {
     provider: "auto",
@@ -263,31 +302,40 @@ function previewFromGraphql(sdl: string): SpecPreview | null {
   return { title: "GraphQL API", version: null, spec_format: "graphql", servers: [], endpoints, warnings: [] };
 }
 
-export function previewSpec(content: string): SpecPreview {
+/** A 422 on one request field, shaped like the server's `validation_error()`. */
+function fieldError(loc: string[], message: string): HttpError {
+  return new HttpError(422, "validation_error", message, [{ loc, msg: message, type: "value_error" }]);
+}
+
+export function previewSpec(content: string, field = "spec_content"): SpecPreview {
   const text = content.trim();
+  const loc = ["body", field];
   if (text.startsWith("{")) {
     let doc: unknown;
     try {
       doc = JSON.parse(text);
     } catch (e) {
-      throw new HttpError(400, "bad_request", `The spec looks like JSON but does not parse: ${(e as Error).message}`);
+      throw fieldError(loc, `the spec looks like JSON but does not parse: ${(e as Error).message}`);
     }
     const obj = doc as Record<string, unknown>;
     if ("openapi" in obj || "swagger" in obj) return previewFromOpenApiJson(obj);
     const schema = (obj.info as { schema?: string } | undefined)?.schema ?? "";
     if (schema.includes("postman") || Array.isArray(obj.item)) return previewFromPostman(obj);
-    throw new HttpError(400, "bad_request", "Unrecognised JSON document: expected an OpenAPI 2/3 spec or a Postman 2.1 collection.");
+    throw fieldError(loc, "unrecognised JSON document: expected an OpenAPI 2/3 spec or a Postman 2.1 collection");
   }
   const yaml = previewFromYaml(text);
   if (yaml) return yaml;
   const gql = previewFromGraphql(text);
   if (gql) return gql;
-  throw new HttpError(400, "bad_request", "Could not detect the spec format (expected OpenAPI 2/3 in JSON or YAML, Postman 2.1, or GraphQL SDL).");
+  throw fieldError(loc, "could not detect the spec format (expected OpenAPI 2/3 in JSON or YAML, Postman 2.1, or GraphQL SDL)");
 }
 
 // ------------------------------------------------------------- the backend
 
 type StreamWriter = { write: (chunk: string) => void; end: () => void };
+
+/** Same rule as the server's guard: only the event stream accepts the (deprecated) `?token=`. */
+const EVENTS_PATH = /^\/api\/v1\/scans\/[^/]+\/events$/;
 
 export class MockBackend {
   readonly scans = new Map<string, MockScanRecord>();
@@ -317,6 +365,10 @@ export class MockBackend {
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     if (init.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
     try {
+      const url = new URL(input, "http://mock.chaos-kitten.local");
+      if ((init.method ?? "GET").toUpperCase() === "GET" && EVENTS_PATH.test(url.pathname)) {
+        return this.eventsResponse(url, init);
+      }
       return this.route(input, init);
     } catch (error) {
       if (error instanceof HttpError) {
@@ -332,13 +384,14 @@ export class MockBackend {
     if (!this.authToken) return;
     const headers = new Headers(init.headers);
     const header = headers.get("Authorization");
-    const token = header?.startsWith("Bearer ") ? header.slice(7) : url.searchParams.get("token");
+    let token = header?.startsWith("Bearer ") ? header.slice(7).trim() : null;
+    if (token === null && EVENTS_PATH.test(url.pathname)) token = url.searchParams.get("token");
     if (token !== this.authToken) throw new HttpError(401, "unauthorized", "A valid API token is required (Authorization: Bearer <token>).");
   }
 
   private record(id: string): MockScanRecord {
     const record = this.scans.get(id);
-    if (!record) throw new HttpError(404, "not_found", `Scan '${id}' not found`);
+    if (!record) throw new HttpError(404, "not_found", `No scan with id '${id}'.`);
     return record;
   }
 
@@ -372,18 +425,21 @@ export class MockBackend {
     }
     if (method === "POST" && path === "/specs/preview") return json(200, this.preview(this.body(init) as SpecPreviewRequest));
     if (method === "GET" && path === "/scans") {
-      const status = qp.get("status") ?? "";
-      const q = (qp.get("q") ?? "").toLowerCase();
+      const statuses = parseEnumParam(qp, "status", SCAN_STATUSES);
+      const q = (qp.get("q") ?? "").trim().toLowerCase();
       const limit = Math.min(Number(qp.get("limit") ?? 50) || 50, 500);
       const offset = Number(qp.get("offset") ?? 0) || 0;
       const all = [...this.scans.values()]
         .map(summarize)
-        .filter((s) => !status || s.status === status)
-        .filter((s) => !q || [s.name, s.target, s.id, s.api_title].join(" ").toLowerCase().includes(q))
+        .filter((s) => statuses.size === 0 || statuses.has(s.status))
+        .filter((s) => !q || [s.id, s.name, s.target, s.api_title, s.spec_source].filter(Boolean).join(" ").toLowerCase().includes(q))
         .sort((a, b) => b.started_at.localeCompare(a.started_at));
       return json(200, { items: all.slice(offset, offset + limit), total: all.length });
     }
-    if (method === "POST" && path === "/scans") return json(202, this.create(this.body(init) as ScanRequest));
+    if (method === "POST" && path === "/scans") {
+      const summary = this.create(this.body(init) as ScanRequest);
+      return json(202, summary, { Location: `/api/v1/scans/${summary.id}` });
+    }
     if ((m = /^\/scans\/([^/]+)$/.exec(path))) {
       const record = this.record(decodeURIComponent(m[1] ?? ""));
       if (method === "GET") return json(200, record.result);
@@ -402,16 +458,16 @@ export class MockBackend {
       return json(202, summarize(record));
     }
     if (method === "GET" && (m = /^\/scans\/([^/]+)\/findings$/.exec(path))) {
+      const severities = parseEnumParam(qp, "severity", SEVERITIES);
+      const confidences = parseEnumParam(qp, "confidence", CONFIDENCES);
+      const categories = new Set(splitParam(qp.get("category")));
       const record = this.record(decodeURIComponent(m[1] ?? ""));
-      const severity = qp.get("severity");
-      const confidence = qp.get("confidence");
-      const category = qp.get("category");
-      const q = qp.get("q");
+      const q = qp.get("q")?.trim();
       const items = record.result.findings.filter(
         (f) =>
-          (!severity || f.severity === severity) &&
-          (!confidence || f.confidence === confidence) &&
-          (!category || f.category === category) &&
+          (severities.size === 0 || severities.has(f.severity)) &&
+          (confidences.size === 0 || confidences.has(f.confidence)) &&
+          (categories.size === 0 || categories.has(f.category.toLowerCase())) &&
           (!q || matchesQuery(f, q)),
       );
       return json(200, { items, total: items.length });
@@ -420,19 +476,22 @@ export class MockBackend {
       const record = this.record(decodeURIComponent(m[1] ?? ""));
       const fid = decodeURIComponent(m[2] ?? "");
       const found = record.result.findings.find((f) => f.id === fid);
-      if (!found) throw new HttpError(404, "not_found", `Finding '${fid}' not found`);
+      if (!found) throw new HttpError(404, "not_found", `No finding '${fid}' in scan ${record.result.id}.`);
       return json(200, found);
     }
     if (method === "GET" && (m = /^\/scans\/([^/]+)\/report$/.exec(path))) {
       const record = this.record(decodeURIComponent(m[1] ?? ""));
-      const format = (qp.get("format") ?? "html") as ReportFormat;
-      if (!(format in REPORT_CONTENT_TYPES)) throw new HttpError(422, "validation_error", `Unknown report format '${format}'`);
+      const format = (qp.get("format") ?? "html").toLowerCase() as ReportFormat;
+      if (!(format in REPORT_CONTENT_TYPES)) throw fieldError(["query", "format"], `Unknown report format '${format}'.`);
       if (format === "pdf") {
-        throw new HttpError(400, "bad_request", "PDF reports need the optional 'pdf' extra: pip install 'chaos-kitten[pdf]'");
+        throw new HttpError(400, "bad_request", "PDF reports need the optional 'pdf' extra. pip install 'chaos-kitten[pdf]'", {
+          hint: "pip install 'chaos-kitten[pdf]'",
+          extra: "pdf",
+        });
       }
-      const ext = { html: "html", json: "json", markdown: "md", sarif: "sarif", junit: "xml" }[format];
-      const filename = `chaos-kitten-${record.result.id}.${ext}`;
-      const disposition = qp.get("inline") === "1" && format === "html" ? "inline" : "attachment";
+      const filename = `chaos-kitten-${record.result.id}${REPORT_EXTENSIONS[format]}`;
+      const inline = ["1", "true", "yes", "on"].includes((qp.get("inline") ?? "").toLowerCase());
+      const disposition = inline && format === "html" ? "inline" : "attachment";
       return new Response(renderReport(record.result, format), {
         status: 200,
         headers: {
@@ -461,18 +520,26 @@ export class MockBackend {
     };
   }
 
-  private preview(body: { spec_content?: string; spec_url?: string; base_url?: string }): SpecPreview {
-    if (body.spec_content?.trim()) return previewSpec(body.spec_content);
+  private preview(body: SpecPreviewRequest): SpecPreview {
+    if (body.spec_content?.trim()) return { ...previewSpec(body.spec_content), source: null };
+    const base = body.base_url?.trim() ? body.base_url.trim() : null;
     if (body.spec_url?.trim()) {
-      const preview = demoSpecPreview(body.base_url?.trim() ? body.base_url : DEMO_TARGET);
-      if (!/localhost:5000|demo/i.test(body.spec_url)) {
-        preview.warnings.push(`Demo mode does not fetch remote specs — showing the demo lab instead of ${body.spec_url}.`);
+      const url = body.spec_url.trim();
+      const preview = demoSpecPreview(base ?? DEMO_TARGET);
+      if (!isDemoHost(url) && !/demo/i.test(url)) {
+        preview.warnings.push(`Demo mode does not fetch remote specs — showing the demo lab instead of ${url}.`);
       }
-      return preview;
+      return { ...preview, source: url };
     }
-    throw new HttpError(422, "validation_error", "Provide spec_content or spec_url", [
-      { loc: ["body", "spec_content"], msg: "Provide spec_content or spec_url", type: "value_error" },
-    ]);
+    if (base) {
+      // Like the server: look for the spec at the target's well-known locations.
+      if (isDemoHost(base)) return { ...demoSpecPreview(base), source: `${base.replace(/\/+$/, "")}/openapi.yaml` };
+      throw fieldError(
+        ["body", "base_url"],
+        `no API specification found on ${base} (tried /openapi.json, /openapi.yaml, /swagger.json, /v3/api-docs, /swagger/v1/swagger.json, /api-docs, /api/openapi.json, /.well-known/openapi.json) (Enter the spec URL, or upload or paste the spec.)`,
+      );
+    }
+    throw fieldError(["body", "spec_content"], "Provide spec_content or spec_url (or base_url to look for a spec there).");
   }
 
   private create(req: ScanRequest): ScanSummary {
@@ -484,8 +551,8 @@ export class MockBackend {
     } catch {
       errors.push({ loc: ["body", "target"], msg: "target must be an absolute http(s) URL", type: "value_error" });
     }
-    if (!req.spec_url && !req.spec_content) {
-      errors.push({ loc: ["body", "spec_url"], msg: "Provide spec_url or spec_content", type: "value_error" });
+    if (req.spec_url && req.spec_content) {
+      errors.push({ loc: ["body"], msg: "Value error, give either spec_url or spec_content, not both", type: "value_error" });
     }
     if (req.safety?.max_requests !== undefined && req.safety.max_requests < 1) {
       errors.push({ loc: ["body", "safety", "max_requests"], msg: "Input should be greater than or equal to 1", type: "greater_than_equal" });
@@ -509,8 +576,14 @@ export class MockBackend {
       passive: req.scan?.passive_checks !== false,
       attackCases: Math.max(24, Math.round(profiles.length * 20.25)),
     });
+    // Without a spec, the engine probes well-known locations (the lab serves /openapi.yaml).
     if (req.spec_url) seed.specSource = req.spec_url;
-    else seed.specSource = "uploaded spec";
+    else if (req.spec_content) {
+      // The server stores an uploaded spec in the scan's run directory.
+      const ext = req.spec_content.trimStart().startsWith("{") ? "json" : "yaml";
+      seed.specSource = `${this.info().data_dir}/scans/${seed.id}/spec.${ext}`;
+    }
+    else seed.specSource = `${base}/openapi.yaml`;
     seed.timeline.specLabel = seed.specSource;
     if (target.host !== new URL(DEMO_TARGET).host) seed.apiTitle = DEMO_TITLE + " (simulated)";
     const record = materialize(seed, this.scheduler);
@@ -520,20 +593,62 @@ export class MockBackend {
 
   // ---------------------------------------------------------------- SSE
 
-  /** Open an event stream; returns an error status or an unsubscribe function. */
-  openStream(rawUrl: string, lastEventId: string, writer: StreamWriter): { status: number } | { close: () => void } {
-    const url = new URL(rawUrl, "http://mock.chaos-kitten.local");
+  /**
+   * `GET /scans/{id}/events` as a streaming `Response`, like the server:
+   * `204` when the scan is over and nothing is left after the cursor
+   * (`Last-Event-ID` header, else `?after=`), otherwise a `text/event-stream`
+   * body that replays history, follows live events and ends after
+   * `scan.finished`. Aborting the request (`init.signal`) unsubscribes.
+   */
+  private eventsResponse(url: URL, init: RequestInit): Response {
+    this.checkAuth(init, url);
     const m = /^\/api\/v1\/scans\/([^/]+)\/events$/.exec(url.pathname);
-    if (!m) return { status: 404 };
-    try {
-      this.checkAuth({}, url);
-    } catch {
-      return { status: 401 };
-    }
-    const record = this.scans.get(decodeURIComponent(m[1] ?? ""));
-    if (!record) return { status: 404 };
-    const afterParam = url.searchParams.get("after");
-    const after = Number(lastEventId !== "" ? lastEventId : (afterParam ?? 0)) || 0;
+    const record = this.record(decodeURIComponent(m?.[1] ?? ""));
+    const lastEventId = new Headers(init.headers).get("Last-Event-ID") ?? "";
+    const after = Number(/^\d+$/.test(lastEventId) ? lastEventId : (url.searchParams.get("after") ?? 0)) || 0;
+    const finished = isTerminalStatus(record.result.status) && !record.live;
+    if (finished && !record.events.some((e) => e.seq > after)) return new Response(null, { status: 204 });
+
+    const encoder = new TextEncoder();
+    let subscription: { close: () => void } | null = null;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        let open = true;
+        const stop = (error?: unknown) => {
+          if (!open) return;
+          open = false;
+          subscription?.close();
+          try {
+            if (error === undefined) controller.close();
+            else controller.error(error);
+          } catch {
+            /* already closed */
+          }
+        };
+        subscription = this.openStream(record, after, {
+          write: (chunk) => {
+            if (open) controller.enqueue(encoder.encode(chunk));
+          },
+          end: () => {
+            stop();
+          },
+        });
+        init.signal?.addEventListener("abort", () => {
+          stop(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      },
+      cancel: () => {
+        subscription?.close();
+      },
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store, no-transform" },
+    });
+  }
+
+  /** Replay `record`'s events after `after`, then follow it live; returns an unsubscribe handle. */
+  openStream(record: MockScanRecord, after: number, writer: StreamWriter): { close: () => void } {
     let closed = false;
     const listener = (event: (typeof record.events)[number]) => {
       if (closed) return;
@@ -546,7 +661,7 @@ export class MockBackend {
       record.listeners.delete(listener);
       if (end) writer.end();
     };
-    writer.write(": connected to chaos-kitten event stream\nretry: 3000\n\n");
+    writer.write(": connected to the chaos-kitten event stream\nretry: 3000\n\n");
     for (const event of record.events) {
       if (event.seq > after) writer.write(formatSseEvent(event));
     }
@@ -563,108 +678,12 @@ export class MockBackend {
   }
 }
 
-// ------------------------------------------------------- MockEventSource
-
-/**
- * EventSource look-alike backed by `MockBackend.openStream`. Bytes go through
- * the real SSE parser, and it follows browser semantics: on stream end it
- * fires `error` with readyState CONNECTING and reconnects with Last-Event-ID.
- */
-export class MockEventSource implements EventSourceLike {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-
-  readyState = MockEventSource.CONNECTING;
-  onopen: EventSourceLike["onopen"] = null;
-  onerror: EventSourceLike["onerror"] = null;
-  readonly url: string;
-
-  private readonly listeners = new Map<string, Set<(ev: MessageEvent<string>) => void>>();
-  private readonly backend: MockBackend;
-  private parser: SseParser | null = null;
-  private stream: { close: () => void } | null = null;
-  private lastEventId = "";
-  private retryMs = 3000;
-  private timer: ReturnType<typeof setTimeout> | null = null;
-
-  constructor(url: string, backend: MockBackend) {
-    this.url = url;
-    this.backend = backend;
-    this.timer = setTimeout(() => {
-      this.connect();
-    }, 30);
-  }
-
-  addEventListener(type: string, listener: (ev: MessageEvent<string>) => void): void {
-    let set = this.listeners.get(type);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(type, set);
-    }
-    set.add(listener);
-  }
-
-  close(): void {
-    this.readyState = MockEventSource.CLOSED;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    this.stream?.close();
-    this.stream = null;
-  }
-
-  private connect(): void {
-    if (this.readyState === MockEventSource.CLOSED) return;
-    this.parser = createSseParser((msg) => {
-      if (this.readyState === MockEventSource.CLOSED) return;
-      this.lastEventId = msg.id;
-      if (msg.retry !== undefined) this.retryMs = msg.retry;
-      const event = new MessageEvent<string>(msg.event, { data: msg.data, lastEventId: msg.id });
-      for (const listener of this.listeners.get(msg.event) ?? []) listener(event);
-    });
-    const parser = this.parser;
-    const result = this.backend.openStream(this.url, this.lastEventId, {
-      write: (chunk) => {
-        // Deliver asynchronously, like network chunks.
-        queueMicrotask(() => {
-          if (this.parser === parser) parser.push(chunk);
-        });
-      },
-      end: () => {
-        queueMicrotask(() => {
-          if (this.parser !== parser || this.readyState === MockEventSource.CLOSED) return;
-          parser.end();
-          this.stream = null;
-          this.readyState = MockEventSource.CONNECTING;
-          this.onerror?.call(this, new Event("error"));
-          this.timer = setTimeout(() => {
-            this.connect();
-          }, this.retryMs);
-        });
-      },
-    });
-    if ("status" in result) {
-      this.readyState = MockEventSource.CLOSED;
-      this.onerror?.call(this, new Event("error"));
-      return;
-    }
-    this.stream = result;
-    this.readyState = MockEventSource.OPEN;
-    this.onopen?.call(this, new Event("open"));
-  }
-}
-
 export interface MockApi {
   backend: MockBackend;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
-  eventSourceFactory: (url: string) => EventSourceLike;
 }
 
 export function createMockApi(options: MockBackendOptions = {}): MockApi {
   const backend = new MockBackend(options);
-  return {
-    backend,
-    fetch: backend.fetch,
-    eventSourceFactory: (url) => new MockEventSource(url, backend),
-  };
+  return { backend, fetch: backend.fetch };
 }

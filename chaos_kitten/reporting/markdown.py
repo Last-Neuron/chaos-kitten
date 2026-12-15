@@ -37,7 +37,7 @@ __all__ = [
 
 #: Hard cap (GitHub PR comments are limited to 65,536 characters).
 MAX_MARKDOWN_CHARS = 60_000
-PROJECT_URL = "https://github.com/mdhaarishussain/chaos-kitten"
+PROJECT_URL = "https://github.com/Last-Neuron/chaos-kitten"
 
 SEVERITY_ICON = {
     "critical": "🔴",

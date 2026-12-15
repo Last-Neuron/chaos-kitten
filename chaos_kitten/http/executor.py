@@ -323,6 +323,26 @@ class HttpExecutor:
     def is_open(self) -> bool:
         return self._client is not None
 
+    async def current_token(self, identity: str) -> str | None:
+        """The live header token of ``identity`` (``None`` if it has none).
+
+        Includes tokens obtained at runtime by ``login`` and
+        ``oauth2_client_credentials`` identities (an expired OAuth2 token is
+        refreshed first). Matches
+        :data:`chaos_kitten.detection.base.CredentialLookup`, so the engine
+        passes it as ``CheckContext.credential_lookup``. Never raises: a failed
+        refresh is logged and answered with ``None``; a closed executor answers
+        with the last known token and refreshes nothing.
+        """
+        if self._client is None:
+            ident = self._auth.get(identity)
+            return ident.current_token() if ident is not None else None
+        try:
+            return await self._auth.current_token(identity, self._auth_send)
+        except AuthError as exc:
+            logger.warning("cannot read the token of identity %r: %s", identity, exc)
+            return None
+
     def set_interceptor(self, fn: Interceptor | None) -> None:
         """Install (or remove) a hook that may modify or veto each request."""
         self._interceptor = fn

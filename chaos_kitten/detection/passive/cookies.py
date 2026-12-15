@@ -3,14 +3,37 @@
 Flags ``Set-Cookie`` responses whose cookies lack ``Secure`` (on HTTPS),
 ``HttpOnly`` or ``SameSite``. Attributed host-wide per missing-attribute set so
 it does not flood the report.
+
+Anti-CSRF cookies of the double-submit pattern (``XSRF-TOKEN``, ``csrftoken``,
+``_csrf``, ``csrf_token`` …) exist to be read by the page's JavaScript, so a
+missing ``HttpOnly`` is *not* reported for them; ``Secure`` and ``SameSite``
+still are.
 """
 
 from __future__ import annotations
+
+import re
+from typing import Final
 
 from chaos_kitten.detection.base import CheckContext, PassiveCheck, make_finding
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange
+
+#: ``csrf`` / ``xsrf`` (optionally followed by ``token``) as a whole name part.
+_CSRF_NAME_RE: Final = re.compile(
+    r"(?:^|[_\-.])(?:csrf|xsrf)(?:[_\-]?token)?(?:$|[_\-.])", re.IGNORECASE
+)
+_COOKIE_PREFIXES: Final = ("__host-", "__secure-")
+
+
+def is_csrf_cookie(name: str) -> bool:
+    """Whether ``name`` is an anti-CSRF token cookie meant to be readable by JS."""
+    low = name.strip().lower()
+    for prefix in _COOKIE_PREFIXES:
+        if low.startswith(prefix):
+            low = low[len(prefix) :]
+    return bool(_CSRF_NAME_RE.search(low[:200]))
 
 
 class InsecureCookiesCheck(PassiveCheck):
@@ -27,7 +50,7 @@ class InsecureCookiesCheck(PassiveCheck):
             attrs = {part.strip().split("=", 1)[0].lower() for part in raw.split(";")}
             name = raw.split("=", 1)[0].strip()
             missing = []
-            if "httponly" not in attrs:
+            if "httponly" not in attrs and not is_csrf_cookie(name):
                 missing.append("HttpOnly")
             if "samesite" not in attrs:
                 missing.append("SameSite")
@@ -68,4 +91,4 @@ class InsecureCookiesCheck(PassiveCheck):
         ]
 
 
-__all__ = ["InsecureCookiesCheck"]
+__all__ = ["InsecureCookiesCheck", "is_csrf_cookie"]

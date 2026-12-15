@@ -1,12 +1,14 @@
 /**
  * Deterministic scan "replay" for the mock backend. A timeline of steps
- * mutates a ScanResult and emits ScanEvents exactly like the engine would
- * (scan.started → phases → findings → scan.finished). Steps in the past run
+ * mutates a ScanResult and emits ScanEvents with the same payloads as the
+ * engine (`chaos_kitten/engine/scanner.py`): scan.started (endpoints: 0) →
+ * discovery / baseline / planning / active / triage phases → findings
+ * (without exchanges) → scan.finished. Steps in the past run
  * synchronously (history for finished scans); future steps are scheduled so
  * a running scan streams live over SSE.
  */
 import type { EndpointCoverage, EventType, Finding, ScanEvent, ScanResult, ScanStatus } from "../types";
-import { countBySeverity, emptyStats, iso, stripExchanges } from "./builders";
+import { countBySeverity, emptyStats, iso, maxSeverity, wireFinding } from "./builders";
 import type { PlannedFinding } from "./demoLab";
 
 export interface MockScanRecord {
@@ -78,18 +80,30 @@ function finish(record: MockScanRecord, status: ScanStatus, ts: number): void {
   refreshStats(record, ts);
   record.currentPhase = null;
   record.live = false;
-  emit(record, "scan.finished", { status, stats: structuredClone(r.stats) }, ts);
+  emit(
+    record,
+    "scan.finished",
+    {
+      status,
+      stats: structuredClone(r.stats),
+      findings: r.findings.length,
+      max_severity: maxSeverity(r.findings),
+      errors: r.errors.slice(0, 5),
+    },
+    ts,
+  );
 }
 
-function phaseStarted(record: MockScanRecord, phase: string, total: number | null, ts: number) {
+function phaseStarted(record: MockScanRecord, phase: string, ts: number) {
   record.currentPhase = phase;
   record.phaseStartedAt = ts;
-  emit(record, "phase.started", { phase, total }, ts);
+  emit(record, "phase.started", { phase }, ts);
 }
 
-function phaseFinished(record: MockScanRecord, phase: string, ts: number, error?: string) {
+/** `extra`: `{error}`, `{cancelled: true}`, discovery `{endpoints, skipped}`, planning `{attack_cases}`. */
+function phaseFinished(record: MockScanRecord, phase: string, ts: number, extra: Record<string, unknown> = {}) {
   const duration_s = Math.round((ts - record.phaseStartedAt) / 10) / 100;
-  emit(record, "phase.finished", error ? { phase, duration_s, error } : { phase, duration_s }, ts);
+  emit(record, "phase.finished", { phase, duration_s, ...extra }, ts);
   record.currentPhase = null;
 }
 
@@ -104,7 +118,7 @@ function addFinding(record: MockScanRecord, finding: Finding, ts: number) {
   const cov = r.coverage.find((c) => c.method === finding.method && c.path === finding.path);
   if (cov) cov.findings += 1;
   refreshStats(record, ts);
-  emit(record, "finding", stripExchanges(finding), ts);
+  emit(record, "finding", wireFinding(finding), ts);
 }
 
 /** Split `total` across `n` buckets deterministically (first buckets get the remainder). */
@@ -126,8 +140,13 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
 
   at(0, (ts) => {
     r.status = "running";
-    emit(record, "scan.started", { target: r.target, endpoints: n, profiles: opts.profiles.length }, ts);
-    phaseStarted(record, "discovery", null, ts);
+    emit(
+      record,
+      "scan.started",
+      { target: r.target, name: r.name, spec: r.spec_source, endpoints: 0, profiles: opts.profiles, dry_run: opts.dryRun === true },
+      ts,
+    );
+    phaseStarted(record, "discovery", ts);
     log(record, "info", `Loading spec from ${opts.specLabel}`, ts);
   });
 
@@ -139,7 +158,7 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
       const message = opts.failure ?? "Scan failed";
       r.errors.push(message);
       log(record, "error", message, ts);
-      phaseFinished(record, "discovery", ts, message);
+      phaseFinished(record, "discovery", ts, { error: message });
     });
     at(1, (ts) => {
       finish(record, "failed", ts);
@@ -151,12 +170,13 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
     r.stats.endpoints = n;
     log(record, "info", `Parsed OpenAPI 3.0 '${r.api_title ?? "API"}' v1.2.0 — ${n} endpoints, 1 security scheme (bearer)`, ts);
     if (opts.dryRun) log(record, "warning", "Dry run: requests are planned and audited but never sent", ts);
-    phaseFinished(record, "discovery", ts);
+    const skipped = opts.coverage.filter((c) => c.skipped_reason).length;
+    phaseFinished(record, "discovery", ts, { endpoints: n - skipped, skipped });
   });
 
   // ---------------------------------------------------------------- baseline
   at(0.03, (ts) => {
-    phaseStarted(record, "baseline", n, ts);
+    phaseStarted(record, "baseline", ts);
   });
   opts.coverage.forEach((cov, i) => {
     at(0.03 + (0.15 * (i + 1)) / n, (ts) => {
@@ -183,7 +203,7 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
 
   // ---------------------------------------------------------------- planning
   at(0.185, (ts) => {
-    phaseStarted(record, "planning", null, ts);
+    phaseStarted(record, "planning", ts);
     for (const c of opts.coverage.filter((x) => x.skipped_reason)) {
       log(record, "info", `Skipping ${c.key}: ${c.skipped_reason ?? ""}`, ts);
     }
@@ -200,12 +220,12 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
       `Planned ${opts.attackCases.toLocaleString("en-US")} attack cases from ${opts.profiles.length} profiles across ${active.length} endpoints (intensity: medium)`,
       ts,
     );
-    phaseFinished(record, "planning", ts);
+    phaseFinished(record, "planning", ts, { attack_cases: opts.attackCases });
   });
 
   // ------------------------------------------------------------------ active
   at(0.22, (ts) => {
-    phaseStarted(record, "active", opts.attackCases, ts);
+    phaseStarted(record, "active", ts);
   });
   const ticks = Math.min(60, Math.max(12, Math.round((D * 0.72) / 600)));
   let lastDone = 0;
@@ -254,7 +274,7 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
     at(stopFrac + 0.002, (ts) => {
       stopped = true;
       log(record, "warning", `Scan cancelled by user — ${lastDone}/${opts.attackCases} attack cases completed`, ts);
-      phaseFinished(record, "active", ts, "cancelled");
+      phaseFinished(record, "active", ts, { cancelled: true });
       finish(record, "cancelled", ts);
     });
     return steps;
@@ -266,11 +286,11 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
       const message = `Request budget exhausted (${(opts.budget ?? r.stats.requests_sent).toLocaleString("en-US")} requests) — ${opts.attackCases - lastDone} attack cases were not run`;
       r.warnings.push(message);
       log(record, "warning", message, ts);
-      phaseFinished(record, "active", ts, "budget exhausted");
-      phaseStarted(record, "finalize", null, ts);
+      phaseFinished(record, "active", ts);
+      phaseStarted(record, "triage", ts);
     });
     at(stopFrac + 0.02, (ts) => {
-      phaseFinished(record, "finalize", ts);
+      phaseFinished(record, "triage", ts);
       finish(record, "incomplete", ts);
     });
     return steps;
@@ -278,12 +298,12 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
 
   at(0.94, (ts) => {
     phaseFinished(record, "active", ts);
-    phaseStarted(record, "finalize", null, ts);
+    phaseStarted(record, "triage", ts);
     const raw = Math.round(r.findings.length * 1.35);
     log(record, "info", `Deduplicated ${raw} raw findings → ${r.findings.length} unique`, ts);
   });
   at(0.99, (ts) => {
-    phaseFinished(record, "finalize", ts);
+    phaseFinished(record, "triage", ts);
   });
   at(1, (ts) => {
     finish(record, "completed", ts);
@@ -319,8 +339,8 @@ export function cancelLive(record: MockScanRecord, scheduler: Scheduler): void {
   record.timers = [];
   const ts = scheduler.now();
   const phase = record.currentPhase;
-  log(record, "warning", "Scan cancelled by user", ts);
-  if (phase) phaseFinished(record, phase, ts, "cancelled");
+  log(record, "warning", "the scan was cancelled; the result is partial", ts);
+  if (phase) phaseFinished(record, phase, ts, { cancelled: true });
   finish(record, "cancelled", ts);
 }
 

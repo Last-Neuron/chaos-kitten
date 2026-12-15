@@ -312,6 +312,15 @@ class Identity:
         """Re-obtain credentials after a 401. Returns True if a retry makes sense."""
         return False
 
+    def current_token(self) -> str | None:
+        """The bare token this identity sends in a header right now, if any.
+
+        ``None`` for identities without a header token (basic auth, cookies,
+        query/cookie API keys, a login that only sets session cookies) and for
+        network identities that have not logged in yet (dry run).
+        """
+        return None
+
 
 class StaticIdentity(Identity):
     """``none``, ``bearer``, ``basic``, ``api_key`` and ``cookie`` identities."""
@@ -322,11 +331,13 @@ class StaticIdentity(Identity):
         query: list[tuple[str, str]] = []
         cookies: list[tuple[str, str]] = []
         self._secrets: list[str] = []
+        self._token: str | None = None
         what = f"credential of identity {name!r}"
         if cfg.type == "bearer" and cfg.token is not None:
             token = _check_header_value(cfg.token.get_secret_value().strip(), what)
             headers.append(("Authorization", f"Bearer {token}"))
             self._secrets.append(token)
+            self._token = token or None
         elif (
             cfg.type == "basic"
             and cfg.username is not None
@@ -345,6 +356,7 @@ class StaticIdentity(Identity):
                 cookies.append((cfg.name, value))
             else:
                 headers.append((cfg.name, value))
+                self._token = value.strip() or None
             self._secrets.append(value)
         elif cfg.type == "cookie":
             for cname, secret in cfg.cookies.items():
@@ -363,6 +375,10 @@ class StaticIdentity(Identity):
 
     async def credentials(self, send: AuthRequester) -> Credentials:
         return self._creds
+
+    def current_token(self) -> str | None:
+        """The ``bearer`` token or header ``api_key`` value."""
+        return self._token
 
 
 class _RefreshingIdentity(Identity):
@@ -498,6 +514,10 @@ class OAuth2ClientCredentialsIdentity(_RefreshingIdentity):
             refreshable=True,
         )
 
+    def current_token(self) -> str | None:
+        """The access token (call :meth:`credentials` first to refresh it)."""
+        return self._token
+
 
 class LoginIdentity(_RefreshingIdentity):
     """Log in with a request; use the returned token and/or session cookies."""
@@ -621,6 +641,10 @@ class LoginIdentity(_RefreshingIdentity):
             jar_origin=self._jar_origin,
         )
 
+    def current_token(self) -> str | None:
+        """The token extracted from the login response (``None``: cookies only)."""
+        return self._token
+
 
 # --------------------------------------------------------------------- manager
 
@@ -692,6 +716,21 @@ class AuthManager:
                 return NO_CREDENTIALS
             raise AuthError(f"unknown identity {name!r}")
         return await ident.credentials(send)
+
+    async def current_token(self, name: str, send: AuthRequester) -> str | None:
+        """The bare header token identity ``name`` currently sends (``None`` if none).
+
+        Goes through :meth:`Identity.credentials` first, so an expired OAuth2
+        token is refreshed exactly as it would be for a real request.
+
+        Raises:
+            AuthError: refreshing the identity's credentials failed.
+        """
+        ident = self._identities.get(name)
+        if ident is None:
+            return None
+        await ident.credentials(send)
+        return ident.current_token()
 
     async def reauthenticate(
         self, name: str, generation: int, send: AuthRequester

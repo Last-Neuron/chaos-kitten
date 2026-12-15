@@ -246,6 +246,7 @@ export function coverage(method: string, path: string, requiresAuth: boolean, sk
     attack_cases: 0,
     findings: 0,
     skipped_reason: skipped,
+    notes: [],
   };
 }
 
@@ -262,6 +263,10 @@ export function maxSeverity(findings: readonly Finding[]): Severity | null {
 }
 
 /** A finding as streamed in `finding` events: no exchanges. */
-export function stripExchanges(f: Finding): Finding {
-  return { ...f, evidence: { ...f.evidence, exchanges: [], baseline: null } };
+/**
+ * A finding as the engine streams it in `finding` events: the evidence keys
+ * `exchanges` and `baseline` are left out entirely (`engine/context.py::finding_event_data`).
+ */
+export function wireFinding(f: Finding): Omit<Finding, "evidence"> & { evidence: Pick<Finding["evidence"], "summary" | "matched"> } {
+  return { ...f, evidence: { summary: f.evidence.summary, matched: [...f.evidence.matched] } };
 }

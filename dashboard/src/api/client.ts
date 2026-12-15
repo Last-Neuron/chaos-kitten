@@ -1,5 +1,5 @@
 import { ApiError, errorFromResponse, networkError } from "./errors";
-import { ScanEventStream, type EventSourceFactory, type StreamStatus } from "./sse";
+import { ScanEventStream, type FetchLike, type StreamStatus } from "./sse";
 import type {
   AttackProfile,
   ConfigDefaults,
@@ -21,17 +21,14 @@ import type {
 
 export const API_PREFIX = "/api/v1";
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 export interface ApiClientOptions {
   /** Origin (or path prefix) of the server; "" = same origin. */
   baseUrl?: string;
   fetch?: FetchLike;
   /** Current API token (read on every request so a new token applies at once). */
   getToken?: () => string | null;
-  /** Called whenever any request comes back 401. */
+  /** Called whenever any request (event streams included) comes back 401. */
   onUnauthorized?: (error: ApiError) => void;
-  eventSourceFactory?: EventSourceFactory;
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -62,17 +59,19 @@ export function filenameFromDisposition(header: string | null): string | null {
   return plain?.[1]?.trim() ?? null;
 }
 
-const REPORT_EXTENSIONS: Record<ReportFormat, string> = {
-  html: "html",
-  json: "json",
-  markdown: "md",
-  sarif: "sarif",
-  junit: "xml",
-  pdf: "pdf",
+/** File extensions per format (`chaos_kitten/reporting/api.py::FORMAT_EXTENSIONS`). */
+export const REPORT_EXTENSIONS: Record<ReportFormat, string> = {
+  html: ".html",
+  json: ".json",
+  markdown: ".md",
+  sarif: ".sarif",
+  junit: ".junit.xml",
+  pdf: ".pdf",
 };
 
+/** The server's report file name (used when `Content-Disposition` is missing). */
 export function reportFilename(scanId: string, format: ReportFormat): string {
-  return `chaos-kitten-${scanId}.${REPORT_EXTENSIONS[format]}`;
+  return `chaos-kitten-${scanId}${REPORT_EXTENSIONS[format]}`;
 }
 
 /**
@@ -85,15 +84,12 @@ export class ApiClient {
   private readonly fetchImpl: FetchLike;
   private readonly getToken: () => string | null;
   private readonly onUnauthorized: ((error: ApiError) => void) | undefined;
-  private readonly eventSourceFactory: EventSourceFactory;
 
   constructor(options: ApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.getToken = options.getToken ?? (() => null);
     this.onUnauthorized = options.onUnauthorized;
-    this.eventSourceFactory =
-      options.eventSourceFactory ?? ((url) => new EventSource(url) as unknown as ReturnType<EventSourceFactory>);
   }
 
   // ------------------------------------------------------------------ core
@@ -229,24 +225,31 @@ export class ApiClient {
     return { blob, filename };
   }
 
-  /** The SSE URL; EventSource cannot set headers, so the token rides as `?token=`. */
-  eventsUrl(id: string, after: number | null = null): string {
-    return this.url(`/scans/${encodeURIComponent(id)}/events`, {
-      after: after ?? undefined,
-      token: this.getToken() ?? undefined,
-    });
+  /** The event-stream URL. It never carries the token (that goes in the Authorization header). */
+  eventsUrl(id: string): string {
+    return this.url(`/scans/${encodeURIComponent(id)}/events`);
   }
 
+  /**
+   * Follow a scan's events with `fetch()` (see {@link ScanEventStream}): the
+   * token is sent as `Authorization: Bearer`, read anew on every reconnect.
+   */
   streamEvents(
     id: string,
     handlers: { onEvent: (event: ScanEvent) => void; onStatus?: (status: StreamStatus) => void },
+    options: { maxRetries?: number; baseDelayMs?: number } = {},
   ): ScanEventStream {
-    const options = {
-      url: (after: number | null) => this.eventsUrl(id, after),
-      factory: this.eventSourceFactory,
+    return new ScanEventStream({
+      url: this.eventsUrl(id),
+      fetch: this.fetchImpl,
+      headers: (): Record<string, string> => {
+        const token = this.getToken();
+        return token ? { Authorization: `Bearer ${token}` } : {};
+      },
       onEvent: handlers.onEvent,
       ...(handlers.onStatus ? { onStatus: handlers.onStatus } : {}),
-    };
-    return new ScanEventStream(options).start();
+      ...(this.onUnauthorized ? { onUnauthorized: this.onUnauthorized } : {}),
+      ...options,
+    }).start();
   }
 }

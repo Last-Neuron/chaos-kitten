@@ -11,6 +11,11 @@ parameter) and merges duplicates into it:
 * severity and confidence are the highest seen;
 * evidence exchanges are merged (primary first, no repeats) and capped at
   :data:`MAX_EXCHANGES_PER_FINDING`; matched indicators and tags are unioned.
+
+Stored findings are always JSON-serializable: lone UTF-16 surrogates (from
+hostile responses or fuzz payloads) are replaced by visible ``\\uXXXX`` escapes
+(:func:`~chaos_kitten.models.common.json_safe`), so one odd string can never
+stop the scan result, the reports or the dashboard from being written.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from typing import Final
 
-from chaos_kitten.models.common import Confidence, Severity
+from chaos_kitten.models.common import Confidence, Severity, json_safe
 from chaos_kitten.models.finding import Evidence, Finding
 
 #: Evidence exchanges kept per finding (keeps reports and scan.json small).
@@ -108,6 +113,7 @@ class FindingSet:
 
     def add(self, finding: Finding) -> tuple[Finding, bool]:
         """Insert or merge ``finding``; returns ``(stored finding, is_new)``."""
+        finding = json_safe(finding)
         current = self._items.get(finding.id)
         if current is None:
             stored = cap_evidence(finding)
@@ -120,7 +126,7 @@ class FindingSet:
     def replace(self, finding: Finding) -> None:
         """Overwrite the stored finding with the same id (e.g. after LLM triage)."""
         if finding.id in self._items:
-            self._items[finding.id] = finding
+            self._items[finding.id] = json_safe(finding)
 
     def get(self, finding_id: str) -> Finding | None:
         return self._items.get(finding_id)

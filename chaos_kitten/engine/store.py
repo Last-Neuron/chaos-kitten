@@ -50,6 +50,7 @@ from chaos_kitten.http.redaction import (
     is_sensitive_header,
     is_sensitive_key,
 )
+from chaos_kitten.models.common import json_safe
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStats, ScanStatus
 
@@ -374,6 +375,7 @@ class RunStore:
         """Atomically (re)write ``scan.json`` and ``summary.json``."""
         directory = self.path(result.id)
         self._mkdir(directory)
+        result = json_safe(result)
         body = result.model_dump_json(indent=None).encode("utf-8")
         summary = ScanSummary.from_result(result).model_dump_json().encode("utf-8")
         with self._lock:
@@ -385,14 +387,16 @@ class RunStore:
         directory = self.path(event.scan_id)
         with self._lock:
             self._mkdir(directory)
-            _append_line(directory / EVENTS_FILE, event.model_dump_json())
+            _append_line(directory / EVENTS_FILE, json_safe(event).model_dump_json())
 
     def append_finding(self, scan_id: str, finding: Finding) -> None:
         """Append one finding to ``findings.jsonl``."""
         directory = self.path(scan_id)
         with self._lock:
             self._mkdir(directory)
-            _append_line(directory / FINDINGS_FILE, finding.model_dump_json())
+            _append_line(
+                directory / FINDINGS_FILE, json_safe(finding).model_dump_json()
+            )
 
     def release(self, scan_id: str) -> None:
         """Mark the scan as no longer owned by a live process (removes ``.owner.json``)."""

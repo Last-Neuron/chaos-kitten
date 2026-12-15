@@ -183,6 +183,8 @@ export interface EndpointCoverage {
   attack_cases: number;
   findings: number;
   skipped_reason: string | null;
+  /** Notes from optional phases (fuzz / stateful / race); informational. */
+  notes: string[];
 }
 
 export interface ScanStats {
@@ -235,17 +237,26 @@ export type PhaseName =
   | "fuzz"
   | "stateful"
   | "race"
-  | "finalize"
+  | "triage"
   | (string & {});
 
+/**
+ * Event payloads as the engine emits them (`chaos_kitten/engine/scanner.py`,
+ * `engine/context.py`). Optional keys are only present on some events.
+ */
 export interface ScanStartedData {
   target: string;
+  /** Always 0 at start: the count is known after discovery (`phase.finished`). */
   endpoints: number;
   profiles: number | string[];
+  name?: string | null;
+  spec?: string | null;
+  dry_run?: boolean;
 }
 export interface PhaseStartedData {
   phase: PhaseName;
-  total: number | null;
+  /** Not sent by the engine today; tolerated for forward compatibility. */
+  total?: number | null;
 }
 export interface PhaseProgressData {
   phase: PhaseName;
@@ -257,6 +268,13 @@ export interface PhaseFinishedData {
   phase: PhaseName;
   duration_s: number;
   error?: string | null;
+  /** The phase was interrupted by a cancellation. */
+  cancelled?: boolean;
+  /** discovery: endpoints selected / skipped by the filters. */
+  endpoints?: number;
+  skipped?: number;
+  /** planning: attack cases planned. */
+  attack_cases?: number;
 }
 export type LogLevel = "debug" | "info" | "warning" | "error";
 export interface LogData {
@@ -266,6 +284,11 @@ export interface LogData {
 export interface ScanFinishedData {
   status: ScanStatus;
   stats: ScanStats;
+  findings?: number;
+  max_severity?: Severity | null;
+  errors?: string[];
+  /** Added by the server when a scan's log lacks a real `scan.finished`. */
+  synthetic?: boolean;
 }
 
 interface EventDataMap {
@@ -273,7 +296,10 @@ interface EventDataMap {
   "phase.started": PhaseStartedData;
   "phase.progress": PhaseProgressData;
   "phase.finished": PhaseFinishedData;
-  /** The Finding as JSON, without exchanges. */
+  /**
+   * The Finding as JSON *without* `evidence.exchanges` / `evidence.baseline`
+   * on the wire; `parseScanEventData` fills them in as `[]` / `null`.
+   */
   finding: Finding;
   log: LogData;
   "scan.finished": ScanFinishedData;
@@ -394,18 +420,29 @@ export interface TimeoutConfig {
   total: number;
 }
 
+export interface RetryConfig {
+  max_retries: number;
+  base_backoff: number;
+  max_backoff: number;
+  max_retry_after: number;
+  jitter: boolean;
+}
+
 export interface ExecutorConfig {
   max_concurrency: number;
   per_host_concurrency: number;
   rate_limit: number;
   burst: number;
   timeout: TimeoutConfig;
+  retry: RetryConfig;
   max_response_bytes: number;
   follow_redirects: boolean;
   max_redirects: number;
   verify_tls: boolean;
+  ca_bundle: string | null;
   proxy: string | null;
-  [key: string]: unknown;
+  http2: boolean;
+  user_agent: string | null;
 }
 
 export interface SafetyConfig {
@@ -513,12 +550,21 @@ export interface FindingListParams {
   q?: string;
 }
 
-/** `POST /api/v1/scans` body. */
+export type SpecFormatName = "auto" | "openapi" | "postman" | "graphql";
+
+/**
+ * `POST /api/v1/scans` body (`chaos_kitten/server/schemas.py::ScanRequest`;
+ * unknown keys are rejected with 422). With neither `spec_url` nor
+ * `spec_content`, the engine probes the target's well-known spec locations.
+ */
 export interface ScanRequest {
   name?: string;
   target: string;
   spec_url?: string;
   spec_content?: string;
+  spec_format?: SpecFormatName;
+  graphql_endpoint?: string;
+  headers?: Record<string, string>;
   profiles?: string[];
   exclude_profiles?: string[];
   intensity?: Intensity;
@@ -526,24 +572,53 @@ export interface ScanRequest {
     destructive_mode?: boolean;
     dry_run?: boolean;
     max_requests?: number;
+    max_duration?: number;
     allowed_domains?: string[];
+    exclude_paths?: string[];
   };
   executor?: {
     rate_limit?: number;
     max_concurrency?: number;
+    per_host_concurrency?: number;
+    burst?: number;
     timeout?: Partial<TimeoutConfig>;
+    retry?: Partial<RetryConfig>;
+    max_response_bytes?: number;
+    follow_redirects?: boolean;
+    max_redirects?: number;
+    verify_tls?: boolean;
+    http2?: boolean;
+    user_agent?: string;
   };
   auth?: {
-    identities: { default?: IdentityConfigInput; user_b?: IdentityConfigInput };
+    /** Up to 16 named identities; the checks use `default` and `user_b`. */
+    identities: Record<string, IdentityConfigInput>;
   };
   scan?: {
+    profiles?: string[];
+    exclude_profiles?: string[];
+    intensity?: Intensity;
+    include_endpoints?: string[];
+    exclude_endpoints?: string[];
+    passive_checks?: boolean;
+    auth_checks?: boolean;
+    bola_checks?: boolean;
+    mass_assignment_checks?: boolean;
+    cors_checks?: boolean;
     fuzz?: boolean;
+    fuzz_level?: number;
     stateful?: boolean;
     race?: boolean;
     goal?: string;
-    passive_checks?: boolean;
   };
-  llm?: { provider?: string; model?: string };
+  llm?: {
+    provider?: LLMProvider;
+    model?: string;
+    temperature?: number;
+    max_calls?: number;
+    augment_planning?: boolean;
+    triage_findings?: boolean;
+  };
 }
 
 export interface ProfileSummary {
@@ -561,10 +636,12 @@ export interface ProfileSummary {
   payload_count: number;
 }
 
+/** With only `base_url`, the server looks for the spec at well-known locations. */
 export interface SpecPreviewRequest {
   spec_content?: string;
   spec_url?: string;
   base_url?: string;
+  spec_format?: SpecFormatName;
 }
 
 export interface SpecPreviewEndpoint {
@@ -583,14 +660,23 @@ export interface SpecPreview {
   servers: string[];
   endpoints: SpecPreviewEndpoint[];
   warnings: string[];
+  /** The spec URL used: the given one or the discovered one (`null` for inline specs). */
+  source?: string | null;
 }
 
+/** Envelope codes the server emits (`chaos_kitten/server/errors.py`). */
 export type ApiErrorCode =
   | "not_found"
   | "validation_error"
   | "conflict"
   | "unauthorized"
+  | "forbidden"
   | "bad_request"
+  | "method_not_allowed"
+  | "payload_too_large"
+  | "too_many_requests"
+  | "too_many_scans"
+  | "unavailable"
   | "internal";
 
 export interface ApiErrorEnvelope {

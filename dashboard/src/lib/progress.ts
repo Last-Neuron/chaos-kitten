@@ -22,8 +22,12 @@ export interface LiveState {
   lastSeq: number;
 }
 
-/** Phases every scan goes through, in order. Optional ones are added when they start. */
-export const CORE_PHASES = ["discovery", "baseline", "planning", "active", "finalize"] as const;
+/**
+ * Phases every scan goes through, in engine order (`engine/phases/__init__.py`).
+ * Optional ones (fuzz, stateful, race) and `triage` (AI review, a no-op
+ * without an LLM) are added when they start.
+ */
+export const CORE_PHASES = ["discovery", "baseline", "planning", "active"] as const;
 
 export const PHASE_LABELS: Record<string, string> = {
   discovery: "Discovery",
@@ -33,7 +37,7 @@ export const PHASE_LABELS: Record<string, string> = {
   fuzz: "Fuzzing",
   stateful: "Stateful",
   race: "Race tests",
-  finalize: "Finalizing",
+  triage: "Triage",
 };
 
 export const PHASE_HINTS: Record<string, string> = {
@@ -44,7 +48,7 @@ export const PHASE_HINTS: Record<string, string> = {
   fuzz: "Schema-aware chaos",
   stateful: "Multi-step flows",
   race: "Synchronised request bursts",
-  finalize: "Deduplicating findings and writing results",
+  triage: "Reviewing findings (with the AI assistant, when one is configured)",
 };
 
 const WEIGHTS: Record<string, number> = {
@@ -55,7 +59,7 @@ const WEIGHTS: Record<string, number> = {
   fuzz: 12,
   stateful: 10,
   race: 6,
-  finalize: 4,
+  triage: 3,
 };
 
 const MAX_EVENTS = 2000;
@@ -83,9 +87,9 @@ function upsertPhase(phases: PhaseState[], name: string, patch: Partial<PhaseSta
     return phases.map((p, i) => (i === index ? { ...p, ...patch } : p));
   }
   const fresh: PhaseState = { name, status: "pending", done: 0, total: null, durationS: null, error: null, ...patch };
-  // Optional phases go before "finalize".
-  const finalize = phases.findIndex((p) => p.name === "finalize");
-  const at = finalize === -1 ? phases.length : finalize;
+  // Phases arrive in execution order, so new ones go after the last started one.
+  const lastStarted = phases.reduce((last, p, i) => (p.status === "pending" ? last : i), -1);
+  const at = lastStarted + 1;
   return [...phases.slice(0, at), fresh, ...phases.slice(at)];
 }
 
@@ -115,7 +119,7 @@ export function liveReducer(state: LiveState, event: ScanEvent): LiveState {
       if (typeof event.data.requests === "number") next.requests = event.data.requests;
       break;
     case "phase.finished": {
-      const error = event.data.error ?? null;
+      const error = event.data.error ?? (event.data.cancelled ? "cancelled" : null);
       next.phases = upsertPhase(next.phases, event.data.phase, {
         status: error ? "error" : "done",
         durationS: event.data.duration_s,
@@ -131,6 +135,8 @@ export function liveReducer(state: LiveState, event: ScanEvent): LiveState {
       next.finished = { status: event.data.status, stats: event.data.stats };
       next.currentPhase = null;
       next.requests = event.data.stats.requests_sent;
+      // A phase still "running" missed its phase.finished (e.g. a synthetic finish).
+      next.phases = next.phases.map((p) => (p.status === "running" ? { ...p, status: "done" as const } : p));
       break;
     case "log":
       break;

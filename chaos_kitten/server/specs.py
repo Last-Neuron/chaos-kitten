@@ -10,7 +10,10 @@
 
 :func:`preview_spec` turns spec text or a URL into the
 :class:`~chaos_kitten.server.schemas.SpecPreview` the form shows, through the
-regular ingestion code (:func:`chaos_kitten.ingest.load_api_surface`).
+regular ingestion code (:func:`chaos_kitten.ingest.load_api_surface`). With
+neither, it probes the target's well-known spec locations exactly like a scan
+without a spec does (:func:`discover_spec`), so the form can show what the
+scan will find.
 """
 
 from __future__ import annotations
@@ -26,6 +29,10 @@ from urllib.parse import urljoin
 import httpx
 
 from chaos_kitten._version import __version__
+from chaos_kitten.engine.phases.discovery import (
+    WELL_KNOWN_SPEC_PATHS,
+    candidate_spec_urls,
+)
 from chaos_kitten.exceptions import ChaosKittenError, SpecError
 from chaos_kitten.http.scope import is_metadata_host
 from chaos_kitten.ingest import load_api_surface
@@ -226,6 +233,60 @@ def build_preview(surface: ApiSurface) -> SpecPreview:
     )
 
 
+async def discover_spec(
+    base_url: str, *, fetcher: SpecFetcher, deadline: float | None = None
+) -> tuple[str, ApiSurface]:
+    """Find a spec at the target's well-known locations, as a scan without a spec does.
+
+    The candidates are :func:`~chaos_kitten.engine.phases.discovery.candidate_spec_urls`
+    (``/openapi.json``, ``/openapi.yaml``, ``/swagger.json`` … below the base
+    URL, then below its origin); the first that parses into at least one
+    endpoint wins. ``deadline`` (seconds, default twice the fetcher timeout)
+    bounds the whole search, so a target that hangs cannot hold the request.
+
+    Returns:
+        ``(spec URL, surface)``.
+
+    Raises:
+        SpecError: nothing usable was found (in time).
+    """
+    budget = deadline if deadline is not None else 2 * fetcher.timeout
+    tried: list[str] = []
+
+    async def probe() -> tuple[str, ApiSurface] | None:
+        for url in candidate_spec_urls(base_url):
+            tried.append(url)
+            try:
+                surface = await load_api_surface(
+                    url,
+                    fmt="auto",
+                    base_url=base_url,
+                    allow_remote_refs=False,
+                    fetch=fetcher.fetch,
+                )
+            except ChaosKittenError:
+                continue
+            if surface.endpoints:
+                return url, surface
+        return None
+
+    try:
+        found = await asyncio.wait_for(probe(), timeout=budget)
+    except asyncio.TimeoutError as exc:
+        raise SpecError(
+            f"looking for a spec on {base_url} took longer than {budget:g} s "
+            f"(last tried {tried[-1] if tried else base_url})",
+            hint="Enter the spec URL, or upload or paste the spec.",
+        ) from exc
+    if found is None:
+        places = ", ".join(WELL_KNOWN_SPEC_PATHS)
+        raise SpecError(
+            f"no API specification found on {base_url} (tried {places})",
+            hint="Enter the spec URL, or upload or paste the spec.",
+        )
+    return found
+
+
 async def preview_spec(
     *,
     spec_content: str | None,
@@ -234,15 +295,17 @@ async def preview_spec(
     fmt: SpecFormatName = "auto",
     fetcher: SpecFetcher,
 ) -> SpecPreview:
-    """Load a spec from text or a URL and summarise it.
+    """Load a spec from text, a URL, or the target's well-known locations; summarise it.
 
     Inline text is parsed from a private temporary directory, so ``$ref``s to
     local files cannot reach anything else on disk; remote ``$ref``s are never
-    resolved for a preview.
+    resolved for a preview. With only ``base_url``, the spec is discovered
+    (:func:`discover_spec`) and :attr:`SpecPreview.source` names where.
 
     Raises:
-        SpecError: the spec cannot be fetched, parsed or recognised.
+        SpecError: the spec cannot be fetched, parsed, recognised or found.
     """
+    source: str | None = None
     if spec_content is not None:
         surface = await _surface_from_text(spec_content, base_url=base_url, fmt=fmt)
     elif spec_url is not None:
@@ -253,9 +316,14 @@ async def preview_spec(
             allow_remote_refs=False,
             fetch=fetcher.fetch,
         )
+        source = spec_url
+    elif base_url is not None:
+        source, surface = await discover_spec(base_url, fetcher=fetcher)
     else:  # pragma: no cover - the route validates this
-        raise SpecError("give spec_content or spec_url")
-    return build_preview(surface)
+        raise SpecError("give spec_content, spec_url or base_url")
+    preview = build_preview(surface)
+    preview.source = source
+    return preview
 
 
 async def _surface_from_text(
@@ -287,6 +355,7 @@ __all__ = [
     "MAX_REDIRECTS",
     "SpecFetcher",
     "build_preview",
+    "discover_spec",
     "preview_spec",
     "sniff_spec_kind",
     "spec_error_message",

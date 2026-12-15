@@ -38,13 +38,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Fallback codes for error responses without the JSON envelope (e.g. a proxy
+ * error page). Mirrors `chaos_kitten/server/errors.py`. A 403 is *not*
+ * "unauthorized": it means the request was refused (cross-site origin), and a
+ * new token would not help, so it must not open the token prompt.
+ */
 const STATUS_CODES: Record<number, string> = {
   400: "bad_request",
   401: "unauthorized",
-  403: "unauthorized",
+  403: "forbidden",
   404: "not_found",
+  405: "method_not_allowed",
   409: "conflict",
+  413: "payload_too_large",
   422: "validation_error",
+  429: "too_many_requests",
+  503: "unavailable",
 };
 
 function isEnvelope(value: unknown): value is ApiErrorEnvelope {

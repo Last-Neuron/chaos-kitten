@@ -21,11 +21,17 @@ export function describeEvent(event: ScanEvent): ActivityItem {
   switch (event.type) {
     case "scan.started": {
       const profiles = Array.isArray(event.data.profiles) ? event.data.profiles.length : event.data.profiles;
+      // The engine only knows the endpoint count after discovery (it sends 0 here).
+      const parts = [
+        ...(event.data.endpoints > 0 ? [`${formatNumber(event.data.endpoints)} endpoints`] : []),
+        `${formatNumber(profiles)} profiles`,
+        ...(event.data.dry_run ? ["dry run"] : []),
+      ];
       return {
         ...base,
         kind: "phase",
         message: `Scan started against ${event.data.target}`,
-        detail: `${formatNumber(event.data.endpoints)} endpoints · ${formatNumber(profiles)} profiles`,
+        detail: parts.join(" · "),
       };
     }
     case "phase.started":
@@ -40,15 +46,28 @@ export function describeEvent(event: ScanEvent): ActivityItem {
       const requests = typeof event.data.requests === "number" ? ` · ${formatNumber(event.data.requests)} requests sent` : "";
       return { ...base, kind: "progress", message: `${phaseLabel(event.data.phase)}: ${formatNumber(event.data.done)}${total}${requests}` };
     }
-    case "phase.finished":
-      return event.data.error
-        ? {
-            ...base,
-            kind: "warning",
-            message: `${phaseLabel(event.data.phase)} stopped after ${formatDuration(event.data.duration_s)}`,
-            detail: event.data.error,
-          }
-        : { ...base, kind: "success", message: `${phaseLabel(event.data.phase)} finished in ${formatDuration(event.data.duration_s)}` };
+    case "phase.finished": {
+      const d = event.data;
+      if (d.error || d.cancelled) {
+        return {
+          ...base,
+          kind: "warning",
+          message: `${phaseLabel(d.phase)} stopped after ${formatDuration(d.duration_s)}`,
+          detail: d.error ?? "cancelled",
+        };
+      }
+      const facts = [
+        ...(typeof d.endpoints === "number" ? [`${formatNumber(d.endpoints)} endpoints to test`] : []),
+        ...(d.skipped ? [`${formatNumber(d.skipped)} skipped`] : []),
+        ...(typeof d.attack_cases === "number" ? [`${formatNumber(d.attack_cases)} attack cases`] : []),
+      ];
+      return {
+        ...base,
+        kind: "success",
+        message: `${phaseLabel(d.phase)} finished in ${formatDuration(d.duration_s)}`,
+        ...(facts.length ? { detail: facts.join(" · ") } : {}),
+      };
+    }
     case "finding":
       return {
         ...base,

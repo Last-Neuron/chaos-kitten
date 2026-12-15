@@ -28,15 +28,13 @@ from __future__ import annotations
 
 import html
 import json
-import re
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Final, Literal
 from urllib.parse import quote, quote_plus
 
-from chaos_kitten.detection.base import CheckContext
+from chaos_kitten.detection.base import SIMILARITY_CAP, CheckContext, similarity
 from chaos_kitten.models.http import ErrorKind, Exchange, RequestSpec
 
 #: Statuses that describe the infrastructure or a quota rather than the
@@ -105,28 +103,20 @@ def _body(exchange: Exchange, strip: Sequence[str]) -> str:
 
 
 #: Characters of each body compared (head); bounds the work per comparison.
-COMPARE_CAP: Final = 64 * 1024
-_TOKEN_RE: Final = re.compile(r"\w+|[^\w\s]")
+COMPARE_CAP: Final = SIMILARITY_CAP
 
 
 def body_similarity(a: str, b: str) -> float:
     """Similarity of two response bodies in ``[0, 1]``, in linear time.
 
-    The Dice coefficient of the two token multisets (words, numbers and
-    punctuation; whitespace ignored) over the first :data:`COMPARE_CAP`
-    characters. A record present vs absent, an error vs a result, or a
+    The shared :func:`chaos_kitten.detection.base.similarity` (Dice
+    coefficient of the token multisets over the first :data:`COMPARE_CAP`
+    characters). A record present vs absent, an error vs a result, or a
     different object changes many tokens; a timestamp or an id barely moves
     the score. Unlike :class:`difflib.SequenceMatcher` it cannot go quadratic
     on repetitive input.
     """
-    if a == b:
-        return 1.0
-    ta = Counter(_TOKEN_RE.findall(a[:COMPARE_CAP]))
-    tb = Counter(_TOKEN_RE.findall(b[:COMPARE_CAP]))
-    total = sum(ta.values()) + sum(tb.values())
-    if total == 0:
-        return 1.0
-    return 2.0 * sum((ta & tb).values()) / total
+    return similarity(a, b)
 
 
 def _ratio(a: str, b: str) -> float:

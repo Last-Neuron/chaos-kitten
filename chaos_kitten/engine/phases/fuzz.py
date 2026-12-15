@@ -47,6 +47,7 @@ audit, passive checks) with ``retry=False``.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
@@ -1153,6 +1154,9 @@ class _RunState:
     halted: bool = False
     flaky: int = 0
     findings: int = 0
+    #: Serialises "is the target down?" probes: when several concurrent lanes
+    #: lose their connection at once, one benign control decides for all.
+    probe_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class FuzzPhase:
@@ -1298,17 +1302,18 @@ class FuzzPhase:
         more input to a target that is not answering.
         """
         key = target.endpoint.key
-        if self._stopped(ctx, key):
-            return
-        control = await self._benign(ctx, target)
-        self._state.stats[key].sent += 1
-        if control.response is None or control.response.status >= 500:
-            if control.error_kind not in (
-                ErrorKind.BUDGET_EXHAUSTED,
-                ErrorKind.CANCELLED,
-            ):
-                self._unhealthy(ctx, target, control, value.label)
-            return
+        async with self._state.probe_lock:
+            if self._stopped(ctx, key):
+                return  # another lane already found the target down
+            control = await self._benign(ctx, target)
+            self._state.stats[key].sent += 1
+            if control.response is None or control.response.status >= 500:
+                if control.error_kind not in (
+                    ErrorKind.BUDGET_EXHAUSTED,
+                    ErrorKind.CANCELLED,
+                ):
+                    self._unhealthy(ctx, target, control, value.label)
+                return
         _note(
             ctx,
             key,

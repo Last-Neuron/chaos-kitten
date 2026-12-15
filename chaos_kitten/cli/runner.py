@@ -201,12 +201,23 @@ class ScanRunner:
         return output_dir, profiles
 
     def _llm(self) -> Any:
+        """The optional AI assistant (``None`` when off).
+
+        Every configured secret (identity tokens, passwords, API keys,
+        sensitive ``target.headers``) is handed over so it is masked in every
+        prompt, even where the target reflected it into evidence.
+        """
         config = self.config.llm
         if config.provider == "none":
             return None
+        from chaos_kitten.http.redaction import config_secrets
         from chaos_kitten.llm import create_assistant, describe_llm_status
 
-        assistant = create_assistant(config, allowed_hosts=[self.config.target.host])
+        assistant = create_assistant(
+            config,
+            allowed_hosts=[self.config.target.host],
+            secrets=config_secrets(self.config),
+        )
         if assistant is None:
             status = describe_llm_status(config)
             if config.provider != "auto":

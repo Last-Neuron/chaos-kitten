@@ -47,12 +47,16 @@ describe("dashboard pages (mock backend)", () => {
 
     await user.click(launch);
     const summary = await screen.findByRole("alert");
-    expect(summary).toHaveTextContent(/Fix 2 problems first/);
+    expect(summary).toHaveTextContent(/Fix 1 problem first/);
     expect(summary).toHaveTextContent(/Where should the kitten pounce/);
     expect(screen.getByLabelText(/Target URL/)).toHaveAttribute("aria-invalid", "true");
 
     await user.click(screen.getByRole("button", { name: "Use the demo lab" }));
-    expect(screen.getByLabelText(/Target URL/)).toHaveValue("http://localhost:5000");
+    expect(screen.getByLabelText(/Target URL/)).toHaveValue("http://127.0.0.1:5000");
+    // The spec is optional: "Auto-discover" previews what the engine will find on the target.
+    expect(screen.getByRole("radio", { name: /Auto-discover/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /Preview endpoints/ }));
+    expect(await screen.findByText(/Read from/)).toHaveTextContent("http://127.0.0.1:5000/openapi.yaml");
     await user.click(launch);
 
     await waitFor(() => {
@@ -74,5 +78,17 @@ describe("dashboard pages (mock backend)", () => {
     });
     expect(tokenStore.get()).toBe("purr-secret");
     expect(await screen.findByText("26 loaded")).toBeInTheDocument();
+  });
+
+  it("accepts the whole #token= link printed by chaos-kitten serve", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings", { authToken: "purr-secret" });
+    const dialog = await screen.findByRole("dialog", { name: "This kitten is guarded" });
+    await user.type(within(dialog).getByLabelText(/API token/), "http://127.0.0.1:8484/#token=purr-secret");
+    await user.click(within(dialog).getByRole("button", { name: "Unlock dashboard" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(tokenStore.get()).toBe("purr-secret");
   });
 });

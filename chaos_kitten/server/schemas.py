@@ -208,7 +208,12 @@ class ScanRequest(_Strict):
 
 
 class SpecPreviewRequest(_Strict):
-    """``POST /api/v1/specs/preview`` body (``spec_content`` wins over ``spec_url``)."""
+    """``POST /api/v1/specs/preview`` body (``spec_content`` wins over ``spec_url``).
+
+    With only ``base_url``, the spec is discovered at the target's well-known
+    locations, like a scan submitted without a spec (an extension of the
+    contract).
+    """
 
     spec_content: str | None = Field(default=None, max_length=MAX_SPEC_CHARS)
     spec_url: str | None = Field(default=None, max_length=4096)
@@ -238,6 +243,9 @@ class SpecPreview(BaseModel):
     servers: list[str] = Field(default_factory=list)
     endpoints: list[PreviewEndpoint] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    #: Where the spec came from: the given ``spec_url`` or the discovered URL
+    #: (``None`` for inline content). An extension of the contract.
+    source: str | None = None
 
 
 # ------------------------------------------------------------------ responses

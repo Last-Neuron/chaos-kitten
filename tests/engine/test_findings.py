@@ -124,3 +124,20 @@ def test_finding_set_add_replace_and_order() -> None:
     findings.replace(_finding(parameter="never-added"))  # unknown ids are ignored
     assert len(findings) == 2
     assert findings.values() == list(findings)
+
+
+def test_finding_set_scrubs_lone_surrogates() -> None:
+    """Stored findings always serialize (lone surrogates become visible escapes)."""
+    findings = FindingSet()
+    hostile = _finding(payload="ck\ud800", matched=("a\udfff",), exchanges=(1,))
+    stored, is_new = findings.add(hostile)
+    assert is_new
+    stored.model_dump_json()  # must not raise
+    assert stored.payload == "ck\\ud800"
+    assert stored.evidence.matched == ["a\\udfff"]
+    assert stored.id == hostile.id
+    clean = _finding(payload="plain")
+    assert findings.add(clean)[0].payload == "ck\\ud800"  # merged into the first
+    findings.replace(hostile.model_copy(update={"title": "T\ud800"}))
+    replaced = findings.get(hostile.id)
+    assert replaced is not None and replaced.title == "T\\ud800"

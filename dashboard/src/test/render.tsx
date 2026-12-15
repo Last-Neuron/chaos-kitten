@@ -20,7 +20,6 @@ export function renderApp(path: string, options: MockBackendOptions = {}) {
   const mock = createMockApi({ latencyMs: 0, ...options });
   const client = new ApiClient({
     fetch: mock.fetch,
-    eventSourceFactory: mock.eventSourceFactory,
     getToken: () => tokenStore.get(),
     onUnauthorized: (error) => {
       authSignal.trigger(error.message);

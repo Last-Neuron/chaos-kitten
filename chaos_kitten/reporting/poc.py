@@ -54,6 +54,7 @@ from chaos_kitten.reporting._redact import (
     redact_json,
     sensitive_cookie,
 )
+from chaos_kitten.reporting._text import json_text
 
 __all__ = [
     "PLACEHOLDERS",
@@ -201,7 +202,7 @@ def _redact_json(text: str, keep: Collection[str]) -> _Word:
     redacted, count = redact_json(doc, keep, sentinel)
     if not count:
         return _lit(text)
-    serialized = json.dumps(redacted, ensure_ascii=False)
+    serialized = json_text(redacted)
     pieces = re.split(f"({marker}\\d+x)", serialized)
     return _merge(_Var(found[p]) if p in found else p for p in pieces)
 
@@ -269,7 +270,7 @@ def serialize_spec_body(spec: RequestSpec) -> tuple[str | None, str | None]:
     if body is None:
         return None, None
     if isinstance(body, JsonBody):
-        return json.dumps(body.value, ensure_ascii=False), "application/json"
+        return json_text(body.value), "application/json"
     if isinstance(body, FormBody):
         return urlencode(body.fields), "application/x-www-form-urlencoded"
     if isinstance(body, RawBody):
@@ -280,7 +281,7 @@ def serialize_spec_body(spec: RequestSpec) -> tuple[str | None, str | None]:
             doc["variables"] = body.variables
         if body.operation_name:
             doc["operationName"] = body.operation_name
-        return json.dumps(doc, ensure_ascii=False), "application/json"
+        return json_text(doc), "application/json"
     return None, None  # multipart is rendered with -F / --form-string
 
 

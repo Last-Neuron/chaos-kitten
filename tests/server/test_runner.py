@@ -22,9 +22,12 @@ from chaos_kitten.server.healthcheck import main as healthcheck_main
 from chaos_kitten.server.runner import (
     TokenRedactingFilter,
     _open_when_started,
+    dashboard_url,
     install_log_filters,
     mask_query_token,
+    write_launcher,
 )
+from chaos_kitten.server.settings import ServerSettings
 from tests.server.conftest import TOKEN
 
 
@@ -132,6 +135,49 @@ def test_open_browser_thread(
     while not opened and time.monotonic() < deadline:
         time.sleep(0.02)
     assert opened == ["http://127.0.0.1:8998/"]
+
+
+def test_dashboard_url_puts_the_token_in_the_fragment() -> None:
+    assert dashboard_url(ServerSettings(port=8484)) == "http://127.0.0.1:8484/"
+    settings = ServerSettings(host="0.0.0.0", port=9000, token=TOKEN)
+    assert dashboard_url(settings) == f"http://127.0.0.1:9000/#token={TOKEN}"
+    odd = ServerSettings(port=1, token="a/b+c=d")
+    assert dashboard_url(odd) == "http://127.0.0.1:1/#token=a%2Fb%2Bc%3Dd"
+
+
+def test_write_launcher_is_private_and_escaped(tmp_path: Path) -> None:
+    url = 'http://127.0.0.1:8484/#token=x"><script>alert(1)</script>'
+    launcher = write_launcher(url, directory=tmp_path)
+    assert launcher.parent.parent == tmp_path
+    assert launcher.stat().st_mode & 0o777 == 0o600
+    assert launcher.parent.stat().st_mode & 0o777 == 0o700
+    page = launcher.read_text(encoding="utf-8")
+    assert "alert(1)" in page  # the URL is there, but never as markup
+    assert "<script>alert" not in page
+    assert page.count("<script>") == 1 and page.count("</script>") == 1
+    assert 'name="referrer" content="no-referrer"' in page
+    assert "location.replace(" in page
+
+
+def test_open_browser_with_a_token_never_puts_it_on_a_command_line(
+    fake_server: type[FakeServer], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.setattr(
+        "chaos_kitten.server.runner.write_launcher",
+        lambda url: write_launcher(url, directory=tmp_path),
+    )
+    run(port=8997, data_dir=tmp_path / "data", token=TOKEN, open_browser=True)
+    server = fake_server.instances[0]
+    server.started = True
+    deadline = time.monotonic() + 5
+    while not opened and time.monotonic() < deadline:
+        time.sleep(0.02)
+    (target,) = opened
+    assert target.startswith("file://") and TOKEN not in target
+    # The launcher redirected to the token URL and was removed when run() returned.
+    assert not list(tmp_path.glob("chaos-kitten-open-*"))
 
 
 def test_open_when_started_gives_up_when_the_server_exits() -> None:

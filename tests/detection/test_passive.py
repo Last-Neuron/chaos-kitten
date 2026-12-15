@@ -8,6 +8,7 @@ without flooding, redact secrets in evidence, and not fire on benign content
 from __future__ import annotations
 
 import httpx
+import pytest
 from conftest import FakeTarget, make_config, run_passive
 
 from chaos_kitten.detection.passive.banner import BannerCheck
@@ -151,3 +152,30 @@ class TestInsecureCookies:
         )
         findings = await run_passive(InsecureCookiesCheck(), target=_target(resp), spec=SPEC)
         assert findings == []
+
+    @pytest.mark.parametrize(
+        "name",
+        ["XSRF-TOKEN", "csrftoken", "_csrf", "csrf_token", "__Host-csrf", "csrf_access_token", "_xsrf"],
+    )
+    async def test_csrf_cookie_may_be_readable_by_javascript(self, name: str) -> None:
+        """Double-submit anti-CSRF cookies are meant to be read by JS: no HttpOnly needed."""
+        resp = httpx.Response(
+            200, json={"ok": True}, headers=[("set-cookie", f"{name}=t0k; Path=/; SameSite=Lax")]
+        )
+        findings = await run_passive(InsecureCookiesCheck(), target=_target(resp), spec=SPEC)
+        assert findings == []
+
+    async def test_csrf_cookie_still_needs_samesite_and_secure(self) -> None:
+        resp = httpx.Response(200, json={"ok": True}, headers=[("set-cookie", "XSRF-TOKEN=t0k; Path=/")])
+        target = _target(resp, target={"base_url": "https://api.test"})
+        findings = await run_passive(InsecureCookiesCheck(), target=target, spec=SPEC)
+        assert [f.rule_id for f in findings] == ["cookies.insecure"]
+        assert findings[0].evidence.matched == ["XSRF-TOKEN: missing SameSite, Secure"]
+
+    @pytest.mark.parametrize("name", ["sid", "session", "notcsrfy", "csrfish_session", "token"])
+    async def test_other_cookies_still_need_httponly(self, name: str) -> None:
+        resp = httpx.Response(
+            200, json={"ok": True}, headers=[("set-cookie", f"{name}=v; Path=/; SameSite=Lax")]
+        )
+        findings = await run_passive(InsecureCookiesCheck(), target=_target(resp), spec=SPEC)
+        assert findings and findings[0].evidence.matched == [f"{name}: missing HttpOnly"]

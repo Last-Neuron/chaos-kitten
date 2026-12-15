@@ -126,6 +126,26 @@ async def test_query_token_only_works_for_the_event_stream(secured: Harness) -> 
     assert nested.status_code == 401
 
 
+async def test_query_token_is_deprecated_and_logged_once(
+    secured: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``?token=`` keeps working for old EventSource clients, with one warning."""
+    caplog.set_level("WARNING", logger="chaos_kitten.server.security")
+    for _ in range(3):
+        events = await secured.client.get(
+            "/api/v1/scans/unknown/events", params={"token": TOKEN}
+        )
+        assert events.status_code == 404
+    warnings = [r for r in caplog.records if "deprecated" in r.getMessage()]
+    assert len(warnings) == 1
+    assert TOKEN not in warnings[0].getMessage()
+    header = await secured.client.get(
+        "/api/v1/scans/unknown/events",
+        headers={"Authorization": f"Bearer {TOKEN}", "Last-Event-ID": "3"},
+    )
+    assert header.status_code == 404  # the header path needs no query token
+
+
 async def test_dashboard_pages_do_not_need_the_token(secured: Harness) -> None:
     page = await secured.client.get("/")
     assert page.status_code == 200 and "<div id=root>" in page.text

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from enum import Enum
-from typing import Any
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+from pydantic_core import PydanticSerializationError
 
 
 class Severity(str, Enum):
@@ -124,3 +128,41 @@ def stable_id(*parts: Any, length: int = 16) -> str:
         h.update(repr(part).encode("utf-8", "replace"))
         h.update(b"\x1f")
     return h.hexdigest()[:length]
+
+
+# Lone UTF-16 surrogates (a Python ``str`` holds astral characters as single
+# code points, so any surrogate code point is unpaired). They come from JSON
+# ``"\\ud800"`` escapes in hostile responses, specs or fuzz payloads and cannot be
+# encoded as UTF-8, so one of them would make a whole scan result unserializable.
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+def scrub_surrogates(text: str) -> str:
+    """Replace lone UTF-16 surrogates in ``text`` by visible ``\\uXXXX`` escapes."""
+    return _SURROGATE_RE.sub(lambda m: f"\\u{ord(m.group(0)):04x}", text)
+
+
+def _scrub(value: Any) -> Any:
+    if isinstance(value, str):
+        return scrub_surrogates(value)
+    if isinstance(value, dict):
+        return {_scrub(k): _scrub(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_scrub(v) for v in value)
+    return value
+
+
+def json_safe(model: ModelT) -> ModelT:
+    """``model`` itself when it serializes to JSON, else a scrubbed copy.
+
+    The copy has every lone surrogate replaced (see :func:`scrub_surrogates`),
+    so ``model_dump_json()`` and UTF-8 encoding can no longer fail on text a
+    scan target controls.
+    """
+    try:
+        model.model_dump_json()
+    except PydanticSerializationError:
+        return type(model).model_validate(_scrub(model.model_dump()))
+    return model

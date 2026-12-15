@@ -1,6 +1,11 @@
-import type { IdentityConfigInput, Intensity, ScanRequest } from "../api/types";
+import type { IdentityConfigInput, Intensity, ScanRequest, SpecPreviewRequest } from "../api/types";
 
-export type SpecMode = "upload" | "paste" | "url";
+/**
+ * How the spec is provided. The spec is optional: with `"auto"` nothing is
+ * sent and the engine probes the target's well-known spec URLs
+ * (`/openapi.json`, `/openapi.yaml`, `/swagger.json`, `/v3/api-docs`, ...).
+ */
+export type SpecMode = "auto" | "upload" | "paste" | "url";
 export type AuthKind = "none" | "bearer" | "api_key" | "basic";
 
 export interface IdentityForm {
@@ -47,7 +52,7 @@ export function initialScanForm(profiles: string[] = [], maxRequests: number | n
   return {
     name: "",
     target: "",
-    specMode: "url",
+    specMode: "auto",
     specContent: "",
     specFileName: "",
     specUrl: "",
@@ -118,7 +123,9 @@ export function validateScanForm(form: ScanFormState): ScanFormErrors {
   if (!form.target.trim()) errors.target = "Where should the kitten pounce? Enter the API base URL.";
   else if (!parseHttpUrl(form.target)) errors.target = "Use an absolute http(s) URL, e.g. http://localhost:5000";
 
-  if (form.specMode === "url") {
+  if (form.specMode === "auto") {
+    // Nothing to check: the engine looks for a spec on the target.
+  } else if (form.specMode === "url") {
     if (!form.specUrl.trim()) errors.specUrl = "Enter the URL of an OpenAPI, Postman or GraphQL spec.";
     else if (!parseHttpUrl(form.specUrl)) errors.specUrl = "Use an absolute http(s) URL.";
   } else if (!form.specContent.trim()) {
@@ -164,12 +171,31 @@ export function identityToConfig(id: IdentityForm): IdentityConfigInput | undefi
   }
 }
 
+/**
+ * The `POST /api/v1/specs/preview` body for the current form, or `null` when
+ * there is nothing to preview yet. In `"auto"` mode only `base_url` is sent and
+ * the server looks for a spec the same way the engine does.
+ */
+export function buildPreviewRequest(form: ScanFormState): SpecPreviewRequest | null {
+  const target = form.target.trim();
+  const base = parseHttpUrl(target) ? { base_url: target.replace(/\/+$/, "") } : {};
+  switch (form.specMode) {
+    case "auto":
+      return "base_url" in base ? base : null;
+    case "url":
+      return parseHttpUrl(form.specUrl) ? { spec_url: form.specUrl.trim(), ...base } : null;
+    case "upload":
+    case "paste":
+      return form.specContent.trim() ? { spec_content: form.specContent, ...base } : null;
+  }
+}
+
 /** Translate the form into the `POST /api/v1/scans` body. */
 export function buildScanRequest(form: ScanFormState, opts: { llmAvailable?: boolean } = {}): ScanRequest {
   const req: ScanRequest = { target: form.target.trim().replace(/\/+$/, "") };
   if (form.name.trim()) req.name = form.name.trim();
   if (form.specMode === "url") req.spec_url = form.specUrl.trim();
-  else req.spec_content = form.specContent;
+  else if (form.specMode !== "auto") req.spec_content = form.specContent;
   req.profiles = [...form.profiles];
   req.intensity = form.intensity;
 
@@ -207,6 +233,7 @@ export const SERVER_FIELD_MAP: Record<string, string> = {
   target: "target",
   spec_url: "specUrl",
   spec_content: "specContent",
+  base_url: "target",
   profiles: "profiles",
   "safety.max_requests": "maxRequests",
   "safety.allowed_domains": "allowedDomains",
