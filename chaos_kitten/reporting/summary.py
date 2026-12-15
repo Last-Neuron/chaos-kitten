@@ -17,6 +17,7 @@ from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.scan import ScanResult, ScanStats
 from chaos_kitten.reporting.poc import finding_poc
+from chaos_kitten.reporting.taxonomy import category_label
 
 __all__ = [
     "CONFIDENCE_ORDER",
@@ -202,6 +203,6 @@ def prepare_result(
 
 
 def category_counts(findings: Sequence[Finding]) -> list[tuple[str, int]]:
-    """Categories by number of findings (descending), then name."""
-    counts = Counter(f.category or "uncategorized" for f in findings)
+    """Category display labels by number of findings (descending), then name."""
+    counts = Counter(category_label(f.category) for f in findings)
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))

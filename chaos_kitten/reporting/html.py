@@ -53,7 +53,12 @@ from chaos_kitten.reporting.summary import (
     duration_seconds,
     risk_score,
 )
-from chaos_kitten.reporting.taxonomy import TaxonomyRef, cwe_ref, owasp_ref
+from chaos_kitten.reporting.taxonomy import (
+    TaxonomyRef,
+    category_label,
+    cwe_ref,
+    owasp_ref,
+)
 
 __all__ = ["render_html"]
 
@@ -299,7 +304,7 @@ def _finding_view(
         severity=finding.severity.value,
         confidence=finding.confidence.value,
         confidence_rank=finding.confidence.rank,
-        category=neutralize(finding.category or "uncategorized"),
+        category=neutralize(category_label(finding.category)),
         title=neutralize(finding.title),
         method=finding.method.upper() if finding.method else None,
         method_class=_method_class(finding.method),

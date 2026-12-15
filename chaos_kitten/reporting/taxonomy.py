@@ -1,9 +1,15 @@
-"""Security taxonomies used by reports: CWE and OWASP identifiers.
+"""Security taxonomies used by reports: CWE and OWASP identifiers, category labels.
 
 Finding classifications (``Finding.cwe`` / ``Finding.owasp``) are plain
 strings written by detectors and — for custom attack profiles — by users, so
 they are treated as untrusted. This module only ever turns *recognised*
 identifiers into links; anything else is shown as plain text.
+
+Recognised OWASP lists: the API Security Top 10 (2023, ``API1:2023``), the
+Top 10 (2021, ``A03:2021``) and the Top 10 for LLM Applications (2025,
+``LLM01:2025``), which the LLM / agent and MCP checks use.
+:func:`category_label` turns finding category slugs into display labels
+(``mcp`` → ``MCP``, ``llm`` → ``LLM``).
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ from dataclasses import dataclass
 
 __all__ = [
     "TaxonomyRef",
+    "category_label",
     "cwe_number",
     "cwe_ref",
     "owasp_ref",
@@ -21,6 +28,7 @@ __all__ = [
 _CWE_RE = re.compile(r"^\s*CWE[-_ ]?(\d{1,5})\s*$", re.IGNORECASE)
 _API_RE = re.compile(r"^\s*API(10|[1-9])\s*:\s*2023\b", re.IGNORECASE)
 _TOP10_RE = re.compile(r"^\s*A(10|0[1-9])\s*:\s*2021\b", re.IGNORECASE)
+_LLM_RE = re.compile(r"^\s*LLM(10|0?[1-9])\s*:\s*2025\b", re.IGNORECASE)
 
 # OWASP API Security Top 10 (2023): id -> (name, page slug).
 _API_TOP10_2023: dict[int, tuple[str, str]] = {
@@ -75,6 +83,31 @@ _TOP10_2021: dict[int, tuple[str, str]] = {
 }
 
 
+# OWASP Top 10 for LLM Applications (2025): id -> (name, page slug under
+# https://genai.owasp.org/llmrisk/). LLM01 kept its 2023 slug.
+_LLM_TOP10_2025: dict[int, tuple[str, str]] = {
+    1: ("Prompt Injection", "llm01-prompt-injection"),
+    2: (
+        "Sensitive Information Disclosure",
+        "llm022025-sensitive-information-disclosure",
+    ),
+    3: ("Supply Chain", "llm032025-supply-chain"),
+    4: ("Data and Model Poisoning", "llm042025-data-and-model-poisoning"),
+    5: ("Improper Output Handling", "llm052025-improper-output-handling"),
+    6: ("Excessive Agency", "llm062025-excessive-agency"),
+    7: ("System Prompt Leakage", "llm072025-system-prompt-leakage"),
+    8: ("Vector and Embedding Weaknesses", "llm082025-vector-and-embedding-weaknesses"),
+    9: ("Misinformation", "llm092025-misinformation"),
+    10: ("Unbounded Consumption", "llm102025-unbounded-consumption"),
+}
+
+# Finding category slugs whose display label is not the slug itself.
+_CATEGORY_LABELS: dict[str, str] = {
+    "mcp": "MCP",
+    "llm": "LLM",
+}
+
+
 @dataclass(frozen=True)
 class TaxonomyRef:
     """A classification label with an optional trusted link and long name."""
@@ -102,7 +135,7 @@ def cwe_ref(value: str) -> TaxonomyRef:
 
 
 def owasp_ref(value: str) -> TaxonomyRef:
-    """Describe an OWASP id (API Top 10 2023 or Top 10 2021)."""
+    """Describe an OWASP id (API Top 10 2023, Top 10 2021 or LLM Top 10 2025)."""
     text = (value or "").strip()
     match = _API_RE.match(text)
     if match:
@@ -122,4 +155,26 @@ def owasp_ref(value: str) -> TaxonomyRef:
             url=f"https://owasp.org/Top10/{slug}/",
             title=f"OWASP Top 10 (2021): {name}",
         )
+    match = _LLM_RE.match(text)
+    if match:
+        number = int(match.group(1))
+        name, slug = _LLM_TOP10_2025[number]
+        return TaxonomyRef(
+            label=f"LLM{number:02d}:2025",
+            url=f"https://genai.owasp.org/llmrisk/{slug}/",
+            title=f"OWASP Top 10 for LLM Applications (2025): {name}",
+        )
     return TaxonomyRef(label=text)
+
+
+def category_label(category: str | None) -> str:
+    """Display label of a finding category slug.
+
+    ``mcp`` → ``MCP`` and ``llm`` → ``LLM`` (any case, surrounding spaces
+    ignored); every other category is returned stripped and otherwise
+    unchanged, and an empty one becomes ``uncategorized``.
+    """
+    text = (category or "").strip()
+    if not text:
+        return "uncategorized"
+    return _CATEGORY_LABELS.get(text.lower(), text)

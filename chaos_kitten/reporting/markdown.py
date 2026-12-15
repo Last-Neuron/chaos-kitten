@@ -24,7 +24,7 @@ from chaos_kitten.reporting.summary import (
     duration_seconds,
     risk_score,
 )
-from chaos_kitten.reporting.taxonomy import cwe_ref, owasp_ref
+from chaos_kitten.reporting.taxonomy import category_label, cwe_ref, owasp_ref
 
 __all__ = [
     "MAX_MARKDOWN_CHARS",
@@ -141,7 +141,7 @@ def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> s
     meta = [
         f"**Rule:** {md_code(finding.rule_id)}",
         f"**Confidence:** {md_inline(finding.confidence.value)}",
-        f"**Category:** {md_inline(finding.category)}",
+        f"**Category:** {md_inline(category_label(finding.category))}",
     ]
     if finding.parameter:
         where = f"{finding.location.value}: " if finding.location else ""

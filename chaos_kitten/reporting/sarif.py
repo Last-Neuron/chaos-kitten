@@ -33,7 +33,7 @@ from chaos_kitten.reporting._text import (
 )
 from chaos_kitten.reporting.markdown import PROJECT_URL, md_inline
 from chaos_kitten.reporting.summary import risk_score
-from chaos_kitten.reporting.taxonomy import cwe_number, owasp_ref
+from chaos_kitten.reporting.taxonomy import category_label, cwe_number, owasp_ref
 
 __all__ = [
     "SARIF_SCHEMA_URI",
@@ -124,7 +124,7 @@ def _rule(rule_id: str, findings: Sequence[Finding]) -> dict[str, Any]:
     best_conf = max((f.confidence for f in findings), key=lambda c: c.rank)
     tags = ["security"]
     if worst.category:
-        tags.append(shorten(worst.category, 60))
+        tags.append(shorten(category_label(worst.category), 60))
     cwes = sorted({c for f in findings for c in f.cwe})
     owasps = sorted({o for f in findings for o in f.owasp})
     tags += [t for t in (_cwe_tag(c) for c in cwes) if t]
