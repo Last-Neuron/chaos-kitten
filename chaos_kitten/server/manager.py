@@ -169,6 +169,30 @@ class ServerRunStore(RunStore):
         super().__init__(root, **kwargs)
         self._reserved: set[str] = set()
         self._reserve_lock = threading.Lock()
+        #: Scans whose final (terminal) result this process saved.
+        self._settled: set[str] = set()
+        self._settle_lock = threading.Lock()
+
+    def save_result(self, result: ScanResult) -> None:
+        """Save ``result``, but never replace a final result with a non-final one.
+
+        A worker thread the engine started before it was cancelled (e.g. the
+        initial ``running`` save during setup) can finish after the final
+        result was written; that late write is dropped.
+        """
+        with self._settle_lock:
+            if result.status.is_terminal:
+                self._settled.add(result.id)
+            elif result.id in self._settled:
+                logger.debug("scan %s: late non-final save ignored", result.id)
+                return
+            super().save_result(result)
+
+    def delete(self, scan_id: str) -> bool:
+        with self._settle_lock:
+            self._settled.discard(scan_id)
+        self.unreserve(scan_id)
+        return super().delete(scan_id)
 
     def reserve(
         self, scan_id: str, config: ChaosKittenConfig, result: ScanResult
@@ -420,6 +444,7 @@ class ScanManager:
                 logger.info(
                     "scan %s finished: %s", managed.scan_id, result.status.value
                 )
+                await self._reconcile(managed, result)
         except asyncio.CancelledError:
             if managed.engine is None:
                 await self._finish_unstarted(
@@ -439,6 +464,43 @@ class ScanManager:
             managed.done.set()
             if self._scans.get(managed.scan_id) is managed:
                 del self._scans[managed.scan_id]
+
+    async def _reconcile(self, managed: ManagedScan, result: ScanResult) -> None:
+        """Make sure the run directory holds the engine's final result and events.
+
+        The engine skips its final save when it is cancelled before its run
+        directory was set up (a cancel that lands during setup), which would
+        leave the reserved ``pending`` result and an event log without
+        ``scan.finished`` behind. Persist both from what the engine returned
+        and emitted, and release the scan.
+        """
+        if not result.status.is_terminal:  # pragma: no cover - engine contract
+            return
+        scan_id = managed.scan_id
+
+        def settle() -> None:
+            try:
+                stored = self.store.load_result(scan_id)
+            except ChaosKittenError:
+                return  # deleted meanwhile
+            if stored.status.is_terminal:
+                return
+            logger.warning(
+                "scan %s ended %s before its result was saved; saving it now",
+                scan_id,
+                result.status.value,
+            )
+            self.store.save_result(result)
+            persisted = self.store.load_events(scan_id, 0)
+            last = max((event.seq for event in persisted), default=0)
+            for event in managed.events.events(after=last):
+                self.store.append_event(event)
+            self.store.release(scan_id)
+
+        try:
+            await asyncio.to_thread(settle)
+        except (OSError, ChaosKittenError) as exc:
+            logger.error("could not save the final state of scan %s: %s", scan_id, exc)
 
     def _unstarted_reason(self) -> str:
         if self._closing:

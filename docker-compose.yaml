@@ -2,13 +2,17 @@
 #
 #   docker compose up -d demo                                  # the lab on http://127.0.0.1:5000
 #   docker compose --profile scan run --rm scan                # scan it -> ./chaos-kitten-reports/
-#   CHAOS_KITTEN_SERVER_TOKEN=$(openssl rand -hex 16) \
-#     docker compose --profile dashboard up -d dashboard       # dashboard on http://127.0.0.1:8484
+#   docker compose --profile dashboard up -d dashboard         # dashboard on http://127.0.0.1:8484
+#   docker compose logs dashboard | grep Dashboard             # the sign-in link (.../#token=...)
 #   docker compose --profile scan --profile dashboard down
 #
 # On Linux the scan container must be able to write to this directory: run it as
 # your own user with  CK_UID=$(id -u) CK_GID=$(id -g) docker compose --profile scan run --rm scan
 # (`make compose-scan` does this for you).
+#
+# The dashboard API always needs a token: a random one is generated at every start and
+# printed in that link, unless you set a stable one (CHAOS_KITTEN_SERVER_TOKEN=$(openssl
+# rand -hex 32) docker compose --profile dashboard up -d dashboard).
 #
 # WARNING: the demo lab is intentionally vulnerable. Every port below is published
 # on 127.0.0.1 only -- never change that to 0.0.0.0 or expose the lab to a network.
@@ -87,14 +91,9 @@ services:
       context: .
     image: chaos-kitten:local
     <<: *hardening
-    # The token is required: the server refuses a non-loopback bind without one,
-    # and this wrapper fails fast with a clear message. (Not `${VAR:?}`: that would
-    # make every compose command fail while the variable is unset, even `up demo`.)
-    entrypoint:
-      - sh
-      - -c
-      - 'test -n "$${CHAOS_KITTEN_SERVER_TOKEN}" || { echo "error: set CHAOS_KITTEN_SERVER_TOKEN to a random secret (openssl rand -hex 16)" >&2; exit 64; }; exec chaos-kitten "$$@"'
-      - chaos-kitten
+    # Token auth is always on: `serve` generates a random token unless
+    # CHAOS_KITTEN_SERVER_TOKEN is set (an empty value counts as unset), and it
+    # refuses --no-token on a non-loopback bind such as 0.0.0.0.
     command: [serve, --host, 0.0.0.0, --port, "8484"]
     environment:
       CHAOS_KITTEN_SERVER_TOKEN: ${CHAOS_KITTEN_SERVER_TOKEN:-}

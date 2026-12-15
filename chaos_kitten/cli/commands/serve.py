@@ -155,14 +155,20 @@ def serve(
     $CHAOS_KITTEN_SERVER_TOKEN) or --no-token; open the printed link to sign in.
     """
     state = get_state(ctx)
+    # Compare by name: typer vendors its own click (and ParameterSource enum).
+    from_command_line = (
+        getattr(ctx.get_parameter_source("token"), "name", None) == "COMMANDLINE"
+    )
     secret = (token or "").strip() or None
     if token is not None and secret is None:
-        raise UsageError("--token is empty", hint=f"Check ${TOKEN_ENV}.")
+        if from_command_line:
+            raise UsageError("--token is empty", hint=f"Check ${TOKEN_ENV}.")
+        # An empty variable (e.g. `-e VAR=` or a compose default) is "not set":
+        # auth stays on with a generated token.
+        state.warn(f"${TOKEN_ENV} is empty: ignoring it")
     if no_token:
         if secret is not None:
-            # Compare by name: typer vendors its own click (and ParameterSource enum).
-            source = ctx.get_parameter_source("token")
-            if getattr(source, "name", None) == "COMMANDLINE":
+            if from_command_line:
                 raise UsageError("--token and --no-token cannot be used together")
             state.warn(f"--no-token given: ignoring ${TOKEN_ENV}")
             secret = None

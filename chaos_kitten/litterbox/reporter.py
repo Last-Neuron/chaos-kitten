@@ -588,7 +588,7 @@ class Reporter:
                                 },
                                 "fullDescription": {"text": vuln.get("description", "")},
                                 "help": {"text": vuln.get("remediation", "")},
-                                "helpUri": "https://github.com/mdhaarishussain/chaos-kitten",
+                                "helpUri": "https://github.com/Last-Neuron/chaos-kitten",
                                 "defaultConfiguration": {
                                     "level": self._map_severity_to_sarif(
                                         vuln.get("severity", "medium")

@@ -416,8 +416,10 @@ async def test_unreachable_target_without_a_spec_is_not_a_spec_problem(
     tmp_path: Path, graphql: bool
 ) -> None:
     """Spec probing / introspection against a dead target: target_unreachable."""
+    urls: set[str] = set()
 
     async def down(request: httpx.Request) -> httpx.Response:
+        urls.add(str(request.url))
         raise httpx.ConnectError("connection refused", request=request)
 
     target: dict[str, Any] = {"base_url": TARGET}
@@ -428,7 +430,10 @@ async def test_unreachable_target_without_a_spec_is_not_a_spec_problem(
     result = await engine.run()
     assert result.status is ScanStatus.FAILED
     assert result.failure == "target_unreachable"
-    assert "unreachable" in result.errors[0] or "did not answer" in result.errors[0]
+    assert "unreachable" in result.errors[0]
+    # a dead target is detected at the first location: the other well-known
+    # spec URLs are not probed (each would be retried) one after the other
+    assert len(urls) == 1, urls
 
 
 async def test_completed_scans_have_no_failure_kind(tmp_path: Path) -> None:
@@ -478,6 +483,9 @@ async def test_dry_run_sends_nothing_after_discovery(tmp_path: Path) -> None:
     assert api.requests == []
     assert result.stats.requests_sent == 0
     assert result.stats.attack_cases > 0
+    # what *would* have been sent is counted as blocked by the dry-run switch
+    # (and recorded in the audit log)
+    assert result.stats.requests_blocked >= result.stats.endpoints
     assert not [f for f in result.findings if f.rule_id.startswith("sqli")]
 
 

@@ -77,7 +77,11 @@ export function useDeleteScan() {
   return useMutation({
     mutationFn: (id: string) => api.deleteScan(id),
     onSuccess: (_data, id) => {
-      qc.removeQueries({ queryKey: queryKeys.scan(id) });
+      // Only drop the cached scan if nothing shows it: removing a query a
+      // mounted page observes makes that page refetch it (a 404) before the
+      // caller had a chance to navigate away. An observed entry is
+      // garbage-collected once its page unmounts.
+      qc.removeQueries({ queryKey: queryKeys.scan(id), type: "inactive" });
       return qc.invalidateQueries({ queryKey: queryKeys.allScans });
     },
   });

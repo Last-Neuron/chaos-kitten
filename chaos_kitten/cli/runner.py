@@ -254,7 +254,8 @@ class ScanRunner:
             state.err.print(
                 Text.assemble(
                     (f"{label:<9}", "dim"), clean(value, 300, single_line=True)
-                )
+                ),
+                soft_wrap=True,  # paths and URLs stay whole (copyable)
             )
 
     async def _run_engine(self, engine: EngineLike) -> ScanResult:
@@ -414,6 +415,7 @@ class ScanRunner:
                 reports=reports,
                 exit_code=int(exit_code),
                 fail_on=fail_on,
+                dry_run=self.config.safety.dry_run,
             )
         if options.json_output and options.print_json:
             sys.stdout.write(dumps_summary(summary) + "\n")

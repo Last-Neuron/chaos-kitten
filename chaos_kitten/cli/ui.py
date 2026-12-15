@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Final
 
+from rich import box
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
@@ -150,22 +151,36 @@ def format_duration(seconds: float) -> str:
 def findings_table(
     findings: Iterable[Finding], *, limit: int = 25, title: str | None = None
 ) -> Table:
-    """Severity / confidence / rule / endpoint / parameter table of findings."""
-    table = Table(title=title, show_lines=False, header_style="bold", expand=False)
+    """Severity / confidence / rule / endpoint table of findings.
+
+    Laid out for 80-column CI logs too: no vertical borders, the parameter is
+    shown with the endpoint (``GET /api/search [q]``), and the rule and
+    endpoint columns keep a readable minimum width when they have to wrap.
+    """
+    table = Table(
+        title=title,
+        show_lines=False,
+        header_style="bold",
+        expand=False,
+        box=box.SIMPLE_HEAD,
+    )
     table.add_column("Severity", no_wrap=True)
     table.add_column("Confidence", no_wrap=True)
-    table.add_column("Rule", overflow="fold")
-    table.add_column("Endpoint", overflow="fold")
-    table.add_column("Parameter", overflow="fold")
+    table.add_column("Rule", overflow="fold", min_width=18)
+    table.add_column("Endpoint", overflow="fold", min_width=20)
     for i, finding in enumerate(findings):
         if i >= limit:
             break
+        where = Text(clean(finding.endpoint, 120, single_line=True) or "(host-wide)")
+        if finding.parameter:
+            where.append(
+                f" [{clean(finding.parameter, 60, single_line=True)}]", style="dim"
+            )
         table.add_row(
             severity_text(finding.severity),
             Text(finding.confidence.value),
             Text(clean(finding.rule_id, 60, single_line=True)),
-            Text(clean(finding.endpoint, 120, single_line=True)),
-            Text(clean(finding.parameter, 60, single_line=True)),
+            where,
         )
     return table
 

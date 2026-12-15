@@ -7,7 +7,7 @@
  * synchronously (history for finished scans); future steps are scheduled so
  * a running scan streams live over SSE.
  */
-import type { EndpointCoverage, EventType, Finding, ScanEvent, ScanResult, ScanStatus } from "../types";
+import type { EndpointCoverage, EventType, FailureKind, Finding, ScanEvent, ScanResult, ScanStatus } from "../types";
 import { countBySeverity, emptyStats, iso, maxSeverity, wireFinding } from "./builders";
 import type { PlannedFinding } from "./demoLab";
 
@@ -34,7 +34,9 @@ export interface TimelineOptions {
   outcome: Outcome;
   /** Fraction of the timeline at which a cancelled/incomplete scan stops. */
   stopAt?: number;
+  /** Error message of a failed scan, and its `ScanResult.failure` kind. */
   failure?: string;
+  failureKind?: FailureKind;
   dryRun?: boolean;
   budget?: number;
 }
@@ -157,6 +159,7 @@ export function buildTimeline(record: MockScanRecord, opts: TimelineOptions): St
     at(0.7, (ts) => {
       const message = opts.failure ?? "Scan failed";
       r.errors.push(message);
+      r.failure = opts.failureKind ?? "internal";
       log(record, "error", message, ts);
       phaseFinished(record, "discovery", ts, { error: message });
     });
@@ -365,5 +368,6 @@ export function blankResult(init: Pick<ScanResult, "id" | "name" | "target" | "s
     stats: emptyStats(),
     errors: [],
     warnings: [],
+    failure: null,
   };
 }

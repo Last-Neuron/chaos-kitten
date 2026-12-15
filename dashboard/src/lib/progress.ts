@@ -1,6 +1,7 @@
 import type { Finding, ScanEvent, ScanStartedData, ScanStats, ScanStatus } from "../api/types";
 
-export type PhaseStatus = "pending" | "running" | "done" | "error";
+/** `stopped`: interrupted by a cancel (not a failure of the phase itself). */
+export type PhaseStatus = "pending" | "running" | "done" | "error" | "stopped";
 
 export interface PhaseState {
   name: string;
@@ -121,7 +122,7 @@ export function liveReducer(state: LiveState, event: ScanEvent): LiveState {
     case "phase.finished": {
       const error = event.data.error ?? (event.data.cancelled ? "cancelled" : null);
       next.phases = upsertPhase(next.phases, event.data.phase, {
-        status: error ? "error" : "done",
+        status: event.data.error ? "error" : event.data.cancelled ? "stopped" : "done",
         durationS: event.data.duration_s,
         error,
       });
@@ -152,7 +153,7 @@ export function overallProgress(state: LiveState): number {
   for (const phase of state.phases) {
     const w = WEIGHTS[phase.name] ?? 5;
     total += w;
-    if (phase.status === "done" || phase.status === "error") done += w;
+    if (phase.status === "done" || phase.status === "error" || phase.status === "stopped") done += w;
     else if (phase.status === "running") {
       const frac = phase.total && phase.total > 0 ? Math.min(1, phase.done / phase.total) : 0.3;
       done += w * frac;

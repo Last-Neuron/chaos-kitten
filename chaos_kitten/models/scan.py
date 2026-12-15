@@ -69,7 +69,7 @@ class ScanStats(BaseModel):
     endpoints: int = 0
     attack_cases: int = 0
     requests_sent: int = 0
-    requests_blocked: int = 0  # scope / safety / budget
+    requests_blocked: int = 0  # scope / safety (incl. dry run) / budget
     requests_failed: int = 0  # network errors, timeouts
     findings: int = 0
     by_severity: dict[str, int] = Field(

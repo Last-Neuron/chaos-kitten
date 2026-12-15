@@ -6,8 +6,9 @@
 #   docker run --rm chaos-kitten version
 #   docker run --rm -v "$PWD:/work" chaos-kitten scan --target https://staging.example.com \
 #       --spec /work/openapi.yaml -o /work/chaos-kitten-reports
-#   docker run --rm -p 127.0.0.1:8484:8484 -e CHAOS_KITTEN_SERVER_TOKEN=change-me \
-#       -v chaos-kitten-data:/data chaos-kitten serve --host 0.0.0.0
+#   docker run --rm -p 127.0.0.1:8484:8484 -v chaos-kitten-data:/data \
+#       chaos-kitten serve --host 0.0.0.0    # then open the printed .../#token=... link
+#   (a random API token is generated per start; -e CHAOS_KITTEN_SERVER_TOKEN=... sets a stable one)
 #
 # Build args:
 #   EXTRAS     optional extras to install, e.g. "ai" or "ai,mfa" (default: none)

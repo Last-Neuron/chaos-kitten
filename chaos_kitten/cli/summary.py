@@ -5,7 +5,13 @@ The JSON document is a CI contract (``action.yml`` reads it)::
     {"scan_id", "status", "target", "api_title", "duration_s",
      "stats": {...ScanStats}, "counts": {"critical", "high", "medium", "low", "info"},
      "findings": int, "max_severity": str | null, "reports": {"html": path, ...},
-     "exit_code": int, "data_dir": str, "fail_on": str | null, "errors": [str]}
+     "exit_code": int, "data_dir": str, "fail_on": str | null, "errors": [str],
+     "failure": str | null}
+
+``failure`` is ``ScanResult.failure`` for a ``failed`` scan (``auth``, ``spec``,
+``config``, ``target_unreachable``, ``no_endpoints``, ``internal``); when the
+scan never started it is ``"usage"`` (exit 2) or ``"internal"`` (exit 3); it is
+``null`` otherwise.
 
 It is printed as exactly one line on stdout.
 """
@@ -48,6 +54,7 @@ SUMMARY_KEYS: tuple[str, ...] = (
     "data_dir",
     "fail_on",
     "errors",
+    "failure",
 )
 
 
@@ -76,6 +83,7 @@ def json_summary(
         "data_dir": str(data_dir) if data_dir is not None else None,
         "fail_on": fail_on.value if fail_on is not None else None,
         "errors": list(result.errors),
+        "failure": result.failure,
     }
 
 
@@ -107,6 +115,7 @@ def error_summary(
         "data_dir": None,
         "fail_on": None,
         "errors": [message],
+        "failure": {2: "usage", 3: "internal"}.get(int(exit_code)),
     }
 
 
@@ -132,11 +141,13 @@ def render_summary(
     fail_on: Severity | None,
     limit: int = 15,
     show_gate: bool = True,
+    dry_run: bool = False,
 ) -> None:
     """The human end-of-scan summary: status, counts, top findings, reports.
 
     ``show_gate`` adds the line explaining the exit code (off when showing a
-    stored scan).
+    stored scan); ``dry_run`` explains that the blocked requests were only
+    planned (``safety.dry_run``).
     """
     stats = result.stats
     header = Text.assemble(
@@ -166,6 +177,14 @@ def render_summary(
             f"{stats.requests_failed} failed",
         )
     )
+    if dry_run:
+        lines.append(
+            Text.assemble(
+                ("dry run  ", "dim"),
+                f"{stats.requests_blocked} request(s) planned and recorded in the "
+                "audit log, none sent",
+            )
+        )
     findings_line = Text.assemble(
         ("findings ", "dim"), (f"{len(result.findings)}  ", "bold")
     )
@@ -203,13 +222,17 @@ def render_summary(
             )
         )
     if reports:
-        table = Table.grid(padding=(0, 2))
-        table.add_column(style="dim")
-        table.add_column()
-        for fmt, path in reports.items():
-            table.add_row(fmt, Text(clean(str(path), 300)))
+        # One soft-wrapped line per report: a path is never cut or broken by
+        # the console width, so it can be copied from any terminal or CI log.
         console.print(Text("Reports", style="bold"))
-        console.print(table)
+        width = max(len(fmt) for fmt in reports) + 2
+        for fmt, path in reports.items():
+            console.print(
+                Text.assemble(
+                    (fmt.ljust(width), "dim"), clean(str(path), 1000, single_line=True)
+                ),
+                soft_wrap=True,
+            )
     if show_gate:
         console.print(gate_text(result, exit_code=exit_code, fail_on=fail_on))
 
@@ -229,6 +252,9 @@ def gate_text(result: ScanResult, *, exit_code: int, fail_on: Severity | None) -
         return Text(
             "exit 2: configuration, spec or authentication problem", style="bold red"
         )
+    if result.status is ScanStatus.FAILED:
+        why = f" ({result.failure.replace('_', ' ')})" if result.failure else ""
+        return Text(f"exit {exit_code}: the scan failed{why}", style="bold yellow")
     return Text(
         f"exit {exit_code}: the scan is {result.status.value}", style="bold yellow"
     )

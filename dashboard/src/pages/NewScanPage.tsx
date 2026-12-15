@@ -91,7 +91,7 @@ function Section({
 }: {
   id: string;
   icon: LucideIcon;
-  title: string;
+  title: ReactNode;
   description: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
@@ -385,14 +385,17 @@ export function NewScanPage() {
             id="sec-spec"
             step={2}
             icon={FileUp}
-            title="API specification"
+            title={
+              <span className="inline-flex items-center gap-2">
+                API specification <Badge tone="neutral">Optional</Badge>
+              </span>
+            }
             description={
               <>
-                Optional. OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL: the spec tells the kitten every endpoint and parameter to play with. Without
-                one, the kitten looks for a spec on the target at well-known URLs ({WELL_KNOWN_SPEC_HINT}, …).
+                OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL: the spec tells the kitten every endpoint and parameter to play with. Without one, the
+                kitten looks for a spec on the target at well-known URLs ({WELL_KNOWN_SPEC_HINT}, …).
               </>
             }
-            actions={<Badge tone="neutral">Optional</Badge>}
           >
             <SegmentedControl<SpecMode>
               label="How to provide the spec"

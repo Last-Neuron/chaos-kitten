@@ -545,7 +545,9 @@ class ScanEngine:
         if ctx.executor is not None:
             executor_stats = ctx.executor.stats
             stats.requests_sent = executor_stats.sent
-            stats.requests_blocked = executor_stats.blocked
+            # A dry run blocks every request by design (``safety.dry_run``):
+            # they are planned and audited, never sent.
+            stats.requests_blocked = executor_stats.blocked + executor_stats.dry_run
             stats.requests_failed = executor_stats.failed
         return stats
 

@@ -79,7 +79,7 @@ describe("liveReducer", () => {
       makeEvent("phase.started", 3, { phase: "triage" }),
       makeEvent("scan.finished", 4, { status: "cancelled", stats: makeStats(), findings: 2, max_severity: "high", errors: [] }),
     ]);
-    expect(state.phases.find((p) => p.name === "active")).toMatchObject({ status: "error", error: "cancelled" });
+    expect(state.phases.find((p) => p.name === "active")).toMatchObject({ status: "stopped", error: "cancelled" });
     expect(state.phases.some((p) => p.status === "running")).toBe(false);
     expect(state.finished?.status).toBe("cancelled");
   });

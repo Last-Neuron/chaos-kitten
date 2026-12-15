@@ -14,7 +14,9 @@ The matching rules are documented at the top of ``expected_findings.yaml``:
   (rule, endpoint, parameter/location when given, severity >= min_severity,
   confidence >= min_confidence);
 * no finding may sit on a ``safe_endpoints`` entry unless its rule id matches
-  ``safe_endpoint_policy.allowed_rule_patterns`` (host-wide passive issues).
+  ``safe_endpoint_policy.allowed_rule_patterns`` (host-wide passive issues);
+* other findings are tolerated; those not covered by ``optional_findings``
+  (rule, endpoint and, when given, ``max_severity``) are listed separately.
 
 Prints a Markdown benchmark table and exits 0 (pass), 1 (benchmark failed) or
 2 (bad input). Deliberately independent of the ``chaos_kitten`` package so it
@@ -79,6 +81,26 @@ def endpoint_matches(finding: Finding, method: str | None, path: str | None) -> 
     return path is None or finding.get("path") == path
 
 
+def _severity(finding: Finding) -> int:
+    return SEVERITY_RANK.get(str(finding.get("severity", "")).lower(), -1)
+
+
+def optional_covers(finding: Finding, optional: Mapping[str, Any]) -> bool:
+    """Whether an ``optional_findings`` entry tolerates ``finding``.
+
+    The rule and endpoint must match, and a finding above the entry's
+    ``max_severity`` (e.g. ``info`` for a public endpoint) is not covered.
+    """
+    if not rule_matches(
+        str(finding.get("rule_id", "")), None, optional.get("rule_patterns") or ()
+    ):
+        return False
+    if not endpoint_matches(finding, optional.get("method"), optional.get("path")):
+        return False
+    cap = optional.get("max_severity")
+    return cap is None or _severity(finding) <= SEVERITY_RANK[str(cap).lower()]
+
+
 def finding_satisfies(finding: Finding, exp: Mapping[str, Any]) -> bool:
     if not rule_matches(
         str(finding.get("rule_id", "")),
@@ -96,8 +118,7 @@ def finding_satisfies(finding: Finding, exp: Mapping[str, Any]) -> bool:
         exp["location"]
     ):
         return False
-    sev = SEVERITY_RANK.get(str(finding.get("severity", "")).lower(), -1)
-    if sev < SEVERITY_RANK[str(exp.get("min_severity", "info")).lower()]:
+    if _severity(finding) < SEVERITY_RANK[str(exp.get("min_severity", "info")).lower()]:
         return False
     conf = CONFIDENCE_RANK.get(str(finding.get("confidence", "")).lower(), -1)
     return conf >= CONFIDENCE_RANK[str(exp.get("min_confidence", "tentative")).lower()]
@@ -125,6 +146,8 @@ class BenchmarkResult:
     false_positives: list[Finding]
     unexpected: list[Finding]
     problems: list[str] = field(default_factory=list)
+    requests_sent: int | None = None
+    duration_s: float | None = None
 
     @property
     def missing(self) -> list[ExpectationResult]:
@@ -184,17 +207,16 @@ def evaluate(
         for f in findings
         if id(f) not in matched_ids
         and id(f) not in fp_ids
-        and not any(
-            rule_matches(str(f.get("rule_id", "")), None, o.get("rule_patterns") or ())
-            and endpoint_matches(f, o.get("method"), o.get("path"))
-            for o in optional
-        )
+        and not any(optional_covers(f, o) for o in optional)
     ]
 
     status = str(report.get("status", "unknown"))
     problems: list[str] = []
     if status != "completed" and not allow_incomplete:
         problems.append(f"scan status is {status!r}, expected 'completed'")
+    raw_stats = report.get("stats")
+    stats: Mapping[str, Any] = raw_stats if isinstance(raw_stats, Mapping) else {}
+    sent, duration = stats.get("requests_sent"), stats.get("duration_s")
     return BenchmarkResult(
         status=status,
         total_findings=len(findings),
@@ -202,6 +224,8 @@ def evaluate(
         false_positives=false_positives,
         unexpected=unexpected,
         problems=problems,
+        requests_sent=sent if isinstance(sent, int) else None,
+        duration_s=float(duration) if isinstance(duration, (int, float)) else None,
     )
 
 
@@ -231,7 +255,12 @@ def render_markdown(result: BenchmarkResult) -> str:
         "",
         f"Detected **{found}/{total}** expected vulnerabilities, "
         f"**{len(result.false_positives)}** false positive(s) on safe endpoints, "
-        f"{result.total_findings} finding(s) in total, scan status `{result.status}`.",
+        f"{result.total_findings} finding(s) in total, scan status `{result.status}`"
+        + (
+            f", {result.requests_sent} request(s) in {result.duration_s:.1f}s."
+            if result.requests_sent is not None and result.duration_s is not None
+            else "."
+        ),
         "",
         "| Expected | Endpoint | Min | Result | Matched by |",
         "|---|---|---|---|---|",
@@ -311,7 +340,19 @@ def self_test() -> int:
             },
         ],
         "optional_findings": [
-            {"id": "banner", "rule_patterns": ["banner*"], "method": None, "path": None}
+            {
+                "id": "banner",
+                "rule_patterns": ["banner*"],
+                "method": None,
+                "path": None,
+            },
+            {
+                "id": "public-config",
+                "rule_patterns": ["auth*"],
+                "method": "GET",
+                "path": "/api/config",
+                "max_severity": "info",
+            },
         ],
         "safe_endpoints": [{"method": "GET", "path": "/api/health"}],
         "safe_endpoint_policy": {"allowed_rule_patterns": ["header*", "cors*"]},
@@ -330,6 +371,7 @@ def self_test() -> int:
 
     good = {
         "status": "completed",
+        "stats": {"requests_sent": 517, "duration_s": 10.04},
         "findings": [
             f(
                 "sqli.error",
@@ -341,6 +383,7 @@ def self_test() -> int:
             f("cors.reflected_origin", "GET", "/api/health"),  # allowed on safe
             f("xss.reflected", "GET", "/api/greet", severity="medium"),
             f("banner.server", "GET", "/", severity="info"),
+            f("auth.public", "GET", "/api/config", severity="info"),
         ],
     }
     bad = {
@@ -364,6 +407,7 @@ def self_test() -> int:
             f("cors.wildcard", "GET", "/", severity="info"),  # too low -> cors missing
             f("xss.reflected", "GET", "/api/greet"),
             f("sqli.error", "GET", "/api/health", parameter="q"),  # false positive
+            f("auth.public", "GET", "/api/config", severity="high"),  # above max
         ],
     }
     checks: list[tuple[str, bool]] = []
@@ -372,7 +416,11 @@ def self_test() -> int:
         ("good report passes", r1.passed),
         ("host-wide cors matched on a safe endpoint", bool(r1.expectations[1].matches)),
         ("JSON pointer parameter normalised", bool(r1.expectations[0].matches)),
-        ("optional banner not listed as unexpected", not r1.unexpected),
+        ("optional findings not listed as unexpected", not r1.unexpected),
+        (
+            "requests and duration in the table",
+            "517 request(s) in 10.0s" in render_markdown(r1),
+        ),
     ]
     r2 = evaluate(bad, expected)
     checks += [
@@ -383,6 +431,10 @@ def self_test() -> int:
         ),
         ("false positive on safe endpoint", len(r2.false_positives) == 1),
         ("incomplete status is a problem", bool(r2.problems)),
+        (
+            "optional finding above max_severity is listed as unexpected",
+            "auth.public" in [x["rule_id"] for x in r2.unexpected],
+        ),
         ("markdown lists MISSING", "**MISSING**" in render_markdown(r2)),
     ]
     r3 = evaluate(

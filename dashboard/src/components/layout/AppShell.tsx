@@ -2,6 +2,7 @@ import { BookOpen, LayoutDashboard, Menu, Plus, Radar, Settings, Shapes, X, type
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
+import { ApiError } from "../../api/errors";
 import { useScans, useServerInfo } from "../../api/queries";
 import { cn } from "../../lib/cn";
 import { DOCS_URL, IS_MOCK, REPO_URL } from "../../lib/env";
@@ -85,7 +86,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 function ServerStatus() {
   const info = useServerInfo();
   const ok = info.isSuccess;
-  const label = info.isPending ? "Connecting…" : ok ? (IS_MOCK ? "Demo backend" : "Connected") : "Offline";
+  // A 401 means the server is up but this tab has no (valid) token.
+  const locked = !ok && info.error instanceof ApiError && info.error.isUnauthorized;
+  const label = info.isPending ? "Connecting…" : ok ? (IS_MOCK ? "Demo backend" : "Connected") : locked ? "Locked — token needed" : "Offline";
   return (
     <div className="rounded-xl border border-line bg-surface-2/50 px-3 py-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -94,7 +97,7 @@ function ServerStatus() {
             aria-hidden
             className={cn(
               "size-2 rounded-full",
-              info.isPending ? "bg-subtle" : ok ? "bg-ok shadow-[0_0_0_3px_rgb(52_211_153/0.18)]" : "bg-danger",
+              info.isPending ? "bg-subtle" : ok ? "bg-ok shadow-[0_0_0_3px_rgb(52_211_153/0.18)]" : locked ? "bg-warn" : "bg-danger",
             )}
           />
           {label}

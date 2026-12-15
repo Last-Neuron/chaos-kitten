@@ -286,7 +286,7 @@ export function OverviewPage() {
                 />
                 <CardBody>
                   <CodeBlock
-                    code={`chaos-kitten scan --demo\n\nchaos-kitten scan \\\n  -t http://localhost:5000 \\\n  -s openapi.yaml \\\n  -f html -f sarif`}
+                    code={`chaos-kitten scan --demo\n\nchaos-kitten scan \\\n  -t http://127.0.0.1:5000 \\\n  -s openapi.yaml \\\n  -f html -f sarif`}
                     label="Terminal"
                   />
                 </CardBody>

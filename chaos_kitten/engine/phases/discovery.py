@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -75,6 +76,11 @@ def _graphql_path(endpoint: str) -> str:
     parts = urlsplit(endpoint)
     path = parts.path if parts.scheme else endpoint
     return path if path.startswith("/") else "/" + path
+
+
+def _unreachable_count(by_error_kind: Mapping[str, int]) -> int:
+    """Exchanges that failed because the target could not be reached at all."""
+    return sum(by_error_kind.get(kind.value, 0) for kind in UNREACHABLE)
 
 
 class DiscoveryPhase:
@@ -183,6 +189,7 @@ class DiscoveryPhase:
         executor = ctx.require_executor()
         tried: list[str] = []
         answered_before = sum(executor.stats.by_status.values())
+        unreachable_before = _unreachable_count(executor.stats.by_error_kind)
         for url in candidate_spec_urls(config.target.base_url):
             if ctx.should_stop():
                 break
@@ -197,6 +204,21 @@ class DiscoveryPhase:
                 )
             except (SpecError, ScopeError) as exc:
                 logger.debug("no spec at %s: %s", url, exc)
+                if (
+                    sum(executor.stats.by_status.values()) == answered_before
+                    and _unreachable_count(executor.stats.by_error_kind)
+                    > unreachable_before
+                ):
+                    # Nothing ever answered and the connection itself failed:
+                    # the target is down, so probing the other well-known
+                    # locations (each with retries) would only waste time.
+                    raise ScanError(
+                        f"the target {config.target.base_url} is unreachable "
+                        f"(looking for an API specification at {url}: {exc.message})",
+                        hint="Is the API running? Check target.base_url (and "
+                        "executor.proxy), or pass the spec with --spec.",
+                        failure="target_unreachable",
+                    ) from exc
                 continue
             except ChaosKittenError as exc:
                 logger.debug("no usable spec at %s: %s", url, exc)
@@ -209,7 +231,9 @@ class DiscoveryPhase:
             ctx.result.spec_source = url
             ctx.log("info", f"found an API specification at {url}")
             return surface
-        silent = bool(tried) and sum(executor.stats.by_status.values()) == answered_before
+        silent = (
+            bool(tried) and sum(executor.stats.by_status.values()) == answered_before
+        )
         raise ScanError(
             NO_SPEC_MESSAGE
             + (

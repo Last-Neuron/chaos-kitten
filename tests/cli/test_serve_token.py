@@ -124,3 +124,26 @@ def test_no_token_overrides_the_environment_with_a_warning(
     assert fake_run.calls[0]["token"] is None
     assert "ignoring $CHAOS_KITTEN_SERVER_TOKEN" in result.stderr
     assert SUPPLIED not in result.output
+
+
+def test_empty_token_on_the_command_line_is_an_error(
+    cli: Cli, fake_run: FakeRun
+) -> None:
+    result = cli("serve", "--token", "  ")
+    assert result.exit_code == 2
+    assert "--token is empty" in result.stderr
+    assert fake_run.calls == []
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_empty_environment_token_counts_as_unset(
+    cli: Cli, fake_run: FakeRun, value: str
+) -> None:
+    """``-e CHAOS_KITTEN_SERVER_TOKEN=`` (or a compose default) keeps auth on."""
+    result = cli("serve", "--host", "0.0.0.0", env={"CHAOS_KITTEN_SERVER_TOKEN": value})
+    assert result.exit_code == 0, result.output
+    token = fake_run.calls[0]["token"]
+    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+    assert f"#token={token}" in result.stderr
+    if value:  # click already treats "" as unset; blanks get a warning
+        assert "$CHAOS_KITTEN_SERVER_TOKEN is empty" in result.stderr

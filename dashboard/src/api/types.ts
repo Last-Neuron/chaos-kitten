@@ -198,6 +198,13 @@ export interface ScanStats {
   duration_s: number;
 }
 
+/**
+ * Why a `failed` scan could not run (`chaos_kitten/models/scan.py::FailureKind`).
+ * `null` for every other status, and in results stored by older versions.
+ */
+export const FAILURE_KINDS = ["auth", "spec", "config", "target_unreachable", "no_endpoints", "internal"] as const;
+export type FailureKind = (typeof FAILURE_KINDS)[number];
+
 export interface ScanResult {
   id: string;
   name: string | null;
@@ -215,6 +222,7 @@ export interface ScanResult {
   stats: ScanStats;
   errors: string[];
   warnings: string[];
+  failure: FailureKind | null;
 }
 
 export const EVENT_TYPES = [

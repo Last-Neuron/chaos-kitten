@@ -481,8 +481,9 @@ function paymentsFailedSeed(started: number): ScanSeed {
       profiles: DEFAULT_PROFILE_IDS,
       specLabel: "https://payments.staging.example.com/openapi.json",
       outcome: "failed",
-      failure:
-        "AuthError: login flow for identity 'default' failed — POST /v2/auth/token returned 401 Unauthorized. Check the credentials (password comes from ${PAYMENTS_PASSWORD}).",
+      // The engine's wording (`chaos_kitten/engine/scanner.py` + `http/auth.py`).
+      failure: "authentication failed: login for identity 'default' failed: HTTP 401 (Check the login path, body and credentials.)",
+      failureKind: "auth",
     },
   };
 }

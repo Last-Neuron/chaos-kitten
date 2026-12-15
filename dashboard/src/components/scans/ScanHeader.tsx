@@ -9,7 +9,7 @@ import { useNow } from "../../hooks/useNow";
 import { cn } from "../../lib/cn";
 import { formatDateTime, formatDuration, formatNumber } from "../../lib/format";
 import { currentPhaseState, overallProgress, PHASE_HINTS, phaseLabel, type LiveState } from "../../lib/progress";
-import { scanDuration, scanTitle } from "../../lib/scans";
+import { scanDuration, scanProblem, scanTitle } from "../../lib/scans";
 import { Button } from "../ui/Button";
 import { CopyButton } from "../ui/CopyButton";
 import { ProgressBar } from "../ui/ProgressBar";
@@ -56,6 +56,7 @@ export function ScanHeader({
   const phase = currentPhaseState(live);
   const requests = running ? (live.requests ?? scan.stats.requests_sent) : scan.stats.requests_sent;
   const title = scanTitle(scan);
+  const problem = scanProblem(scan);
 
   return (
     <section aria-labelledby="scan-title" className={cn("card overflow-hidden", running && "glow")}>
@@ -153,11 +154,12 @@ export function ScanHeader({
         </div>
       </div>
 
-      {scan.errors.length > 0 ? (
+      {problem ? (
         <div role="alert" className="flex items-start gap-3 border-t border-danger/30 bg-danger/8 px-5 py-3.5 text-sm sm:px-6">
           <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
           <div className="min-w-0">
-            <p className="font-medium text-fg">The scan could not finish</p>
+            <p className="font-medium text-fg">{problem.title}</p>
+            {problem.hint ? <p className="mt-0.5 text-[13px] text-muted">{problem.hint}</p> : null}
             <ul className="mt-1 space-y-1 font-mono text-[12.5px] break-words text-muted">
               {scan.errors.map((e) => (
                 <li key={e}>{e}</li>

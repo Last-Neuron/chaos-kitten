@@ -91,4 +91,31 @@ describe("dashboard pages (mock backend)", () => {
     });
     expect(tokenStore.get()).toBe("purr-secret");
   });
+
+  it("signs in when the printed #token= link is opened in a tab that shows the prompt", async () => {
+    renderApp("/settings", { authToken: "purr-secret" });
+    await screen.findByRole("dialog", { name: "This kitten is guarded" });
+    expect((await screen.findAllByText("Locked — token needed")).length).toBeGreaterThan(0);
+
+    // Pasting the link into the address bar of this tab only changes the fragment.
+    window.history.replaceState(null, "", "/settings#token=purr-secret");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(tokenStore.get()).toBe("purr-secret");
+    expect(window.location.hash).toBe("");
+    expect((await screen.findAllByText("Connected")).length).toBeGreaterThan(0);
+  });
+
+  it("explains a failed scan from its failure kind", async () => {
+    renderApp("/scans");
+    const link = await screen.findByRole("link", { name: /Payments API \(staging\)/ });
+    const user = userEvent.setup();
+    await user.click(link);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Authentication failed")).toBeInTheDocument();
+    expect(within(alert).getByText(/login for identity 'default' failed: HTTP 401/)).toBeInTheDocument();
+  });
 });

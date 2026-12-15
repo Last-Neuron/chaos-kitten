@@ -110,11 +110,12 @@ def body_similarity(a: str, b: str) -> float:
     """Similarity of two response bodies in ``[0, 1]``, in linear time.
 
     The shared :func:`chaos_kitten.detection.base.similarity` (Dice
-    coefficient of the token multisets over the first :data:`COMPARE_CAP`
-    characters). A record present vs absent, an error vs a result, or a
-    different object changes many tokens; a timestamp or an id barely moves
-    the score. Unlike :class:`difflib.SequenceMatcher` it cannot go quadratic
-    on repetitive input.
+    coefficient of the character-trigram multisets over the first
+    :data:`COMPARE_CAP` characters), so every oracle of a scan judges "same
+    answer" the same way. A record present vs absent, an error vs a result,
+    or a different object changes much of the text; a timestamp or an id
+    barely moves the score. Unlike :class:`difflib.SequenceMatcher` it cannot
+    go quadratic on repetitive input.
     """
     return similarity(a, b)
 

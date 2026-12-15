@@ -121,7 +121,7 @@ function validateIdentity(id: IdentityForm, prefix: string, errors: ScanFormErro
 export function validateScanForm(form: ScanFormState): ScanFormErrors {
   const errors: ScanFormErrors = {};
   if (!form.target.trim()) errors.target = "Where should the kitten pounce? Enter the API base URL.";
-  else if (!parseHttpUrl(form.target)) errors.target = "Use an absolute http(s) URL, e.g. http://localhost:5000";
+  else if (!parseHttpUrl(form.target)) errors.target = "Use an absolute http(s) URL, e.g. http://127.0.0.1:5000";
 
   if (form.specMode === "auto") {
     // Nothing to check: the engine looks for a spec on the target.

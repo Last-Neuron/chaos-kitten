@@ -199,6 +199,69 @@ def test_json_summary_schema() -> None:
     assert "\n" not in line and json.loads(line) == summary
     error = error_summary("bad config", exit_code=2, target=None)
     assert set(error) == set(SUMMARY_KEYS) and error["status"] == "error"
+    assert summary["failure"] is None and error["failure"] == "usage"
+    assert error_summary("bug", exit_code=3)["failure"] == "internal"
+    assert error_summary("interrupted", exit_code=130)["failure"] is None
+    failed = make_result(status=ScanStatus.FAILED, errors=["the target is unreachable"])
+    failed.failure = "target_unreachable"
+    assert (
+        json_summary(failed, reports={}, exit_code=3, data_dir=None, fail_on=None)[
+            "failure"
+        ]
+        == "target_unreachable"
+    )
+    assert (
+        gate_text(failed, exit_code=3, fail_on=None).plain
+        == "exit 3: the scan failed (target unreachable)"
+    )
+    incomplete = make_result(status=ScanStatus.INCOMPLETE)
+    assert gate_text(incomplete, exit_code=3, fail_on=None).plain.endswith(
+        "the scan is incomplete"
+    )
+
+
+def test_summary_never_cuts_report_paths_or_rule_ids_at_80_columns() -> None:
+    """CI logs are often 80 columns: report paths must stay copyable."""
+    console, buffer = _console(width=80)
+    long_dir = "/tmp/" + "/".join(["a-rather-long-directory-name"] * 4)
+    result = make_result(
+        findings=[
+            make_finding(
+                rule_id="auth.unauthenticated_sensitive",
+                path="/api/users/{user_id}/notifications/{notification_id}",
+                parameter="notification_id",
+            )
+        ]
+    )
+    render_summary(
+        console,
+        result,
+        reports={"html": f"{long_dir}/chaos-kitten-report.html"},
+        exit_code=0,
+        fail_on=None,
+    )
+    out = buffer.getvalue()
+    assert f"{long_dir}/chaos-kitten-report.html" in out  # whole, on one line
+    assert "auth.unauthenticated_sen" in out  # readable, not squeezed to a few chars
+    assert "[notification_id]" in out
+    assert "…" not in out
+    host_wide = make_result(
+        findings=[make_finding(method=None, path=None, parameter=None)]
+    )
+    console, buffer = _console(width=80)
+    render_summary(console, host_wide, reports={}, exit_code=0, fail_on=None)
+    assert "(host-wide)" in buffer.getvalue()
+
+
+def test_summary_counts_planned_requests_of_a_dry_run() -> None:
+    console, buffer = _console()
+    result = make_result()
+    result.stats.requests_blocked = 416
+    render_summary(console, result, reports={}, exit_code=0, fail_on=None, dry_run=True)
+    assert "416 request(s) planned" in buffer.getvalue()
+    console, buffer = _console()
+    render_summary(console, make_result(), reports={}, exit_code=0, fail_on=None)
+    assert "planned" not in buffer.getvalue()
 
 
 def test_render_summary_and_gate() -> None:

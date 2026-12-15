@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
-import { useState, useSyncExternalStore, type SubmitEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type SubmitEvent } from "react";
 
 import { authSignal } from "../../api/authSignal";
-import { tokenFromInput, tokenStore } from "../../api/token";
+import { adoptTokenFromLocation, tokenFromInput, tokenStore } from "../../api/token";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
@@ -21,6 +21,21 @@ export function TokenDialog() {
   const qc = useQueryClient();
   const [token, setToken] = useState("");
   const hadToken = tokenStore.get() !== null;
+
+  // The printed `…/#token=` link opened in a tab that already shows the
+  // dashboard only changes the fragment (no reload): adopt it then too.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!adoptTokenFromLocation()) return;
+      authSignal.reset();
+      setToken("");
+      void qc.invalidateQueries();
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+    };
+  }, [qc]);
 
   const close = () => {
     authSignal.reset();

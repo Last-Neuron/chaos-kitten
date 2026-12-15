@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
@@ -50,7 +49,8 @@ _PAYLOAD_CAPS: Final[dict[str, int]] = {"low": 3, "medium": 10, "high": 10_000}
 
 #: Characters of each body compared by :func:`similarity` (head of the body).
 SIMILARITY_CAP: Final = 64 * 1024
-_TOKEN_RE: Final = re.compile(r"\w+|[^\w\s]")
+#: Shingle length used by :func:`similarity` (character trigrams).
+_SHINGLE: Final = 3
 
 
 @dataclass
@@ -227,30 +227,43 @@ def is_success(exchange: Exchange | None) -> bool:
     return status is not None and 200 <= status < 300
 
 
+def _shingles(text: str) -> Counter[str]:
+    """Multiset of the character trigrams of ``text`` (``text`` itself if shorter)."""
+    if len(text) < _SHINGLE:
+        return Counter((text,))
+    return Counter(text[i : i + _SHINGLE] for i in range(len(text) - _SHINGLE + 1))
+
+
 def similarity(a: str, b: str) -> float:
     """How similar two response bodies are, in ``[0, 1]``, in linear time.
 
-    The Dice coefficient of the two token multisets (words, numbers and single
-    punctuation characters; whitespace ignored) over the first
-    :data:`SIMILARITY_CAP` characters of each body: ``1.0`` for the same
-    content, about ``1 - k/n`` when ``k`` of ``n`` tokens differ (another
-    record of the same shape, a changed timestamp), and low for a different
-    kind of answer (an error instead of a result). Two empty (or
+    The Dice coefficient of the character-trigram multisets of the two bodies,
+    whitespace-normalized, over the first :data:`SIMILARITY_CAP` characters of
+    each. Like the character-level :class:`difflib.SequenceMatcher` ratio it
+    replaces, every character counts: ``1.0`` for the same content, still
+    above ``0.95`` when a timestamp or a short field changes, but clearly
+    lower (about ``0.6``–``0.75``) for *another record of the same shape*
+    (another user's name, e-mail and hash), so "is this the same object?"
+    oracles (missing auth, BOLA, JWT, the stateful phase: thresholds ``0.9``
+    and above) do not confuse two users' records, and near ``0`` for a
+    different kind of answer (an error instead of a result). Two empty (or
     whitespace-only) bodies are identical; an empty body is not similar to a
     non-empty one.
 
-    Unlike :class:`difflib.SequenceMatcher` (quadratic: tens of seconds on a
-    2 MiB repetitive body) the work is bounded, so a hostile target cannot
-    stall the scan with the responses it chooses.
+    Unlike :class:`difflib.SequenceMatcher` (quadratic or worse: tens of
+    seconds on a 2 MiB repetitive body) the work is bounded and linear, so a
+    hostile target cannot stall the scan with the responses it chooses.
     """
     if a == b:
         return 1.0
-    ta = Counter(_TOKEN_RE.findall(a[:SIMILARITY_CAP]))
-    tb = Counter(_TOKEN_RE.findall(b[:SIMILARITY_CAP]))
-    total = sum(ta.values()) + sum(tb.values())
-    if total == 0:
+    na = " ".join(a[:SIMILARITY_CAP].split())
+    nb = " ".join(b[:SIMILARITY_CAP].split())
+    if na == nb:
         return 1.0
-    return 2.0 * sum((ta & tb).values()) / total
+    if not na or not nb:
+        return 0.0
+    sa, sb = _shingles(na), _shingles(nb)
+    return 2.0 * sum((sa & sb).values()) / (sum(sa.values()) + sum(sb.values()))
 
 
 # --------------------------------------------------------------- target matching
