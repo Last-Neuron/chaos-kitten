@@ -18,6 +18,8 @@ Safety model (see :mod:`.guard`, :mod:`.settings` and :mod:`.sanitize`):
 
 from __future__ import annotations
 
+import importlib
+
 from chaos_kitten.exceptions import DependencyError
 from chaos_kitten.mcp_server.settings import McpServerSettings
 
@@ -25,20 +27,22 @@ from chaos_kitten.mcp_server.settings import McpServerSettings
 FEATURE = "the MCP server"
 #: Optional-dependency extra that provides the MCP SDK.
 EXTRA = "mcp"
+#: Modules of the SDK the server uses (``mcp.server.mcpserver`` is 2.x only).
+REQUIRED_MODULES: tuple[str, ...] = ("mcp.server.mcpserver", "mcp_types")
 
 
 def require_mcp() -> None:
-    """Make sure a compatible MCP SDK (``mcp>=2.3``) is importable.
+    """Make sure a compatible MCP SDK (``mcp>=2.3,<3``) is importable.
 
     Raises:
         DependencyError: the ``mcp`` extra is not installed, or an older SDK
             without ``mcp.server.mcpserver`` is.
     """
-    try:
-        import mcp.server.mcpserver  # noqa: F401
-        import mcp_types  # noqa: F401
-    except ImportError as exc:
-        raise DependencyError(FEATURE, EXTRA) from exc
+    for name in REQUIRED_MODULES:
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            raise DependencyError(FEATURE, EXTRA) from exc
 
 
-__all__ = ["EXTRA", "FEATURE", "McpServerSettings", "require_mcp"]
+__all__ = ["EXTRA", "FEATURE", "REQUIRED_MODULES", "McpServerSettings", "require_mcp"]

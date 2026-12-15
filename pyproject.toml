@@ -66,7 +66,9 @@ mfa = ["pyotp>=2.9"]
 pdf = ["weasyprint>=61"]
 # Runs the intentionally vulnerable demo lab (`chaos-kitten demo`).
 demo = ["flask>=3.0"]
-all = ["chaos-kitten[ai,mfa,pdf,demo]"]
+# `chaos-kitten mcp`: an MCP server for coding agents (official SDK, 2.x API).
+mcp = ["mcp>=2.3,<3"]
+all = ["chaos-kitten[ai,mfa,pdf,demo,mcp]"]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
@@ -191,7 +193,7 @@ pretty = true
 
 [[tool.mypy.overrides]]
 # Optional extras: may not be installed where mypy runs.
-module = ["anthropic", "anthropic.*", "openai", "openai.*", "weasyprint", "weasyprint.*", "pyotp", "pyotp.*", "flask", "flask.*"]
+module = ["anthropic", "anthropic.*", "openai", "openai.*", "weasyprint", "weasyprint.*", "pyotp", "pyotp.*", "flask", "flask.*", "mcp", "mcp.*", "mcp_types", "mcp_types.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

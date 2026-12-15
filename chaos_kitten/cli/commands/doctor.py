@@ -52,6 +52,11 @@ EXTRAS: Final = {
     "mfa": ("TOTP codes for login flows", (("pyotp", "pyotp"),)),
     "pdf": ("PDF reports", (("weasyprint", "weasyprint"),)),
     "demo": ("the demo lab", (("flask", "flask"),)),
+    # mcp.server.mcpserver exists from SDK 2.x on (1.x is reported as missing).
+    "mcp": (
+        "the MCP server for coding agents (chaos-kitten mcp)",
+        (("mcp", "mcp.server.mcpserver"),),
+    ),
 }
 
 _STATUS_STYLE: Final = {

@@ -16,6 +16,9 @@ errors (``isError: true``) with a short explanation of what the human running
 the server can change.
 """
 
+# No ``from __future__ import annotations`` here: the SDK builds each tool's
+# input schema from the runtime annotations of the functions below.
+
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -39,8 +42,7 @@ logger = logging.getLogger(__name__)
 SERVER_NAME = "chaos-kitten"
 
 _T = TypeVar("_T")
-
-_READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def _instructions(tools: ChaosKittenTools) -> str:
@@ -72,6 +74,20 @@ def _progress(ctx: Context[Any, Any]) -> ProgressFn:
         await ctx.report_progress(progress, total, message)
 
     return report
+
+
+def _tool(server: MCPServer[None], **options: Any) -> Callable[[_F], _F]:
+    """Register ``fn`` as a tool (``MCPServer.add_tool``), returning it unchanged.
+
+    A typed stand-in for ``@server.tool(...)``, so the type checker keeps the
+    signatures even where the optional SDK is not installed.
+    """
+
+    def register(fn: _F) -> _F:
+        server.add_tool(fn, **options)
+        return fn
+
+    return register
 
 
 async def _call(action: Callable[[], Awaitable[_T]]) -> _T:
@@ -121,7 +137,8 @@ def build_server(
         lifespan=lifespan,
     )
 
-    @server.tool(
+    @_tool(
+        server,
         name="scan_api",
         title="Scan an API",
         description=(
@@ -135,7 +152,9 @@ def build_server(
         annotations=ToolAnnotations(
             title="Scan an API",
             read_only_hint=False,
-            destructive_hint=False,
+            # Safe mode never sends destructive payloads; with --allow-destructive
+            # the agent may ask for them.
+            destructive_hint=settings.allow_destructive,
             idempotent_hint=False,
             open_world_hint=True,
         ),
@@ -157,10 +176,13 @@ def build_server(
         ] = None,
         mcp_endpoints: Annotated[
             list[str] | None,
-            Field(description="Paths of MCP (Model Context Protocol) endpoints to test, e.g. ['/mcp']."),
+            Field(
+                description="Paths of MCP (Model Context Protocol) endpoints to test, e.g. ['/mcp']."
+            ),
         ] = None,
         graphql_endpoint: Annotated[
-            str | None, Field(description="Path of the GraphQL endpoint, e.g. /graphql.")
+            str | None,
+            Field(description="Path of the GraphQL endpoint, e.g. /graphql."),
         ] = None,
         profiles: Annotated[
             list[str] | None,
@@ -181,7 +203,9 @@ def build_server(
         ] = None,
         intensity: Annotated[
             Literal["low", "medium", "high"],
-            Field(description="Payloads per check: low is fastest, high most thorough."),
+            Field(
+                description="Payloads per check: low is fastest, high most thorough."
+            ),
         ] = "medium",
         max_requests: Annotated[
             int | None,
@@ -203,14 +227,17 @@ def build_server(
                 "unless the server was started with --allow-destructive."
             ),
         ] = False,
-        name: Annotated[str | None, Field(description="Label shown in the scan history.")] = None,
+        name: Annotated[
+            str | None, Field(description="Label shown in the scan history.")
+        ] = None,
         wait_seconds: Annotated[
             float | None,
             Field(
                 ge=0,
                 le=MAX_WAIT,
                 description="Seconds to wait for the result before returning a "
-                "'running' status (default 60).",
+                f"'running' status (default {settings.default_wait:g}; keep it below your "
+                "client's request timeout).",
             ),
         ] = None,
         top: Annotated[
@@ -237,23 +264,30 @@ def build_server(
             )
         )
 
-    @server.tool(
+    @_tool(
+        server,
         name="get_scan",
         title="Get a scan",
         description=(
             "Status, statistics and the most severe findings of a scan. With "
             "wait_seconds, waits for a running scan to finish first."
         ),
-        annotations=ToolAnnotations(title="Get a scan", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="Get a scan", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def get_scan(
-        scan_id: Annotated[str, Field(description="Scan id from scan_api or list_scans.")],
+        scan_id: Annotated[
+            str, Field(description="Scan id from scan_api or list_scans.")
+        ],
         ctx: Context[Any, Any],
         wait_seconds: Annotated[
             float,
             Field(ge=0, le=MAX_WAIT, description="Seconds to wait for a running scan."),
         ] = 0.0,
-        top: Annotated[int, Field(ge=0, le=50, description="Findings to include.")] = 10,
+        top: Annotated[
+            int, Field(ge=0, le=50, description="Findings to include.")
+        ] = 10,
     ) -> dict[str, Any]:
         return await _call(
             lambda: impl.get_scan(
@@ -261,7 +295,8 @@ def build_server(
             )
         )
 
-    @server.tool(
+    @_tool(
+        server,
         name="cancel_scan",
         title="Cancel a scan",
         description="Stop a running scan started by this server; findings so far are kept.",
@@ -278,26 +313,37 @@ def build_server(
     ) -> dict[str, Any]:
         return await _call(lambda: impl.cancel_scan(scan_id))
 
-    @server.tool(
+    @_tool(
+        server,
         name="list_scans",
         title="List scans",
         description="Recent scans from the shared history (also shown by `chaos-kitten serve`).",
-        annotations=ToolAnnotations(title="List scans", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="List scans", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def list_scans(
-        limit: Annotated[int, Field(ge=1, le=200, description="Maximum scans to return.")] = 20,
+        limit: Annotated[
+            int, Field(ge=1, le=200, description="Maximum scans to return.")
+        ] = 20,
         status: Annotated[
-            Literal["pending", "running", "completed", "incomplete", "failed", "cancelled"] | None,
+            Literal[
+                "pending", "running", "completed", "incomplete", "failed", "cancelled"
+            ]
+            | None,
             Field(description="Only scans with this status."),
         ] = None,
     ) -> dict[str, Any]:
         return await _call(lambda: impl.list_scans(limit=limit, status=status))
 
-    @server.tool(
+    @_tool(
+        server,
         name="list_findings",
         title="List findings",
         description="A page of a scan's findings, most severe first.",
-        annotations=ToolAnnotations(title="List findings", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="List findings", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def list_findings(
         scan_id: Annotated[str, Field(description="Scan id.")],
@@ -322,23 +368,31 @@ def build_server(
             )
         )
 
-    @server.tool(
+    @_tool(
+        server,
         name="get_finding",
         title="Get a finding",
         description=(
             "One finding with its evidence (request/response excerpts), remediation, "
-            "references and a curl command that reproduces it. Review the curl command "
+            "references and a curl command that reproduces it. Remediation written by a "
+            "Chaos Kitten profile is a top-level field; advice a check derived from the "
+            "target's data is under untrusted_target_data. Review the curl command "
             "before running it."
         ),
-        annotations=ToolAnnotations(title="Get a finding", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="Get a finding", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def get_finding(
         scan_id: Annotated[str, Field(description="Scan id.")],
-        finding_id: Annotated[str, Field(description="Finding id from list_findings or get_scan.")],
+        finding_id: Annotated[
+            str, Field(description="Finding id from list_findings or get_scan.")
+        ],
     ) -> dict[str, Any]:
         return await _call(lambda: impl.get_finding(scan_id, finding_id))
 
-    @server.tool(
+    @_tool(
+        server,
         name="list_profiles",
         title="List attack profiles",
         description="The attack profiles (checks) scan_api can select, with their categories.",
@@ -355,10 +409,13 @@ def build_server(
         ] = True,
     ) -> dict[str, Any]:
         return await _call(
-            lambda: impl.list_profiles(category=category, include_disabled=include_disabled)
+            lambda: impl.list_profiles(
+                category=category, include_disabled=include_disabled
+            )
         )
 
-    @server.tool(
+    @_tool(
+        server,
         name="diff_specs",
         title="Diff API specs",
         description=(
@@ -366,15 +423,22 @@ def build_server(
             "before and after your change): added endpoints, removed auth, widened "
             "inputs. Sends no request."
         ),
-        annotations=ToolAnnotations(title="Diff API specs", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="Diff API specs", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def diff_specs(
-        old: Annotated[str, Field(description="Path of the old spec (workspace-relative).")],
-        new: Annotated[str, Field(description="Path of the new spec (workspace-relative).")],
+        old: Annotated[
+            str, Field(description="Path of the old spec (workspace-relative).")
+        ],
+        new: Annotated[
+            str, Field(description="Path of the new spec (workspace-relative).")
+        ],
     ) -> dict[str, Any]:
         return await _call(lambda: impl.diff_specs(old, new))
 
-    @server.tool(
+    @_tool(
+        server,
         name="validate_config",
         title="Validate a config",
         description=(
@@ -382,7 +446,9 @@ def build_server(
             "Environment variables are never read: values taken from ${VAR} are "
             "reported as not checked."
         ),
-        annotations=ToolAnnotations(title="Validate a config", read_only_hint=True, open_world_hint=False),
+        annotations=ToolAnnotations(
+            title="Validate a config", read_only_hint=True, open_world_hint=False
+        ),
     )
     async def validate_config(
         path_or_yaml: Annotated[
@@ -394,7 +460,9 @@ def build_server(
     return server
 
 
-async def run_stdio(settings: McpServerSettings, *, tools: ChaosKittenTools | None = None) -> None:
+async def run_stdio(
+    settings: McpServerSettings, *, tools: ChaosKittenTools | None = None
+) -> None:
     """Serve MCP over stdio until the client disconnects."""
     server = build_server(settings, tools=tools)
     await server.run_stdio_async()

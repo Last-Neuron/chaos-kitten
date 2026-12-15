@@ -6,7 +6,8 @@ development targets unless the **human** who started it allowed more:
 
 * by default: loopback (``127.0.0.0/8``, ``::1``) and private networks
   (RFC 1918 ``10/8``, ``172.16/12``, ``192.168/16`` and the IPv6 unique-local
-  range ``fc00::/7``). Host names such as ``localhost``, ``*.localhost``,
+  range ``fc00::/7``). ``localhost`` and ``*.localhost`` always mean loopback
+  (RFC 6761) and are never looked up in DNS. Other host names such as
   ``*.local``, ``host.docker.internal`` or a docker-compose service name are
   accepted when *every* address they resolve to is in those networks;
 * ``--allow-target`` entries given on the ``chaos-kitten mcp`` command line:
@@ -72,6 +73,8 @@ PRIVATE_NETWORKS: Final[tuple[IPNetwork, ...]] = (
 #: the static check of ``validate_config``; scans still resolve them).
 DEV_HOST_NAMES: Final = frozenset({"localhost", "host.docker.internal"})
 DEV_HOST_SUFFIXES: Final = (".localhost", ".local")
+#: Where ``localhost`` and ``*.localhost`` connect, in order (no DNS lookup).
+LOCALHOST_ADDRESSES: Final = ("127.0.0.1", "::1")
 
 _DEFAULT_PORTS: Final = {"http": 80, "https": 443}
 _HOST_GLOB_RE: Final = re.compile(r"[a-z0-9*?_.\-]+")
@@ -186,6 +189,11 @@ def _canonical(ip: IPAddress) -> IPAddress:
     return ip
 
 
+def is_localhost_name(host: str) -> bool:
+    """Whether ``host`` is ``localhost`` or a name below it (RFC 6761 section 6.3)."""
+    return host == "localhost" or host.endswith(".localhost")
+
+
 def _url_port(url: httpx.URL) -> int:
     return url.port or _DEFAULT_PORTS.get(url.scheme, 0)
 
@@ -258,7 +266,8 @@ class TargetGuard:
             "default": "loopback only"
             if self.loopback_only
             else "loopback and private networks (127.0.0.0/8, ::1, 10/8, 172.16/12, "
-            "192.168/16, fc00::/7); host names must resolve only to such addresses",
+            "192.168/16, fc00::/7); localhost and *.localhost are loopback; other host "
+            "names must resolve only to such addresses",
             "allow_target": [r.source for r in self.rules],
             "never": "cloud metadata endpoints, public addresses not allowed by --allow-target",
         }
@@ -327,6 +336,8 @@ class TargetGuard:
                 f"{name} is not a loopback or private address",
                 hint=self._allow_hint(name),
             )
+        if is_localhost_name(name):
+            return list(LOCALHOST_ADDRESSES)
         rule = self._name_rule(name, port)
         addresses = await self._resolve(name, port)
         if not addresses:
@@ -371,11 +382,12 @@ class TargetGuard:
             reason = exc.message + (f" ({exc.hint})" if exc.hint else "")
             return GuardDecision(False, reason, host)
         rule = self._name_rule(host, _url_port(parsed))
-        reason = (
-            f"allowed by --allow-target {rule.source!r}"
-            if rule is not None
-            else "loopback/private address"
-        )
+        if is_localhost_name(host):
+            reason = "loopback name"
+        elif rule is not None:
+            reason = f"allowed by --allow-target {rule.source!r}"
+        else:
+            reason = "loopback/private address"
         return GuardDecision(True, reason, host, tuple(addresses))
 
     def static_check(self, url: str) -> GuardDecision:
@@ -402,6 +414,8 @@ class TargetGuard:
                 else "not a loopback or private address",
                 host,
             )
+        if is_localhost_name(host):
+            return GuardDecision(True, "loopback name", host)
         rule = self._name_rule(host, port)
         if rule is not None:
             return GuardDecision(
@@ -541,6 +555,7 @@ class GuardedTransport(httpx.AsyncHTTPTransport):
 __all__ = [
     "DEV_HOST_NAMES",
     "DEV_HOST_SUFFIXES",
+    "LOCALHOST_ADDRESSES",
     "LOOPBACK_NETWORKS",
     "PRIVATE_NETWORKS",
     "AllowRule",
@@ -550,6 +565,7 @@ __all__ = [
     "Resolver",
     "TargetGuard",
     "TargetNotAllowedError",
+    "is_localhost_name",
     "parse_allow_target",
     "system_resolver",
 ]

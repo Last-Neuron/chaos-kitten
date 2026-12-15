@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
+from rich.text import Text
 
 from chaos_kitten.cli._text import clean
 from chaos_kitten.cli.errors import UsageError, handle_errors
@@ -55,7 +56,8 @@ def load_scan_defaults(path: Path, state: CliState) -> dict[str, Any]:
     target.setdefault("base_url", "http://127.0.0.1")
     probe["target"] = target
     build_config(probe)  # validate now rather than on the agent's first scan
-    if target.get("base_url") and isinstance(raw.get("target"), dict):
+    raw_target = raw.get("target")
+    if isinstance(raw_target, dict) and raw_target.get("base_url"):
         state.info(
             "--config: target.base_url is ignored; the agent passes the target "
             "(it must still be allowed by --allow-target or the defaults)"
@@ -99,18 +101,25 @@ def _settings(
 def _announce(state: CliState, settings: McpServerSettings) -> None:
     """One short summary on standard error (MCP clients show it in their logs)."""
     guard = settings.make_guard()
+    workspace = settings.resolved_workspace()
     allowed = ", ".join(clean(r.source) for r in guard.rules) or "none"
-    state.err.print(
-        f"Chaos Kitten MCP server (stdio). Targets: "
+    banner = (
+        "Chaos Kitten MCP server (stdio). Targets: "
         f"{'loopback' if settings.loopback_only else 'loopback and private networks'}"
         f" + --allow-target [{allowed}]; destructive checks: "
         f"{'allowed' if settings.allow_destructive else 'off'}; per scan: "
         f"{settings.max_requests} requests, {settings.max_duration:g}s; "
         f"{settings.max_concurrent_scans} scan(s) at a time; workspace: "
-        f"{clean(str(settings.resolved_workspace()))}",
-        highlight=False,
-        soft_wrap=True,
+        f"{clean(str(workspace))}"
     )
+    # Text, not markup: "[...]" and user-supplied values must print verbatim.
+    state.err.print(Text(banner), highlight=False, soft_wrap=True)
+    if workspace == Path.home().resolve() or workspace.parent == workspace:
+        state.warn(
+            f"the workspace is {clean(str(workspace))}: the agent may read spec and "
+            "config files anywhere below it (hidden files excepted). Start the server "
+            "in your project directory or pass --workspace."
+        )
     if any(r.host_glob == "*" for r in guard.rules):
         state.warn(
             "--allow-target '*' lets the agent scan ANY host, including systems you "
@@ -124,8 +133,8 @@ def _announce(state: CliState, settings: McpServerSettings) -> None:
     if sys.stdin.isatty():
         state.err.print(
             "This command is meant to be started by an MCP client (Claude Code, Cursor, "
-            "VS Code...). See https://chaos-kitten.vercel.app/docs/guides/coding-agents/ - "
-            "press Ctrl+C to stop.",
+            "VS Code...). See https://github.com/Last-Neuron/chaos-kitten/blob/main/"
+            "docs/guides/coding-agents.md - press Ctrl+C to stop.",
             style="dim",
             highlight=False,
         )

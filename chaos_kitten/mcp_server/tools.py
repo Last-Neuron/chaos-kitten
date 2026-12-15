@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any, Final, Literal, get_args
 from urllib.parse import urlsplit
 
-import yaml
 from pydantic import ValidationError
 
 from chaos_kitten.config.loader import deep_merge, migrate_legacy
@@ -46,6 +45,7 @@ from chaos_kitten.mcp_server.sanitize import (
 from chaos_kitten.mcp_server.scans import ManagedScan, ScanService
 from chaos_kitten.mcp_server.settings import MAX_WAIT, McpServerSettings
 from chaos_kitten.mcp_server.views import (
+    TrustedText,
     diff_view,
     finding_detail,
     finding_row,
@@ -70,6 +70,8 @@ Intensity = Literal["low", "medium", "high"]
 
 MAX_SPEC_BYTES: Final = 10 * 1024 * 1024
 MAX_CONFIG_BYTES: Final = 1024 * 1024
+#: YAML nodes a config may expand to (aliases counted); real configs have < 1,000.
+MAX_CONFIG_NODES: Final = 50_000
 MAX_IDENTITIES: Final = 4
 MAX_SELECTORS: Final = 50
 MAX_ENDPOINT_PATTERNS: Final = 50
@@ -79,6 +81,13 @@ MAX_PAGE: Final = 200
 #: Seconds between two progress notifications while a tool waits for a scan.
 PROGRESS_INTERVAL: Final = 2.0
 DASHBOARD_URL: Final = "http://127.0.0.1:8484"
+
+#: File types a spec argument may have (OpenAPI/Swagger, Postman, GraphQL SDL).
+SPEC_SUFFIXES: Final = frozenset(
+    {".json", ".yaml", ".yml", ".graphql", ".graphqls", ".gql", ".sdl"}
+)
+#: File types a config argument may have.
+CONFIG_SUFFIXES: Final = frozenset({".yaml", ".yml", ".json"})
 
 _IDENTITY_NAME_RE: Final = re.compile(r"[A-Za-z0-9_-]{1,32}")
 _ENV_REF_RE: Final = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
@@ -158,6 +167,7 @@ class ChaosKittenTools:
         self._profile_loader = profile_loader or load_all_profiles
         self._profiles: list[AttackProfile] | None = None
         self._profiles_lock = asyncio.Lock()
+        self._trusted: TrustedText | None = None
 
     # ------------------------------------------------------------- helpers
 
@@ -165,7 +175,9 @@ class ChaosKittenTools:
     def _result(**content: Any) -> dict[str, Any]:
         return {"note": UNTRUSTED_NOTE, **content}
 
-    def _workspace_file_sync(self, value: str, *, what: str, max_bytes: int) -> Path:
+    def _workspace_file_sync(
+        self, value: str, *, what: str, max_bytes: int, suffixes: frozenset[str]
+    ) -> Path:
         text = value.strip()
         if not text or len(text) > 4096 or "\x00" in text:
             raise ToolInputError(f"invalid {what} path")
@@ -173,30 +185,61 @@ class ChaosKittenTools:
         if not candidate.is_absolute():
             candidate = self.workspace / candidate
         try:
-            resolved = candidate.resolve(strict=True)
+            # Not strict: whether a file outside the workspace exists is not
+            # revealed (containment is checked before existence).
+            resolved = candidate.resolve(strict=False)
         except (OSError, RuntimeError) as exc:
-            raise ToolInputError(
-                f"{what} file not found: {clean_text(text, URL_LIMIT)}",
-                hint=f"Relative paths are resolved against the workspace {self.workspace}.",
-            ) from exc
+            raise ToolInputError(f"invalid {what} path") from exc
         if not resolved.is_relative_to(self.workspace):
             raise ToolInputError(
                 f"the {what} file must be inside the workspace {self.workspace}",
                 hint="The person running the server can start it in another directory "
                 "or pass --workspace.",
             )
+        # Hidden files and directories (.env, .git, .ssh, ...) are never read,
+        # and only spec/config file types are: tool results quote parser errors.
+        if any(
+            part.startswith(".") for part in resolved.relative_to(self.workspace).parts
+        ):
+            raise ToolInputError(
+                f"the {what} file is in a hidden file or directory; it is not read"
+            )
+        if resolved.suffix.lower() not in suffixes:
+            raise ToolInputError(
+                f"the {what} file must have one of these extensions: "
+                + ", ".join(sorted(suffixes))
+            )
         if not resolved.is_file():
             raise ToolInputError(
-                f"the {what} path is not a file: {clean_text(text, URL_LIMIT)}"
+                f"{what} file not found: {clean_text(text, URL_LIMIT)}",
+                hint=f"Relative paths are resolved against the workspace {self.workspace}.",
             )
         if resolved.stat().st_size > max_bytes:
             raise ToolInputError(f"the {what} file is larger than {max_bytes} bytes")
         return resolved
 
-    async def workspace_file(self, value: str, *, what: str, max_bytes: int) -> Path:
-        """Resolve a file argument; it must exist inside the workspace."""
+    async def workspace_file(
+        self,
+        value: str,
+        *,
+        what: str,
+        max_bytes: int,
+        suffixes: frozenset[str] = SPEC_SUFFIXES,
+    ) -> Path:
+        """Resolve a file argument.
+
+        It must be an existing regular file inside the workspace, outside any
+        hidden directory, with one of ``suffixes`` and at most ``max_bytes``.
+
+        Raises:
+            ToolInputError: the path is refused.
+        """
         return await asyncio.to_thread(
-            self._workspace_file_sync, value, what=what, max_bytes=max_bytes
+            self._workspace_file_sync,
+            value,
+            what=what,
+            max_bytes=max_bytes,
+            suffixes=suffixes,
         )
 
     def _relative(self, path: Path) -> str:
@@ -215,6 +258,12 @@ class ChaosKittenTools:
                 loaded = await asyncio.to_thread(self._profile_loader, list(dirs or []))
                 self._profiles = sorted(loaded, key=lambda p: p.id)
         return self._profiles
+
+    async def trusted_text(self) -> TrustedText:
+        """Remediation texts and references written by the available profiles."""
+        if self._trusted is None:
+            self._trusted = TrustedText.from_profiles(await self.profiles())
+        return self._trusted
 
     async def _check_selectors(self, selectors: Sequence[str], what: str) -> list[str]:
         cleaned = [s.strip() for s in selectors if s and s.strip()]
@@ -409,7 +458,13 @@ class ChaosKittenTools:
         overrides: dict[str, Any] = {"target": target_section, "scan": scan_section}
         raw = deep_merge(dict(self.settings.scan_defaults), overrides)
         if identities:
-            raw["auth"] = {"identities": await self._check_identities(identities)}
+            # The agent's identities are added to (and override, by name) those
+            # of the human's --config defaults.
+            auth = dict(raw.get("auth") or {})
+            merged = dict(auth.get("identities") or {})
+            merged.update(await self._check_identities(identities))
+            auth["identities"] = merged
+            raw["auth"] = auth
         # Human-only limits always win over defaults and arguments.
         safety = dict(raw.get("safety") or {})
         safety.update(
@@ -495,7 +550,7 @@ class ChaosKittenTools:
     def _next_steps(self, scan_id: str, *, running: bool, findings: int) -> list[str]:
         if running:
             return [
-                f"Call get_scan(scan_id='{scan_id}', wait_seconds=60) until status is no longer 'running'.",
+                f"Call get_scan(scan_id='{scan_id}', wait_seconds=45) until status is no longer 'running'.",
                 f"cancel_scan(scan_id='{scan_id}') stops it; findings found so far are kept.",
             ]
         steps = []
@@ -678,8 +733,10 @@ class ChaosKittenTools:
         for finding in found:
             if finding.id == finding_id:
                 base_url = result.target if result is not None else None
+                trusted = await self.trusted_text()
                 return self._result(
-                    scan_id=scan_id, finding=finding_detail(finding, base_url=base_url)
+                    scan_id=scan_id,
+                    finding=finding_detail(finding, base_url=base_url, trusted=trusted),
                 )
         raise ToolInputError(
             f"scan {scan_id} has no finding {clean_text(finding_id, 128)}",
@@ -755,7 +812,10 @@ class ChaosKittenTools:
             body = text
         else:
             path = await self.workspace_file(
-                text, what="config", max_bytes=MAX_CONFIG_BYTES
+                text,
+                what="config",
+                max_bytes=MAX_CONFIG_BYTES,
+                suffixes=CONFIG_SUFFIXES,
             )
             source = self._relative(path)
             body = await asyncio.to_thread(
@@ -765,18 +825,34 @@ class ChaosKittenTools:
 
     def _validate_config_text(self, body: str, source: str) -> dict[str, Any]:
         try:
-            data = yaml.safe_load(body)
-        except yaml.YAMLError as exc:
+            return self._validate_config_doc(body, source)
+        except RecursionError:
             return self._result(
                 valid=False,
                 source=source,
-                errors=[{"field": "(yaml)", "message": clean_message(exc, 500)}],
+                errors=[
+                    {"field": "(root)", "message": "the config is nested too deeply"}
+                ],
             )
-        if not isinstance(data, dict):
+
+    def _validate_config_doc(self, body: str, source: str) -> dict[str, Any]:
+        from chaos_kitten.ingest.loader import safe_load_document
+
+        try:
+            # Hardened loader: size cap before parsing, alias bombs refused.
+            data = safe_load_document(
+                body,
+                max_bytes=MAX_CONFIG_BYTES,
+                max_nodes=MAX_CONFIG_NODES,
+                source="the config",
+            )
+        except ChaosKittenError as exc:
             return self._result(
                 valid=False,
                 source=source,
-                errors=[{"field": "(root)", "message": "the config must be a mapping"}],
+                errors=[
+                    {"field": "(yaml)", "message": clean_message(exc.message, 500)}
+                ],
             )
         migrated, notes = migrate_legacy(data)
         env_paths: dict[tuple[str, ...], list[str]] = {}

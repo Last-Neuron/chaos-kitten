@@ -74,23 +74,26 @@ _ESCAPE_SEQUENCE_RE: Final = re.compile(
     r"|\x1b[ -/]*[0-~]?"
 )
 
+# CRLF, lone CR, NEL and the Unicode line/paragraph separators.
+_LINE_BREAK_RE: Final = re.compile("\r\n?|[\x85  ]")
+
 # Characters that are invisible, reorder text or are not text at all.
 _INVISIBLE_RE: Final = re.compile(
     "["
     "\x00-\x08\x0b-\x1f\x7f-\x9f"  # C0 controls except TAB/LF, DEL, C1 controls
-    "­"  # soft hyphen
-    "͏"  # combining grapheme joiner
-    "؜"  # Arabic letter mark
-    "ᅟᅠㅤﾠ"  # Hangul fillers
-    "឴឵"  # Khmer inherent vowels (invisible)
-    "᠋-᠏"  # Mongolian variation selectors and vowel separator
-    "​-‏"  # zero-width space/joiners, LRM, RLM
-    "  "  # line and paragraph separators
-    "‪-‮"  # bidi embeddings and overrides
-    "⁠-⁯"  # word joiner, invisible operators, bidi isolates, deprecated
-    "︀-️"  # variation selectors
-    "﻿"  # byte order mark / zero-width no-break space
-    "￰-￻"  # specials incl. interlinear annotations
+    "\u00ad"  # soft hyphen
+    "\u034f"  # combining grapheme joiner
+    "\u061c"  # Arabic letter mark
+    "\u115f\u1160\u3164\uffa0"  # Hangul fillers
+    "\u17b4\u17b5"  # Khmer inherent vowels (invisible)
+    "\u180b-\u180f"  # Mongolian variation selectors and vowel separator
+    "\u200b-\u200f"  # zero-width space/joiners, LRM, RLM
+    "\u2028\u2029"  # line and paragraph separators
+    "\u202a-\u202e"  # bidi embeddings and overrides
+    "\u2060-\u206f"  # word joiner, invisible operators, bidi isolates, deprecated
+    "\ufe00-\ufe0f"  # variation selectors
+    "\ufeff"  # byte order mark / zero-width no-break space
+    "\ufff0-\ufffb"  # specials incl. interlinear annotations
     "\U0001bca0-\U0001bca3"  # shorthand format controls
     "\U0001d173-\U0001d17a"  # musical symbol format controls
     "\U000e0000-\U000e0fff"  # tag characters and variation selectors supplement
@@ -109,7 +112,9 @@ def strip_controls(text: str, *, single_line: bool = True) -> str:
         single_line: also turn newlines and tabs into single spaces and
             collapse whitespace runs (for titles, paths, header values).
     """
-    out = text.replace("\r\n", "\n")
+    # Line breaks other than LF become LF (a lone CR could otherwise hide the
+    # start of a line on a terminal), then escapes and invisibles are removed.
+    out = _LINE_BREAK_RE.sub("\n", text)
     out = _ESCAPE_SEQUENCE_RE.sub("", out)
     out = _INVISIBLE_RE.sub("", out)
     if single_line:

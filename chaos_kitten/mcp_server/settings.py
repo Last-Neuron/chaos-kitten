@@ -22,7 +22,9 @@ DEFAULT_MAX_DURATION: Final = 600.0
 #: Default number of scans that may run at the same time.
 DEFAULT_MAX_CONCURRENT_SCANS: Final = 2
 #: Default seconds ``scan_api`` waits for the scan before returning "running".
-DEFAULT_WAIT: Final = 60.0
+#: Below the 60 s request timeout many MCP clients use, so the answer arrives
+#: before the client gives up; ``get_scan(wait_seconds=...)`` follows longer scans.
+DEFAULT_WAIT: Final = 50.0
 #: Upper bound of any ``wait_seconds`` tool argument.
 MAX_WAIT: Final = 600.0
 #: Seconds past ``max_duration`` before a scan is cancelled by the watchdog.

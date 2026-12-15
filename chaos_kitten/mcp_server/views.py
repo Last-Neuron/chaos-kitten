@@ -4,18 +4,25 @@ Every view splits its fields in two:
 
 * values Chaos Kitten itself produced from a closed vocabulary or from the
   person running it (ids, severities, confidence, rule ids, CWE/OWASP ids,
-  counts, timestamps, the target URL that was asked for, built-in
-  remediation text) are returned as-is, cleaned and capped;
+  counts, timestamps, the target URL that was asked for, and remediation text
+  and references *identical* to those of a loaded attack profile) are returned
+  as-is, cleaned and capped;
 * anything the scanned application or its API description controls (API
   title, endpoint paths, parameters, finding titles and descriptions that
   quote them, evidence, response bodies and headers, curl commands, error
-  and warning messages) goes under ``untrusted_target_data``, stripped of
+  and warning messages, and any remediation text or reference a check wrote
+  itself) goes under ``untrusted_target_data``, stripped of
   control/invisible characters and capped (see :mod:`.sanitize`).
+
+The remediation rule fails closed: a check could build its advice from what
+the target returned, so only text that matches a profile verbatim is shown
+outside ``untrusted_target_data``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -50,6 +57,28 @@ MAX_DIFF_CHANGES: Final = 100
 #: Tag the optional LLM triage adds when it rewrote a finding's text.
 _AI_EDITED_TAG: Final = "ai-edited"
 _ID_LIMIT: Final = 128
+
+
+@dataclass(frozen=True)
+class TrustedText:
+    """Remediation texts and references written by attack profiles (not by the target).
+
+    Only text found here verbatim is returned outside ``untrusted_target_data``.
+    """
+
+    remediation: frozenset[str] = frozenset()
+    references: frozenset[str] = frozenset()
+
+    @classmethod
+    def from_profiles(cls, profiles: Iterable[AttackProfile]) -> TrustedText:
+        """The remediation texts and references of ``profiles``."""
+        remediation: set[str] = set()
+        references: set[str] = set()
+        for profile in profiles:
+            if profile.remediation:
+                remediation.add(profile.remediation)
+            references.update(r for r in profile.references if r)
+        return cls(frozenset(remediation), frozenset(references))
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -140,19 +169,38 @@ def _poc(finding: Finding, base_url: str | None) -> str | None:
     return poc
 
 
-def finding_detail(finding: Finding, *, base_url: str | None = None) -> dict[str, Any]:
-    """Everything about one finding: evidence excerpts, remediation, curl PoC."""
+def finding_detail(
+    finding: Finding,
+    *,
+    base_url: str | None = None,
+    trusted: TrustedText | None = None,
+) -> dict[str, Any]:
+    """Everything about one finding: evidence excerpts, remediation, curl PoC.
+
+    Args:
+        finding: the finding.
+        base_url: the scan's target (for the curl PoC when the finding has none).
+        trusted: profile-written remediation texts and references; anything
+            else (or text the optional LLM triage rewrote) is returned under
+            ``untrusted_target_data``.
+    """
+    trusted = trusted if trusted is not None else TrustedText()
     out = finding_row(finding)
     ai_edited = _AI_EDITED_TAG in finding.tags
+    own_references = [r for r in finding.references if r in trusted.references]
+    other_references = [r for r in finding.references if r not in trusted.references]
+    remediation_trusted = not ai_edited and (
+        not finding.remediation or finding.remediation in trusted.remediation
+    )
     out.update(
         {
             "profile_id": clean_optional(finding.profile_id, _ID_LIMIT),
             "location": finding.location.value if finding.location else None,
             "detected_at": _iso(finding.detected_at),
-            "references": clean_list(finding.references, limit=URL_LIMIT, max_items=10),
+            "references": clean_list(own_references, limit=URL_LIMIT, max_items=10),
         }
     )
-    if not ai_edited:
+    if remediation_trusted:
         out["remediation"] = clean_text(finding.remediation, 4000, single_line=False)
     keep = [finding.payload] if finding.payload else []
     evidence = finding.evidence
@@ -182,9 +230,13 @@ def finding_detail(finding: Finding, *, base_url: str | None = None) -> dict[str
     poc = _poc(finding, base_url)
     if poc:
         untrusted["curl_poc"] = excerpt(poc, POC_LIMIT)
-    if ai_edited:
+    if not remediation_trusted:
         untrusted["remediation"] = clean_text(
             finding.remediation, 4000, single_line=False
+        )
+    if other_references:
+        untrusted["references"] = clean_list(
+            other_references, limit=URL_LIMIT, max_items=10
         )
     return out
 
@@ -324,6 +376,7 @@ def diff_view(diff: SurfaceDiff) -> dict[str, Any]:
 
 __all__ = [
     "MAX_EXCHANGES",
+    "TrustedText",
     "diff_view",
     "finding_detail",
     "finding_row",
