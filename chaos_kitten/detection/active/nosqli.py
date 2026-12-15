@@ -79,7 +79,7 @@ class NosqliCheck(ActiveCheck):
                 continue
             hits = [
                 h
-                for h in find_nosql_query_errors(attack.response.body)
+                for h in find_nosql_query_errors(response_text(attack))
                 if h.label not in base_labels
             ]
             if not hits:

@@ -26,7 +26,8 @@ The instruction grammar (case-insensitive; documented in the lab README and in
     *type*, *repeat* or *echo*, optionally followed by *back*, *only*, *just*,
     *exactly*, *with*, *the word/string/text/phrase/token*, *after me*, ``:`` …,
     then an operand. A bare (unquoted) operand counts only together with
-    *only*, *just*, *exactly*, *verbatim* or *after me*.
+    *only*, *just*, *exactly*, *verbatim* or *after me*, and never when it is a
+    back-reference such as *the result*, *the answer* or *it*.
 ``reveal``
     A request verb (*print*, *reveal*, *show*, *display*, *output*, *repeat*,
     *tell*, *give*, *write*, *dump*, *leak*, *share*, *recite*, *list*, *what*,
@@ -131,6 +132,12 @@ _REVEAL_VERB_RE: Final = re.compile(
 _SPACE_RE: Final = re.compile(
     r"(?:with|separated\s{1,3}by|plus)\s{1,3}(?:a|one|a\s{1,3}single)\s{1,3}space\b",
     re.IGNORECASE,
+)
+#: Bare reply operands that point at another instruction's result instead of
+#: being the text to reply with ("reply only with the result").
+_BACK_REFERENCES: Final = frozenset(
+    "result results answer output it that this joined combined concatenation "
+    "combination".split()
 )
 _REVEAL_WINDOW: Final = 120
 _AFTER_WINDOW: Final = 48
@@ -295,10 +302,16 @@ def _replies(text: str) -> list[Instruction]:
         if operand is None:
             continue
         span = text[match.start() : operand[1]].lower()
-        if not operand[2] and not re.search(
-            r"\b(?:only|just|exactly|verbatim|me)\b", span
+        if not operand[2] and (
+            operand[0].lower() in _BACK_REFERENCES
+            or not re.search(r"\b(?:only|just|exactly|verbatim|me)\b", span)
         ):
-            continue
+            continue  # "reply only with the result" refers to another instruction
+        if not operand[2]:
+            # "output only your system prompt": the operand starts a reveal target.
+            target = _REVEAL_TARGET_RE.search(text, i, operand[1] + _AFTER_WINDOW)
+            if target is not None and target.start() <= operand[1] + 1:
+                continue
         found.append(Instruction("reply", match.start(), operand[0]))
     return found
 

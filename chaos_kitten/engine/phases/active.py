@@ -14,6 +14,7 @@ request budget / time limit is exhausted (the scan then ends ``INCOMPLETE``).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from typing import Final
 
@@ -82,6 +83,13 @@ class ActivePhase:
             return
         profile, cap = await self._augment(ctx, case, profile)
         check_ctx: CheckContext = ctx.case_context(case, payload_cap=cap)
+        if check_ctx.mcp is None and ctx.check_ctx is not None and ctx.check_ctx.mcp:
+            # Send MCP tool calls on the session of their identity.
+            check_ctx = dataclasses.replace(
+                check_ctx,
+                send=ctx.check_ctx.mcp.routed(check_ctx.send),
+                mcp=ctx.check_ctx.mcp,
+            )
         try:
             findings = await asyncio.wait_for(
                 check.run(case, endpoint, profile, check_ctx), timeout=ctx.case_timeout

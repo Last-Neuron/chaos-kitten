@@ -51,6 +51,7 @@ _ENDPOINT_CHECKS: tuple[type[ActiveCheck], ...] = (
     active.HttpMethodsCheck,
     active.RateLimitCheck,
     active.JwtCheck,
+    active.McpAuthMissingCheck,
 )
 
 _PASSIVE_CHECKS: tuple[type[PassiveCheck], ...] = (
@@ -60,6 +61,8 @@ _PASSIVE_CHECKS: tuple[type[PassiveCheck], ...] = (
     passive.SensitiveDataCheck,
     passive.BannerCheck,
     passive.InsecureCookiesCheck,
+    passive.McpToolPoisoningCheck,
+    passive.McpDangerousCapabilityCheck,
 )
 
 

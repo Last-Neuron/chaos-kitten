@@ -13,6 +13,11 @@ target:
   base_url: ${CHAOS_KITTEN_DEMO_URL:-http://localhost:5000}
   spec: ${CHAOS_KITTEN_DEMO_SPEC:-examples/demo_api/openapi.yaml}
   spec_format: openapi
+  # The lab's MCP servers (Streamable HTTP): /mcp is vulnerable and needs no
+  # token, /mcp-secure is the authenticated safe control.
+  mcp_endpoints:
+    - /mcp
+    - /mcp-secure
 
 auth:
   identities:

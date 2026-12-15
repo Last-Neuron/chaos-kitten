@@ -205,10 +205,14 @@ class PassiveCheck(ABC):
 
 
 def response_text(exchange: Exchange | None) -> str:
-    """Decoded response body of ``exchange`` (``""`` if none)."""
-    if exchange is None or exchange.response is None:
-        return ""
-    return exchange.response.body or ""
+    """Decoded response text of ``exchange`` (``""`` if none), for oracles.
+
+    The response body; for an MCP ``tools/call`` (any JSON-RPC request) the
+    decoded tool output instead, so signatures match through JSON escaping.
+    Same as :func:`effective_text`; read ``exchange.response.body`` for the
+    raw wire form.
+    """
+    return effective_text(exchange)
 
 
 def effective_text(exchange: Exchange | None) -> str:
@@ -220,7 +224,7 @@ def effective_text(exchange: Exchange | None) -> str:
     ``structuredContent`` as JSON, or ``error.message``; see
     :func:`chaos_kitten.ingest.mcp.mcp_message_text`). Signatures such as
     ``near "x": syntax error`` then match although the wire form escaped them.
-    For every other exchange this is :func:`response_text`.
+    For every other exchange this is the response body (``""`` if none).
     """
     if exchange is None or exchange.response is None:
         return ""

@@ -117,6 +117,7 @@ class ScanOptions:
     config: Path | None = None
     target: str | None = None
     spec: str | None = None
+    mcp_endpoints: list[str] = field(default_factory=list)
     profiles: list[str] = field(default_factory=list)
     exclude_profiles: list[str] = field(default_factory=list)
     intensity: Intensity | None = None
@@ -170,6 +171,8 @@ def build_overrides(opts: ScanOptions) -> dict[str, Any]:
     tree: dict[str, Any] = {}
     _set(tree, "target", "base_url", opts.target)
     _set(tree, "target", "spec", opts.spec)
+    if opts.mcp_endpoints:
+        tree.setdefault("target", {})["mcp_endpoints"] = list(opts.mcp_endpoints)
     if opts.headers:
         tree.setdefault("target", {})["headers"] = dict(
             parse_header(h) for h in opts.headers

@@ -95,6 +95,8 @@ VALID_CHECKS: frozenset[str] = frozenset(
         "rate_limit",
         "jwt",
         "race",
+        # MCP servers (endpoint-level, on the MCP endpoint's tools/list)
+        "mcp_auth_missing",
     }
 )
 

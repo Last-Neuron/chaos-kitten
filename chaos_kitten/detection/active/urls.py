@@ -32,6 +32,7 @@ from chaos_kitten.detection.base import (
     CheckContext,
     make_finding,
     payload_text,
+    response_text,
 )
 from chaos_kitten.models.attack import AttackCase
 from chaos_kitten.models.common import Confidence
@@ -251,7 +252,7 @@ class SsrfCheck(ActiveCheck):
         if point is None:
             return []
         baseline = ctx.baseline(case.endpoint_key)
-        base_body = baseline.response.body if baseline and baseline.response else ""
+        base_body = response_text(baseline)
         base_labels = {h.split(":", 1)[0] for h in ssrf_signatures(base_body)}
         payloads = [payload_text(p.value) for p in profile.payloads] or [
             "http://169.254.169.254/latest/meta-data/"
@@ -261,7 +262,9 @@ class SsrfCheck(ActiveCheck):
             response = attack.response
             if response is None or not 200 <= response.status < 300:
                 continue
-            body = strip_reflections(response.body[: _SSRF_SCAN_CAP * 2], (value,))
+            body = strip_reflections(
+                response_text(attack)[: _SSRF_SCAN_CAP * 2], (value,)
+            )
             hits = [
                 h
                 for h in ssrf_signatures(body)

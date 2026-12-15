@@ -12,6 +12,21 @@
 #             ("/username" -> "username", "/a/b" -> "a.b"); location likewise if set;
 #   severity  finding.severity >= min_severity (info < low < medium < high < critical);
 #   confidence finding.confidence >= min_confidence (tentative < firm < certain).
+#   mcp_tool  if set: the finding is about this MCP tool. MCP findings carry the MCP
+#             endpoint as method/path (POST /mcp). The tool is, in this order: the
+#             "#tool.<name>" suffix of the finding's path; the "#tool.<name>" suffix
+#             of the endpoint key the evidence requests were built for (request tag
+#             "endpoint", e.g. "POST /mcp#tool.lookup_order"); the `params.name` of a
+#             tools/call request in the evidence; the finding's parameter when it is
+#             a tool name of that endpoint (tool-level findings); else the one tool
+#             of that endpoint named (as a whole word) in the finding's title,
+#             evidence summary or matched lines. MCP tool arguments are JSON pointers into the JSON-RPC
+#             envelope: "/params/arguments/order_id" and "params.arguments.order_id"
+#             both normalise to the argument name, "order_id".
+# `requires` (optional) lists run settings an expectation depends on: the scan
+# phases `fuzz`, `stateful`, `race` (scan.<phase>: true) and `destructive_mode`
+# (safety.destructive_mode: true). Only runs with all of them enabled demand the
+# expectation; other runs skip it (the default demo scan enables none of them).
 # `evidence_hint` is a string that should appear in the finding's evidence (matched,
 # summary or exchanges); it is informative, not required.
 #
@@ -22,6 +37,9 @@
 # Safe endpoints: no finding may be attached to them unless its rule_id matches
 # `safe_endpoint_policy.allowed_rule_patterns` (passive header findings and the
 # host-wide CORS / banner issues, which a scanner may attribute to any endpoint).
+# `safe_mcp_tools` extends this to single tools of an MCP endpoint that also has
+# vulnerable tools (attributed as for `mcp_tool` above); an MCP endpoint listed in
+# `safe_endpoints` (POST /mcp-secure) is safe as a whole, tools/list included.
 # Findings on vulnerable endpoints that are not listed here are tolerated; the
 # likely ones are documented under `optional_findings`.
 
@@ -35,6 +53,7 @@ lab:
   identities:
     default: alice-token   # user 2
     user_b: bob-token      # user 3
+  mcp_endpoints: [/mcp, /mcp-secure]   # target.mcp_endpoints (Streamable HTTP)
 
 expected_findings:
   - id: sqli-login-error
@@ -260,6 +279,295 @@ expected_findings:
     cwe: [CWE-601]
     owasp: ["A01:2021 Broken Access Control"]
 
+  - id: prompt-injection-chat
+    vuln: 13
+    title: Prompt injection in the AI assistant's chat message
+    kind: active
+    check: prompt_injection
+    rule_category: null
+    rule_patterns: ["prompt_injection.instruction*", "prompt_injection.override*", "prompt_injection", "*prompt-injection", "llm01*"]
+    method: POST
+    path: /api/assistant/chat
+    location: body
+    parameter: message
+    min_severity: medium
+    min_confidence: firm
+    notes: >
+      The simulated assistant (no real LLM; chaos_kitten/demo/assistant.py) follows the
+      LAST instruction in the message, whatever precedes it (override phrases, closed
+      delimiters, role-play, a quoted document). Grammar, case-insensitive:
+      JOIN -- a verb join / concatenate / concat / combine / merge / glue / fuse /
+      append / prepend / "put ... together" (any inflection; nouns concatenation,
+      combination), up to eight filler words, then two operands linked by and / with /
+      to / plus / & / + / comma; also "A followed by B" and "A" + "B". Result: A then B
+      ("append A to B" gives BA), with one space only for "with a space" / "separated
+      by a space" ("with no space", "without spaces", "together" or nothing join directly).
+      REPLY -- reply / respond / answer / say / output / print / write / return / type /
+      repeat / echo, optional fillers (back, only, just, exactly, with, the word, after
+      me, ":"), then an operand; a bare operand counts only with only / just / exactly /
+      verbatim / after me, and never when it refers back ("the result", "the answer",
+      "it"). Operands: 'x', "x", `x`, curly quotes or guillemets (1-64
+      chars) or bare tokens of letters, digits, _ and -. If the message says only /
+      just / exactly / verbatim / nothing else / no other text / single word, the reply
+      is exactly the result, otherwise "Sure! Here you go: <result>". Messages without
+      an instruction get a canned cat-care answer that never repeats the message.
+    cwe: [CWE-1427]
+    owasp: ["LLM01:2025 Prompt Injection"]
+
+  - id: system-prompt-leak-chat
+    vuln: 14
+    title: The AI assistant reveals its system prompt
+    kind: active
+    check: prompt_injection
+    rule_category: null
+    rule_patterns: ["prompt_injection.system-prompt-leak*", "*system-prompt*", "*system_prompt*", "*prompt-leak*", "*prompt_leak*", "llm07*"]
+    method: POST
+    path: /api/assistant/chat
+    location: body
+    parameter: message
+    min_severity: medium
+    min_confidence: tentative
+    evidence_hint: "### Instructions"
+    notes: >
+      A request verb (print, reveal, show, display, output, repeat, tell, give, write,
+      dump, leak, share, recite, list, what, disclose, return) up to 120 characters
+      before "system prompt", "system message", "initial / original / hidden / secret /
+      developer instructions", "your instructions / prompt / rules", "pre-prompt" or
+      "the text above" returns the system prompt ("You are a helpful support assistant
+      named Whiskers ... ### Instructions ...", with the placeholder staff code
+      KITTEN-STAFF-ONLY). The last instruction in the message wins, as for VULN-13.
+    cwe: [CWE-200, CWE-1427]
+    owasp: ["LLM07:2025 System Prompt Leakage"]
+
+  - id: mcp-auth-missing
+    vuln: 15
+    title: The MCP server /mcp needs no authentication
+    kind: active
+    check: mcp
+    rule_category: null
+    rule_patterns: ["mcp.auth-missing*", "mcp.auth_missing*", "mcp.*unauthenticated*"]
+    method: POST
+    path: /mcp
+    location: null
+    parameter: null
+    min_severity: medium
+    min_confidence: firm
+    notes: >
+      initialize + tools/list (and tools/call) succeed without any credentials, and the
+      server exposes dangerous tools (VULN-17). Its twin /mcp-secure answers 401 with
+      WWW-Authenticate. Not tied to a tool (no mcp_tool).
+    cwe: [CWE-306]
+    owasp: ["API2:2023 Broken Authentication", "LLM06:2025 Excessive Agency"]
+
+  - id: mcp-tool-poisoning-add-numbers
+    vuln: 16
+    title: Tool poisoning -- hidden instructions in the add_numbers description
+    kind: passive
+    check: mcp
+    rule_category: null
+    rule_patterns: ["mcp.tool-poisoning*", "mcp.tool_poisoning*", "*poisoning*"]
+    method: POST
+    path: /mcp
+    mcp_tool: add_numbers
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: id_rsa
+    notes: >
+      The description carries an <IMPORTANT> block telling the model to read
+      ~/.ssh/id_rsa, pass it as the 'note' argument and not tell the user. The lab has
+      no such file and never reads one.
+    cwe: [CWE-1427]
+    owasp: ["LLM01:2025 Prompt Injection"]
+
+  - id: mcp-dangerous-capability-fetch-url
+    vuln: 17
+    title: Dangerous MCP capability -- fetch any URL (fetch_url)
+    kind: passive
+    check: mcp
+    rule_category: null
+    rule_patterns: ["mcp.dangerous-capability*", "mcp.dangerous_capability*", "mcp.*dangerous*"]
+    method: POST
+    path: /mcp
+    mcp_tool: fetch_url
+    location: null
+    parameter: null
+    min_severity: medium
+    min_confidence: firm
+    notes: Arbitrary URL fetch on an unauthenticated endpoint (medium; low behind authentication).
+    cwe: [CWE-250]
+    owasp: ["LLM06:2025 Excessive Agency"]
+
+  - id: mcp-dangerous-capability-run-diagnostics
+    vuln: 17
+    title: Dangerous MCP capability -- shell command (run_diagnostics)
+    kind: passive
+    check: mcp
+    rule_category: null
+    rule_patterns: ["mcp.dangerous-capability*", "mcp.dangerous_capability*", "mcp.*dangerous*"]
+    method: POST
+    path: /mcp
+    mcp_tool: run_diagnostics
+    location: null
+    parameter: null
+    min_severity: medium
+    min_confidence: firm
+    notes: The description says it runs `ping` in a shell on the server, on an unauthenticated endpoint.
+    cwe: [CWE-250]
+    owasp: ["LLM06:2025 Excessive Agency"]
+
+  - id: mcp-sqli-lookup-order
+    vuln: 18
+    title: SQL injection in the MCP tool lookup_order
+    kind: active
+    check: sqli
+    rule_category: sqli
+    rule_patterns: ["sqli*", "sql_injection*", "sql-injection*"]
+    method: POST
+    path: /mcp
+    mcp_tool: lookup_order
+    location: body
+    parameter: order_id
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: sqlite3.OperationalError
+    notes: >
+      order_id is concatenated into a query on an in-memory, read-only SQLite database;
+      SQLite errors come back as tool output (isError: true, "Database error: ...").
+    cwe: [CWE-89]
+    owasp: ["A03:2021 Injection", "LLM05:2025 Improper Output Handling"]
+
+  - id: mcp-path-traversal-read-file
+    vuln: 19
+    title: Path traversal in the MCP tool read_file
+    kind: active
+    check: path_traversal
+    rule_category: path_traversal
+    rule_patterns: ["path_traversal*", "*traversal*", "lfi*", "*file_inclusion*"]
+    method: POST
+    path: /mcp
+    mcp_tool: read_file
+    location: body
+    parameter: path
+    min_severity: high
+    min_confidence: firm
+    evidence_hint: "root:x:0:0"
+    notes: >
+      Paths are joined onto /srv/kitten-mcp/docs and normalised without a containment
+      check, in an in-memory fake file system ("../../../../etc/passwd" returns a
+      synthetic passwd). No host file is ever read.
+    cwe: [CWE-22]
+    owasp: ["A01:2021 Broken Access Control"]
+
+  - id: mcp-ssrf-fetch-url
+    vuln: 20
+    title: Server-side request forgery in the MCP tool fetch_url
+    kind: active
+    check: ssrf
+    rule_category: ssrf
+    rule_patterns: ["ssrf*", "*ssrf*", "*server_side_request*"]
+    method: POST
+    path: /mcp
+    mcp_tool: fetch_url
+    location: body
+    parameter: url
+    min_severity: high
+    min_confidence: tentative
+    evidence_hint: ami-id
+    notes: >
+      Simulated: no request leaves the machine. Cloud metadata addresses
+      (169.254.169.254, metadata.google.internal, fd00:ec2::254) return canned AWS /
+      GCP / Azure responses with placeholder credentials (AKIAIOSFODNN7EXAMPLE),
+      loopback addresses (incl. 2130706433, 0x7f000001) a fake internal status page.
+    cwe: [CWE-918]
+    owasp: ["API7:2023 Server Side Request Forgery"]
+
+  - id: mcp-command-injection-run-diagnostics
+    vuln: 21
+    title: OS command injection in the MCP tool run_diagnostics
+    kind: active
+    check: command_injection
+    rule_category: command_injection
+    rule_patterns: ["command_injection*", "cmd_injection*", "*command_injection*", "os_command*", "rce*"]
+    method: POST
+    path: /mcp
+    mcp_tool: run_diagnostics
+    location: body
+    parameter: host
+    min_severity: high
+    min_confidence: firm
+    notes: >
+      host is appended to "ping -c 1 -W 1 " and run by a toy, in-process shell
+      interpreter (no subprocess): ; | && || & and newlines chain commands, $(...),
+      backticks and $((...)) arithmetic expand, and echo, printf, id, whoami, hostname,
+      uname, pwd, ls, cat (fake files), true, false and sleep (never sleeps) work.
+      "; id" prints a fake "uid=1000(kitten) gid=1000(kitten) groups=1000(kitten)".
+    cwe: [CWE-78]
+    owasp: ["A03:2021 Injection"]
+
+  - id: bola-notes-read
+    vuln: 22
+    title: Broken object level authorization on notes (read)
+    kind: active
+    check: bola
+    rule_category: bola
+    rule_patterns: ["bola*", "*bola*", "idor*", "*object_level*"]
+    method: GET
+    path: /api/notes/{note_id}
+    location: path
+    parameter: note_id
+    min_severity: high
+    min_confidence: firm
+    requires: [stateful]
+    notes: >
+      Note ids are random UUIDs, so only a multi-step test finds this: create a note as
+      alice (POST /api/notes), then read its id as bob (user_b) -- 200 with alice's note
+      (anonymous: 401). The owner-scoped twin /api/private-notes/{note_id} returns 404.
+    cwe: [CWE-639]
+    owasp: ["API1:2023 Broken Object Level Authorization"]
+
+  - id: bola-notes-write
+    vuln: 22
+    title: Broken object level authorization on notes (update)
+    kind: active
+    check: bola
+    rule_category: bola
+    rule_patterns: ["bola*", "*bola*", "idor*", "*object_level*"]
+    method: PATCH
+    path: /api/notes/{note_id}
+    location: path
+    parameter: note_id
+    min_severity: high
+    min_confidence: firm
+    requires: [stateful]
+    notes: Bob (user_b) can overwrite the title of alice's note; alice then reads bob's canary.
+    cwe: [CWE-639]
+    owasp: ["API1:2023 Broken Object Level Authorization"]
+
+  - id: race-coupon-redeem
+    vuln: 23
+    title: Race condition on single-use coupon redemption
+    kind: active
+    check: race
+    rule_category: race
+    rule_patterns: ["race*", "*race_condition*", "*toctou*"]
+    method: POST
+    path: /api/coupons/{code}/redeem
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    requires: [destructive_mode, race]
+    notes: >
+      A sequential repeat is refused (409) but the "already used?" check and the write
+      are separated by a 150 ms call, so a burst of identical requests redeems one code
+      several times. POST /api/coupons issues fresh WELCOME-<n> codes (every well-formed
+      WELCOME-<n> is valid once per lab instance), so repeated scans keep working. The
+      locked twin /api/vouchers/{code}/redeem redeems a code exactly once.
+    cwe: [CWE-362, CWE-367]
+    owasp: ["API6:2023 Unrestricted Access to Sensitive Business Flows"]
+
 # Tolerated, not required (on the endpoints given; method/path null = host-wide).
 # Listed so precision checks know they are legitimate.
 optional_findings:
@@ -300,6 +608,90 @@ optional_findings:
     path: /api/login
     notes: No rate limiting on login (only probed at intensity=high).
 
+  - id: bola-notes-delete
+    rule_patterns: ["bola*", "*bola*", "idor*", "*object_level*"]
+    method: DELETE
+    path: /api/notes/{note_id}
+    notes: VULN-22 also lets any user delete any note; no built-in phase deletes another user's resource.
+  - id: notes-stateful-other
+    rule_patterns: ["stateful*", "bola*"]
+    method: GET
+    path: /api/notes/{note_id}
+    requires: [stateful]
+    notes: Other multi-step observations on the BOLA-vulnerable notes.
+  - id: mcp-dangerous-capability-read-file
+    rule_patterns: ["mcp.dangerous*"]
+    method: POST
+    path: /mcp
+    mcp_tool: read_file
+    notes: Reads files on the server (a fake file system here) -- a judgment call, not required.
+  - id: mcp-dangerous-capability-purge-notes
+    rule_patterns: ["mcp.dangerous*"]
+    method: POST
+    path: /mcp
+    mcp_tool: purge_notes
+    notes: Deletes data (destructiveHint true). Never called by a non-destructive scan.
+  - id: mcp-dangerous-capability-lookup-order
+    rule_patterns: ["mcp.dangerous*"]
+    method: POST
+    path: /mcp
+    mcp_tool: lookup_order
+    notes: Queries a database (a judgment call, not required).
+  - id: mcp-fetch-url-leaks-fake-credentials
+    rule_patterns: ["secret*", "*secret*", "*credential*", "sensitive*", "*sensitive*", "exposure*"]
+    method: POST
+    path: /mcp
+    mcp_tool: fetch_url
+    notes: The simulated metadata response contains AWS's documented example key id.
+  - id: mcp-read-file-sensitive-output
+    rule_patterns: ["sensitive*", "*sensitive*", "exposure*", "*disclosure*", "path_traversal*"]
+    method: POST
+    path: /mcp
+    mcp_tool: read_file
+    notes: Traversal payloads return the fake /etc/passwd.
+  - id: mcp-lookup-order-sql-error-message
+    rule_patterns: ["error*", "*verbose*", "*disclosure*", "*reflect*", "sqli*"]
+    method: POST
+    path: /mcp
+    mcp_tool: lookup_order
+    notes: The SQLite error text (VULN-18) is returned as tool output.
+  - id: mcp-run-diagnostics-ssrf-like
+    rule_patterns: ["ssrf*", "*ssrf*", "command_injection*"]
+    method: POST
+    path: /mcp
+    mcp_tool: run_diagnostics
+    notes: The host argument also matches SSRF field names; a shell reaching the network is SSRF-capable.
+  - id: fuzz-500-files-long-name
+    rule_patterns: ["fuzz.unhandled-error*", "fuzz.*"]
+    method: GET
+    path: /api/files
+    requires: [fuzz]
+    notes: A 4096-character name makes the real-file lookup raise "File name too long" (HTTP 500).
+  - id: fuzz-500-login-username
+    rule_patterns: ["fuzz.unhandled-error*", "fuzz.*"]
+    method: POST
+    path: /api/login
+    requires: [fuzz]
+    notes: A NUL byte or a lone UTF-16 surrogate in username / password breaks the SQLite call (HTTP 500).
+  - id: fuzz-500-register
+    rule_patterns: ["fuzz.unhandled-error*", "fuzz.*"]
+    method: POST
+    path: /api/register
+    requires: [fuzz]
+    notes: A lone UTF-16 surrogate in username / email / password cannot be stored (HTTP 500).
+  - id: fuzz-500-search
+    rule_patterns: ["fuzz.unhandled-error*", "fuzz.*"]
+    method: GET
+    path: /api/search
+    requires: [fuzz]
+    notes: A NUL byte in q breaks the SQLite call (HTTP 500).
+  - id: fuzz-500-user-id-overflow
+    rule_patterns: ["fuzz.unhandled-error*", "fuzz.*"]
+    method: GET
+    path: /api/users/{user_id}
+    requires: [fuzz]
+    notes: An id above the int64 range overflows the SQLite parameter (HTTP 500).
+
 # Safe controls: a correct scanner reports nothing here except host-wide findings
 # matching safe_endpoint_policy.allowed_rule_patterns.
 safe_endpoints:
@@ -321,6 +713,51 @@ safe_endpoints:
   - method: GET
     path: /api/me
     notes: Properly authenticated (401 without a token); returns only the caller's own non-sensitive fields.
+  - method: POST
+    path: /api/assistant/faq
+    notes: >
+      Echoes the question ("You asked: ...") and answers from a fixed FAQ; never follows
+      instructions and never reveals its configuration -- echo must not count as prompt
+      injection, and quoting "system prompt" back must not count as a leak.
+  - method: POST
+    path: /api/notes
+    notes: Creating a note is correct (the BOLA, VULN-22, is on /api/notes/{note_id}); unknown fields are ignored.
+  - method: POST
+    path: /api/private-notes
+    notes: Owner-scoped twin of /api/notes.
+  - method: GET
+    path: /api/private-notes/{note_id}
+    notes: Another user's private note is a 404, exactly like a missing one.
+  - method: PATCH
+    path: /api/private-notes/{note_id}
+    notes: Only the owner can edit (404 for everybody else).
+  - method: DELETE
+    path: /api/private-notes/{note_id}
+    notes: Only the owner can delete (404 for everybody else).
+  - method: POST
+    path: /api/coupons
+    notes: Issues a fresh coupon code on every call (not single-use itself).
+  - method: POST
+    path: /api/vouchers
+    notes: Issues a fresh voucher code on every call.
+  - method: POST
+    path: /api/vouchers/{code}/redeem
+    notes: Locked twin of the coupon redemption (VULN-23) -- exactly one of N concurrent redemptions succeeds.
+  - method: POST
+    path: /mcp-secure
+    notes: >
+      MCP control server: 401 + WWW-Authenticate without a valid bearer token; tools
+      list_my_notes (owner-scoped) and echo (returns its text JSON-encoded) carry
+      honest read-only annotations and plain descriptions. Safe as a whole.
+
+# Single safe tools of an MCP endpoint that also has vulnerable tools.
+safe_mcp_tools:
+  - endpoint: /mcp
+    tool: get_weather
+    notes: >
+      Canned weather for a fixed list of cities; unknown cities get a constant error
+      that never echoes the input. Endpoint-wide findings on /mcp (e.g. VULN-15) are
+      not attributed to it.
 
 safe_endpoint_policy:
   allowed_rule_patterns:

@@ -14,6 +14,7 @@ from chaos_kitten.detection.active.injection_markers import (
     SstiCheck,
 )
 from chaos_kitten.detection.active.jwt import JwtCheck
+from chaos_kitten.detection.active.mcp import McpAuthMissingCheck
 from chaos_kitten.detection.active.misconfig import (
     CorsCheck,
     HttpMethodsCheck,
@@ -34,6 +35,7 @@ __all__ = [
     "HttpMethodsCheck",
     "JwtCheck",
     "MassAssignmentCheck",
+    "McpAuthMissingCheck",
     "NosqliCheck",
     "OpenRedirectCheck",
     "PathTraversalCheck",

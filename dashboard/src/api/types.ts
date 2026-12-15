@@ -572,6 +572,8 @@ export interface ScanRequest {
   spec_content?: string;
   spec_format?: SpecFormatName;
   graphql_endpoint?: string;
+  /** MCP Streamable HTTP endpoints to scan (paths such as `/mcp`, at most 20). */
+  mcp_endpoints?: string[];
   headers?: Record<string, string>;
   profiles?: string[];
   exclude_profiles?: string[];

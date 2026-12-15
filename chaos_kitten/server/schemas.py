@@ -136,8 +136,9 @@ class ScanRequest(_Strict):
 
     ``spec_url`` and ``spec_content`` are mutually exclusive; with neither, the
     engine probes well-known spec locations on the target (``/openapi.json`` …).
-    ``headers``, ``spec_format`` and ``graphql_endpoint`` are optional
-    extensions of the contract mapping to ``target.*``.
+    ``headers``, ``spec_format``, ``graphql_endpoint`` and ``mcp_endpoints``
+    are optional extensions of the contract mapping to ``target.*``;
+    ``mcp_endpoints`` alone (no spec) makes an MCP-only scan.
     """
 
     name: str | None = Field(default=None, max_length=200)
@@ -146,6 +147,11 @@ class ScanRequest(_Strict):
     spec_content: str | None = Field(default=None, max_length=MAX_SPEC_CHARS)
     spec_format: SpecFormatName | None = None
     graphql_endpoint: str | None = Field(default=None, max_length=512)
+    mcp_endpoints: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="Streamable HTTP MCP endpoints (paths like /mcp or in-scope URLs).",
+    )
     headers: dict[str, str] | None = None
     profiles: list[str] | None = None
     exclude_profiles: list[str] | None = None

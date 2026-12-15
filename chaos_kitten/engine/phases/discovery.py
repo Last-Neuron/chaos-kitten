@@ -7,7 +7,17 @@ Sources, in order:
    plus GraphQL introspection of ``target.graphql_endpoint`` when the spec
    is not itself a GraphQL schema;
 3. GraphQL introspection alone when only ``target.graphql_endpoint`` is set;
-4. probing well-known spec locations on the target (``/openapi.json`` …).
+4. the MCP servers of ``target.mcp_endpoints`` alone (an MCP-only scan);
+5. probing well-known spec locations on the target (``/openapi.json`` …).
+
+MCP endpoints (``target.mcp_endpoints``) are listed live with the default
+identity (``initialize`` + paginated ``tools/list``) and merged into the
+surface of sources 2-3: one endpoint per tool plus one pseudo-operation per
+MCP server. Their tools are registered with the executor's safety policy
+(only provably read-only tools may be called in safe mode), and the scan's
+:class:`~chaos_kitten.http.mcp.McpSessions` is handed to the check context.
+The listing exchanges are replayed to the passive checks once the check
+context exists, so tool poisoning is found on them.
 
 Then the endpoint filters run (:func:`~chaos_kitten.planning.planner.select_endpoints`)
 and a coverage record is created for every endpoint. A scan without any
@@ -27,15 +37,18 @@ from chaos_kitten.detection.base import CheckContext
 from chaos_kitten.engine.context import EngineContext
 from chaos_kitten.engine.phases.baseline import UNREACHABLE
 from chaos_kitten.exceptions import ChaosKittenError, ScanError, ScopeError, SpecError
+from chaos_kitten.http.mcp import McpError, McpSessions
 from chaos_kitten.ingest import (
     GRAPHQL_INTROSPECTION_QUERY,
     load_api_surface,
     parse_graphql_introspection,
 )
-from chaos_kitten.models.http import GraphQLBody, RequestSpec
+from chaos_kitten.ingest.mcp import mcp_surface, server_endpoint, tool_endpoints
+from chaos_kitten.models.http import Exchange, GraphQLBody, RequestSpec
 from chaos_kitten.models.scan import EndpointCoverage
-from chaos_kitten.models.surface import ApiSurface
+from chaos_kitten.models.surface import ApiSurface, Endpoint
 from chaos_kitten.planning.planner import select_endpoints
+from chaos_kitten.planning.requests import mcp_may_change_state
 
 logger = logging.getLogger(__name__)
 
@@ -90,13 +103,21 @@ class DiscoveryPhase:
     critical = True
     sends_requests = True
 
+    def __init__(self) -> None:
+        self._mcp: McpSessions | None = None
+        # MCP listing exchanges, replayed to observe() once checks can run.
+        self._mcp_exchanges: list[Exchange] = []
+
     def enabled(self, config: ChaosKittenConfig) -> bool:
         return True
 
     async def run(self, ctx: EngineContext) -> None:
+        self._mcp_exchanges = []
+        self._mcp = self._new_sessions(ctx, ctx.config.target.mcp_endpoints)
         surface = ctx.surface
         if surface is None:
             surface = await self._load(ctx)
+        self._register_mcp(ctx, surface)
         ctx.set_surface(surface)
         ctx.result.api_title = ctx.result.api_title or surface.title
         self._copy_warnings(ctx, surface)
@@ -139,7 +160,13 @@ class DiscoveryPhase:
             baselines=ctx.baselines,
             send_burst=ctx.send_burst,
             credential_lookup=executor.current_token,
+            mcp=self._mcp,
         )
+        # The MCP listings were sent before the check context existed: let
+        # coverage and the passive checks (tool poisoning) see them now.
+        for exchange in self._mcp_exchanges:
+            await ctx.observe(exchange)
+        self._mcp_exchanges = []
         ctx.log(
             "info",
             f"discovered {len(surface.endpoints)} endpoint(s), {len(endpoints)} in scope"
@@ -156,10 +183,16 @@ class DiscoveryPhase:
             ctx.result.spec_source = target.spec
             if target.graphql_endpoint and surface.spec_format != "graphql":
                 await self._merge_graphql(ctx, surface, target.graphql_endpoint)
+            await self._merge_mcp(ctx, surface)
             return surface
         if target.graphql_endpoint:
             surface = await self._introspect(ctx, target.graphql_endpoint)
             ctx.result.spec_source = f"introspection:{target.graphql_endpoint}"
+            await self._merge_mcp(ctx, surface)
+            return surface
+        if target.mcp_endpoints:
+            surface = await self._mcp_only(ctx)
+            ctx.result.spec_source = "mcp:" + ",".join(target.mcp_endpoints)
             return surface
         return await self._probe(ctx)
 
@@ -308,6 +341,135 @@ class DiscoveryPhase:
         surface.warnings.extend(extra.warnings)
         if added:
             ctx.log("info", f"GraphQL introspection added {len(added)} operation(s)")
+
+    # ------------------------------------------------------------------- MCP
+
+    @staticmethod
+    def _new_sessions(ctx: EngineContext, endpoints: list[str]) -> McpSessions | None:
+        if not endpoints:
+            return None
+        executor = ctx.require_executor()
+        return McpSessions(ctx.send, endpoints, on_secret=executor.redactor.add_secret)
+
+    async def _list_mcp(
+        self, ctx: EngineContext
+    ) -> tuple[list[Endpoint], list[str], list[McpError]]:
+        """List every MCP endpoint's tools; ``(endpoints, warnings, failures)``."""
+        endpoints: list[Endpoint] = []
+        warnings: list[str] = []
+        failures: list[McpError] = []
+        sessions = self._mcp
+        if sessions is None:
+            return endpoints, warnings, failures
+        for endpoint in sessions.endpoints:
+            if ctx.config.safety.dry_run:
+                endpoints.append(server_endpoint(endpoint))
+                warnings.append(
+                    f"MCP endpoint {endpoint}: dry run, so its tools were not listed"
+                )
+                continue
+            if ctx.should_stop():
+                break
+            client = sessions.client(endpoint, "default")
+            try:
+                info = await client.initialize()
+                self._mcp_exchanges.extend(info.exchanges)
+                listing = await client.list_tools()
+            except McpError as exc:
+                if exc.exchange is not None:
+                    self._mcp_exchanges.append(exc.exchange)
+                failures.append(exc)
+                warnings.append(f"MCP endpoint {endpoint}: {exc}")
+                endpoints.append(server_endpoint(endpoint))
+                continue
+            self._mcp_exchanges.extend(listing.exchanges)
+            tools, tool_warnings = tool_endpoints(listing.tools, endpoint=endpoint)
+            server = server_endpoint(
+                endpoint,
+                server_info=info.server_info,
+                capabilities=info.capabilities,
+                protocol_version=info.protocol_version,
+            )
+            endpoints.extend([server, *tools])
+            warnings.extend([*listing.warnings, *tool_warnings])
+            assert server.mcp is not None
+            facts = server.mcp.server_info
+            label = (
+                " ".join(v for v in (facts.get("name"), facts.get("version")) if v)
+                or "unnamed server"
+            )
+            ctx.log(
+                "info",
+                f"MCP endpoint {endpoint}: {label}, protocol {info.protocol_version}, "
+                f"{'stateful' if info.stateful else 'stateless'}, {len(tools)} tool(s)"
+                + (
+                    f", capabilities: {', '.join(info.capabilities)}"
+                    if info.capabilities
+                    else ""
+                ),
+            )
+        return endpoints, warnings, failures
+
+    async def _merge_mcp(self, ctx: EngineContext, surface: ApiSurface) -> None:
+        """Add the MCP endpoints' tools to a spec surface (MCP wins on key clashes)."""
+        endpoints, warnings, _failures = await self._list_mcp(ctx)
+        if not endpoints:
+            return
+        keys = {e.key for e in endpoints}
+        clashes = [e.key for e in surface.endpoints if e.key in keys]
+        if clashes:
+            surface.warnings.append(
+                f"{len(clashes)} spec operation(s) replaced by MCP endpoints: "
+                + ", ".join(clashes[:5])
+            )
+        surface.endpoints = [e for e in surface.endpoints if e.key not in keys]
+        surface.endpoints.extend(endpoints)
+        surface.warnings.extend(warnings)
+
+    async def _mcp_only(self, ctx: EngineContext) -> ApiSurface:
+        """The surface of an MCP-only scan (fails when no MCP endpoint answered)."""
+        endpoints, warnings, failures = await self._list_mcp(ctx)
+        total = len(ctx.config.target.mcp_endpoints)
+        if failures and len(failures) >= total:
+            first = failures[0]
+            unreachable = all(
+                f.exchange is not None and f.exchange.error_kind in UNREACHABLE
+                for f in failures
+            )
+            raise ScanError(
+                (
+                    f"the target {ctx.config.target.base_url} is unreachable: {first}"
+                    if unreachable
+                    else f"no MCP endpoint could be listed: {first}"
+                ),
+                hint=(
+                    "Is the MCP server running? Check target.base_url and "
+                    "target.mcp_endpoints (Streamable HTTP endpoints such as /mcp)."
+                    if unreachable
+                    else "Check target.mcp_endpoints and the credentials of the "
+                    "default identity (auth.identities.default)."
+                ),
+                failure="target_unreachable" if unreachable else "spec",
+            )
+        return mcp_surface(endpoints, warnings)
+
+    def _register_mcp(self, ctx: EngineContext, surface: ApiSurface) -> None:
+        """Hand MCP tools to the sessions and to the safety policy (fail closed)."""
+        tools = [e.mcp for e in surface.endpoints if e.mcp is not None]
+        if not tools:
+            return
+        if self._mcp is None:  # an injected surface with MCP endpoints
+            self._mcp = self._new_sessions(
+                ctx, list(dict.fromkeys(t.endpoint for t in tools))
+            )
+        safety = ctx.require_executor().safety
+        for tool in tools:
+            assert self._mcp is not None
+            self._mcp.add_endpoint(tool.endpoint)
+            if tool.kind == "tool":
+                safety.register_mcp_tool(
+                    tool.endpoint, tool.name, read_only=not mcp_may_change_state(tool)
+                )
 
     def _copy_warnings(self, ctx: EngineContext, surface: ApiSurface) -> None:
         for message in surface.warnings[:MAX_SURFACE_WARNINGS]:

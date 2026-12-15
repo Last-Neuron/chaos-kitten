@@ -19,7 +19,7 @@ from chaos_kitten.engine.context import EngineContext
 from chaos_kitten.exceptions import ScanError
 from chaos_kitten.models.http import ErrorKind, Exchange
 from chaos_kitten.models.surface import Endpoint
-from chaos_kitten.planning.planner import SKIP_DESTRUCTIVE
+from chaos_kitten.planning.planner import skip_destructive_reason
 from chaos_kitten.planning.requests import build_baseline_request
 
 #: Transport errors that mean "the target cannot be reached at all".
@@ -58,13 +58,22 @@ class BaselinePhase:
                 return
             ctx.base_requests[key] = spec
             if spec.destructive and not destructive_ok:
-                ctx.skipped[key] = SKIP_DESTRUCTIVE
+                reason = skip_destructive_reason(endpoint)
+                ctx.skipped[key] = reason
                 if key in ctx.coverage:
-                    ctx.coverage[key].skipped_reason = SKIP_DESTRUCTIVE
+                    ctx.coverage[key].skipped_reason = reason
                 return
             if "endpoint" not in spec.tags:
                 spec = spec.model_copy(update={"tags": {**spec.tags, "endpoint": key}})
-            exchange = await ctx.send(spec)
+            mcp = ctx.check_ctx.mcp if ctx.check_ctx is not None else None
+            if mcp is not None and mcp.handles(spec):
+                # MCP tools are called on the default identity's session; later
+                # phases reuse the request with that session's headers.
+                spec = await mcp.prepare(spec)
+                ctx.base_requests[key] = spec
+                exchange = await mcp.route(spec, ctx.send)
+            else:
+                exchange = await ctx.send(spec)
             outcomes.append(exchange)
             if exchange.response is not None:
                 ctx.baselines[key] = exchange

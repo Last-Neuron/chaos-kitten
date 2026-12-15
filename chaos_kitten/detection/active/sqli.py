@@ -383,7 +383,11 @@ def _new_syntax_hits(exchange: Exchange, base_labels: set[str]) -> list[Signatur
     """Parser-level SQL errors in ``exchange`` that the baseline does not show."""
     if exchange.response is None:
         return []
-    return [h for h in find_sql_syntax_errors(exchange.response.body) if h.label not in base_labels]
+    return [
+        h
+        for h in find_sql_syntax_errors(response_text(exchange))
+        if h.label not in base_labels
+    ]
 
 
 __all__ = ["SqliCheck"]

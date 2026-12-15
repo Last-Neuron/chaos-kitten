@@ -11,9 +11,10 @@ This package is the heart of Chaos Kitten. It provides:
 * every active check (SQLi, XSS, path traversal, command injection, SSTI, NoSQL,
   XXE, open redirect, SSRF, prompt injection / system-prompt leakage on LLM and
   agent endpoints, the ``generic`` matcher engine, and the endpoint-level
-  auth/BOLA/mass-assignment/CORS/HTTP-methods/rate-limit/JWT checks);
+  auth/BOLA/mass-assignment/CORS/HTTP-methods/rate-limit/JWT checks, and
+  ``mcp.auth-missing`` for MCP endpoints);
 * every passive check (security headers, verbose errors, secrets, sensitive data,
-  server banners, insecure cookies).
+  server banners, insecure cookies, MCP tool poisoning and dangerous MCP tools).
 
 Design principles (see PLAN.md): high true-positive rate with very low false
 positives. Every active check is **baseline-aware** (a signal that is also

@@ -17,6 +17,7 @@ from chaos_kitten.detection.base import (
     CheckContext,
     make_finding,
     payload_text,
+    response_text,
 )
 from chaos_kitten.detection.signatures import find_file_signatures
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
@@ -63,7 +64,11 @@ class PathTraversalCheck(ActiveCheck):
             attack = await ctx.send(inject(case.base_request, point, value))
             if attack.response is None:
                 continue
-            hits = [h for h in find_file_signatures(attack.response.body) if h.label not in base_labels]
+            hits = [
+                h
+                for h in find_file_signatures(_body(attack))
+                if h.label not in base_labels
+            ]
             if hits:
                 target = hits[0].label
                 return [
@@ -180,7 +185,7 @@ class XxeCheck(ActiveCheck):
 
 
 def _body(exchange: Exchange | None) -> str:
-    return exchange.response.body if exchange and exchange.response else ""
+    return response_text(exchange)
 
 
 def _xml_error(text: str) -> bool:

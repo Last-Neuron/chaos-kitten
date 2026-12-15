@@ -678,6 +678,8 @@ def request_overrides(request: ScanRequest, *, spec: str | None) -> dict[str, An
         target["spec_format"] = request.spec_format
     if request.graphql_endpoint:
         target["graphql_endpoint"] = request.graphql_endpoint
+    if request.mcp_endpoints:
+        target["mcp_endpoints"] = list(request.mcp_endpoints)
     if request.headers:
         target["headers"] = dict(request.headers)
     out: dict[str, Any] = {"target": target}
@@ -702,7 +704,7 @@ def request_overrides(request: ScanRequest, *, spec: str | None) -> dict[str, An
 
 
 _TARGET_FIELDS: Final = frozenset(
-    {"spec", "spec_format", "graphql_endpoint", "headers"}
+    {"spec", "spec_format", "graphql_endpoint", "mcp_endpoints", "headers"}
 )
 
 

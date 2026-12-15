@@ -17,7 +17,12 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from chaos_kitten.detection.base import ActiveCheck, CheckContext, make_finding
+from chaos_kitten.detection.base import (
+    ActiveCheck,
+    CheckContext,
+    make_finding,
+    response_text,
+)
 from chaos_kitten.models.attack import AttackCase
 from chaos_kitten.models.common import Confidence, stable_id
 from chaos_kitten.models.finding import Evidence, Finding
@@ -56,11 +61,11 @@ def _evaluated(attack: Exchange, baseline: Exchange | None, product: int) -> str
     if attack.response is None:
         return None
     pattern = _product_pattern(product)
-    match = pattern.search(attack.response.body or "")
+    match = pattern.search(response_text(attack))
     if match is None:
         return None
     if baseline is not None and baseline.response is not None:
-        if pattern.search(baseline.response.body or ""):
+        if pattern.search(response_text(baseline)):
             return None
     return match.group(0)
 
@@ -68,10 +73,10 @@ def _evaluated(attack: Exchange, baseline: Exchange | None, product: int) -> str
 def _confirmed(attack: Exchange, baseline: Exchange | None, marker: str) -> bool:
     if attack.response is None:
         return False
-    body = attack.response.body or ""
+    body = response_text(attack)
     if marker not in body:
         return False
-    if baseline is not None and baseline.response and marker in baseline.response.body:
+    if baseline is not None and marker in response_text(baseline):
         return False
     return True
 

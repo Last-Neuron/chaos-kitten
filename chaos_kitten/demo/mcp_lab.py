@@ -94,6 +94,8 @@ BAD_REQUEST: Final = -32000
 SESSION_NOT_FOUND: Final = -32001
 
 _MAX_ARGUMENT_CHARS: Final = 64 * 1024
+#: Largest magnitude a numeric argument may have (finite, exact in a double).
+_MAX_NUMBER: Final = 1e15
 _LAB_VERSION: Final = "1.0.0"
 
 
@@ -195,8 +197,12 @@ def _check_arguments(tool: ToolSpec, arguments: dict[str, Any]) -> None:
                 isinstance(value, (int, float))
                 and not isinstance(value, bool)
                 and math.isfinite(value)
-                and abs(value) <= 1e15
+                and abs(value) <= _MAX_NUMBER
             )
+            if not ok:
+                raise InvalidArguments(
+                    f"argument {name!r} must be a number between -1e15 and 1e15"
+                )
         else:  # pragma: no cover - every lab schema uses the two types above
             ok = False
         if not ok:
@@ -248,11 +254,29 @@ def _lookup_order(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult("Invalid order id.", is_error=True)
     if not rows:
         return ToolResult("No order with that id.", is_error=True)
+    # Injected UNION SELECTs may return any SQLite type: keep the output JSON-safe.
+    orders = [{key: _json_cell(value) for key, value in row.items()} for row in rows]
     lines = [
-        f"Order {r['id']}: {r['quantity']} x {r['item']}, total {r['total']:.2f}, {r['status']}"
-        for r in rows
+        f"Order {o.get('id')}: {o.get('quantity')} x {o.get('item')}, "
+        f"total {_money(o.get('total'))}, {o.get('status')}"
+        for o in orders
     ]
-    return ToolResult("\n".join(lines), structured={"orders": rows})
+    return ToolResult("\n".join(lines), structured={"orders": orders})
+
+
+def _json_cell(value: Any) -> Any:
+    """A SQLite value as JSON (BLOBs as hex; NaN/inf as text)."""
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    return value
+
+
+def _money(value: Any) -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"{value:.2f}"
+    return str(value)
 
 
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -828,9 +852,24 @@ def _handle_post(endpoint: McpEndpoint, user: Mapping[str, Any] | None) -> Respo
         message = _parse_message()
         id_ = _request_id(message)
         method = message.get("method")
-        params = message.get("params") or {}
+        if "method" in message:
+            if not isinstance(method, str):
+                raise _RpcFailure(
+                    INVALID_REQUEST,
+                    "Invalid Request: method must be a string",
+                    status=400,
+                    id_=id_,
+                )
+        elif "id" not in message or not ("result" in message or "error" in message):
+            # Neither a request, a notification nor a response.
+            raise _RpcFailure(INVALID_REQUEST, "Invalid Request", status=400)
+        params = message.get("params")
+        if params is None:
+            params = {}
         if not isinstance(params, dict):
-            raise _RpcFailure(INVALID_PARAMS, "Invalid params", id_=id_)
+            raise _RpcFailure(
+                INVALID_PARAMS, "Invalid params: params must be an object", id_=id_
+            )
         if method == "initialize":
             if id_ is None:
                 raise _RpcFailure(

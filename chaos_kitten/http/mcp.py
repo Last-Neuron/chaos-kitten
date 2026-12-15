@@ -159,6 +159,26 @@ def _failure(exchange: Exchange, what: str) -> McpError | None:
     return None
 
 
+def _mask_secret(exchange: Exchange, secret: str) -> None:
+    """Mask ``secret`` in the response recorded in ``exchange`` (in place).
+
+    The executor redacts a response before the client learns the session id
+    it carries, so the ``initialize`` answer would otherwise keep the raw
+    ``Mcp-Session-Id`` header in evidence, reports and the run store.
+    """
+    response = exchange.response
+    if response is None:
+        return
+    headers = [
+        (name, value.replace(secret, REDACTED)) for name, value in response.headers
+    ]
+    body = response.body.replace(secret, REDACTED)
+    if headers != response.headers or body != response.body:
+        exchange.response = response.model_copy(
+            update={"headers": headers, "body": body}
+        )
+
+
 class McpClient:
     """JSON-RPC client for one Streamable HTTP MCP endpoint and one identity.
 
@@ -282,6 +302,7 @@ class McpClient:
         if self._on_secret is not None:
             self._on_secret(value)
         self._session_id = value
+        _mask_secret(exchange, value)
 
     async def _call(
         self, spec: RequestSpec, what: str

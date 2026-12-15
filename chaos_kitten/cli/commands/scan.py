@@ -110,6 +110,16 @@ def scan(
             rich_help_panel=_TARGET_PANEL,
         ),
     ] = None,
+    mcp: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--mcp",
+            metavar="PATH",
+            help="Streamable HTTP MCP endpoint to scan, a path such as /mcp or an "
+            "in-scope URL (repeatable; works without --spec).",
+            rich_help_panel=_TARGET_PANEL,
+        ),
+    ] = None,
     header: Annotated[
         list[str] | None,
         typer.Option(
@@ -406,6 +416,7 @@ def scan(
         config=config,
         target=target,
         spec=spec,
+        mcp_endpoints=list(mcp or []),
         profiles=list(profile or []),
         exclude_profiles=list(exclude_profile or []),
         intensity=intensity,
