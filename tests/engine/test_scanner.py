@@ -518,6 +518,40 @@ async def test_cancel_mid_scan_returns_a_consistent_partial_result(
     assert {c.key for c in result.coverage} == {c.key for c in stored.coverage}
 
 
+async def test_cancel_while_the_run_directory_is_created_still_saves(
+    tmp_path: Path,
+) -> None:
+    """Regression: a cancel during store.create() used to skip the final save."""
+    import threading
+
+    started = threading.Event()
+
+    class SlowStore(RunStore):
+        def create(self, *args: Any, **kwargs: Any) -> Path:
+            started.set()
+            time_to_finish = threading.Event()
+            time_to_finish.wait(0.3)  # the worker thread keeps running after cancel
+            return super().create(*args, **kwargs)
+
+    api = FakeApi()
+    store = SlowStore(tmp_path / "data")
+    engine, _ = _engine(tmp_path, api, store=store)
+
+    async def cancel_during_setup() -> None:
+        await asyncio.to_thread(started.wait, 5)
+        engine.cancel()
+
+    canceller = asyncio.ensure_future(cancel_during_setup())
+    result = await asyncio.wait_for(engine.run(), timeout=30)
+    await canceller
+    assert result.status is ScanStatus.CANCELLED
+    assert api.requests == []
+    stored = store.load_result(result.id)
+    assert stored.status is ScanStatus.CANCELLED
+    assert stored.finished_at is not None
+    assert not (store.path(result.id) / OWNER_FILE).exists()
+
+
 async def test_cancel_before_run_ends_immediately(tmp_path: Path) -> None:
     api = FakeApi()
     engine, _ = _engine(tmp_path, api)

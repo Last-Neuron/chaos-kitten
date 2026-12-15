@@ -181,7 +181,9 @@ def test_enumerations() -> None:
     assert string_union("ErrorKind") == {k.value for k in http_models.ErrorKind}
     assert string_union("MatcherType") == _literal(Matcher, "type")
     assert string_union("LLMProvider") == _literal(config_schema.LLMConfig, "provider")
-    assert string_union("SpecFormatName") == set(typing.get_args(schemas.SpecFormatName))
+    assert string_union("SpecFormatName") == set(
+        typing.get_args(schemas.SpecFormatName)
+    )
     from chaos_kitten.reporting.api import FORMAT_EXTENSIONS
 
     assert string_union("ReportFormat") == set(FORMAT_EXTENSIONS)

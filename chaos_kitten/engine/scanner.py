@@ -377,9 +377,23 @@ class ScanEngine:
         unsubscribe: Unsubscribe | None = None
         store = self.store
         if store is not None:
-            await asyncio.to_thread(
-                store.create, self.scan_id, self.config, result=ctx.result
+            creating = asyncio.ensure_future(
+                asyncio.to_thread(
+                    store.create, self.scan_id, self.config, result=ctx.result
+                )
             )
+            try:
+                await asyncio.shield(creating)
+            except asyncio.CancelledError:
+                # A cancel arrived while the worker thread was creating the run
+                # directory. The thread finishes regardless, so wait for it and
+                # record whether the directory exists: _finalize must still save
+                # the CANCELLED result and release the owner file.
+                await asyncio.wait({creating})
+                self._created = not creating.cancelled() and (
+                    creating.exception() is None
+                )
+                raise
             self._created = True
 
             async def persist(event: ScanEvent) -> None:

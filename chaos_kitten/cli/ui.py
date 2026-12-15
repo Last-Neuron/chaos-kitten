@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from typing import Final
 
 from rich import box
-from rich.console import Console
+from rich.console import Console, ConsoleOptions, RenderResult
 from rich.table import Table
 from rich.text import Text
 
@@ -148,26 +148,70 @@ def format_duration(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m"
 
 
+#: Columns of :func:`findings_table` besides rule and endpoint: severity
+#: (``CRITICAL``), confidence (the ``Confidence`` header) and the 11 cells of
+#: dividers and padding of a four-column ``SIMPLE_HEAD`` table without edge
+#: padding.
+_FIXED_WIDTH: Final = 8 + 10 + 11
+#: Narrowest endpoint column worth keeping a rule id on one line for
+#: (``/api/users/{user_id}`` fits).
+_MIN_ENDPOINT: Final = 20
+#: Narrowest rule column on consoles too narrow for both.
+_MIN_RULE: Final = 10
+
+
+class FindingsTable:
+    """Severity / confidence / rule / endpoint table, laid out per width.
+
+    A rule id is what people search for, so it stays on one line whenever the
+    endpoint column still gets :data:`_MIN_ENDPOINT` cells (an 80-column CI
+    log fits every built-in rule id); only on narrower consoles is it folded.
+    The endpoint column takes the rest and wraps.
+    """
+
+    def __init__(
+        self, rows: list[tuple[Text, Text, Text, Text]], title: str | None
+    ) -> None:
+        self.rows = rows
+        self.title = title
+
+    def table(self, max_width: int) -> Table:
+        """The table for a console ``max_width`` cells wide."""
+        longest = max((row[2].cell_len for row in self.rows), default=0)
+        room = max_width - _FIXED_WIDTH - _MIN_ENDPOINT
+        rule_width = max(4, min(longest, max(room, _MIN_RULE)))
+        table = Table(
+            title=self.title,
+            show_lines=False,
+            header_style="bold",
+            expand=False,
+            box=box.SIMPLE_HEAD,
+            pad_edge=False,
+        )
+        table.add_column("Severity", no_wrap=True)
+        table.add_column("Confidence", no_wrap=True)
+        table.add_column("Rule", width=rule_width, overflow="fold")
+        table.add_column("Endpoint", overflow="fold")
+        for row in self.rows:
+            table.add_row(*row)
+        return table
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        yield self.table(options.max_width)
+
+
 def findings_table(
     findings: Iterable[Finding], *, limit: int = 25, title: str | None = None
-) -> Table:
-    """Severity / confidence / rule / endpoint table of findings.
+) -> FindingsTable:
+    """Severity / confidence / rule / endpoint table of the first ``limit`` findings.
 
     Laid out for 80-column CI logs too: no vertical borders, the parameter is
-    shown with the endpoint (``GET /api/search [q]``), and the rule and
-    endpoint columns keep a readable minimum width when they have to wrap.
+    shown with the endpoint (``GET /api/search [q]``), rule ids are kept on
+    one line (they are what people grep for) and the endpoint column wraps.
     """
-    table = Table(
-        title=title,
-        show_lines=False,
-        header_style="bold",
-        expand=False,
-        box=box.SIMPLE_HEAD,
-    )
-    table.add_column("Severity", no_wrap=True)
-    table.add_column("Confidence", no_wrap=True)
-    table.add_column("Rule", overflow="fold", min_width=18)
-    table.add_column("Endpoint", overflow="fold", min_width=20)
+    rows: list[tuple[Text, Text, Text, Text]] = []
     for i, finding in enumerate(findings):
         if i >= limit:
             break
@@ -176,17 +220,20 @@ def findings_table(
             where.append(
                 f" [{clean(finding.parameter, 60, single_line=True)}]", style="dim"
             )
-        table.add_row(
-            severity_text(finding.severity),
-            Text(finding.confidence.value),
-            Text(clean(finding.rule_id, 60, single_line=True)),
-            where,
+        rows.append(
+            (
+                severity_text(finding.severity),
+                Text(finding.confidence.value),
+                Text(clean(finding.rule_id, 60, single_line=True)),
+                where,
+            )
         )
-    return table
+    return FindingsTable(rows, title)
 
 
 __all__ = [
     "CAT",
+    "FindingsTable",
     "PHASE_LABELS",
     "SEVERITY_ORDER",
     "SEVERITY_STYLES",

@@ -1357,8 +1357,9 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar(
         "CHAOS_KITTEN_SERVER_TOKEN",
         "dashboard server",
-        "Bearer token the dashboard API requires (`serve --token`). Mandatory when "
-        "binding to a non-loopback address.",
+        "Bearer token the dashboard API requires (`serve --token`). When unset, "
+        "`serve` generates a random token per run and prints it in the dashboard "
+        "link.",
         "server",
     ),
     EnvVar(
@@ -1556,6 +1557,10 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "findings": "Findings, most severe first, see `Finding`.",
             "stats": "Counters, see `ScanStats`.",
             "errors": "Errors that made the scan incomplete or failed.",
+            "failure": (
+                "Why a `failed` scan could not run: `auth`, `spec`, `config`, "
+                "`target_unreachable`, `no_endpoints` or `internal`; `null` otherwise."
+            ),
             "warnings": "Non-fatal problems (spec warnings, skipped features).",
         },
     ),

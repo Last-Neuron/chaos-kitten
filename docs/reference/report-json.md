@@ -92,6 +92,7 @@ The top-level object of the JSON report.
 | `stats` | object | no | Counters, see `ScanStats`. |
 | `errors` | list of string | no | Errors that made the scan incomplete or failed. |
 | `warnings` | list of string | no | Non-fatal problems (spec warnings, skipped features). |
+| `failure` | `auth` \| `spec` \| `config` \| `target_unreachable` \| `no_endpoints` \| `internal` \| null | no | Why a `failed` scan could not run: `auth`, `spec`, `config`, `target_unreachable`, `no_endpoints` or `internal`; `null` otherwise. |
 
 ### `ScanStats`
 

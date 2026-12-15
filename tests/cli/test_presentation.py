@@ -29,6 +29,7 @@ from chaos_kitten.cli.summary import (
 from chaos_kitten.cli.ui import (
     counts_text,
     finding_line,
+    findings_table,
     format_duration,
     severity_text,
 )
@@ -242,7 +243,7 @@ def test_summary_never_cuts_report_paths_or_rule_ids_at_80_columns() -> None:
     )
     out = buffer.getvalue()
     assert f"{long_dir}/chaos-kitten-report.html" in out  # whole, on one line
-    assert "auth.unauthenticated_sen" in out  # readable, not squeezed to a few chars
+    assert "auth.unauthenticated_sensitive" in out  # rule ids stay on one line
     assert "[notification_id]" in out
     assert "…" not in out
     host_wide = make_result(
@@ -251,6 +252,29 @@ def test_summary_never_cuts_report_paths_or_rule_ids_at_80_columns() -> None:
     console, buffer = _console(width=80)
     render_summary(console, host_wide, reports={}, exit_code=0, fail_on=None)
     assert "(host-wide)" in buffer.getvalue()
+
+
+@pytest.mark.parametrize("width", [40, 60, 80, 132])
+def test_findings_table_fits_the_console_and_folds_rule_ids_only_when_narrow(
+    width: int,
+) -> None:
+    rule_ids = [
+        "sqli.error",
+        "mass_assignment.reflected",
+        "auth.unauthenticated_sensitive",
+    ]
+    findings = [
+        make_finding(rule_id=rule_id, path="/api/users/{user_id}", parameter="user_id")
+        for rule_id in rule_ids
+    ]
+    console, buffer = _console(width=width)
+    console.print(findings_table(findings))
+    lines = buffer.getvalue().splitlines()
+    assert max(len(line.rstrip()) for line in lines) <= width  # nothing cropped
+    whole = all(any(rule_id in line for line in lines) for rule_id in rule_ids)
+    assert whole is (width >= 80)
+    if width >= 60:
+        assert "/api/users/{user_id}" in buffer.getvalue()  # endpoint not cut
 
 
 def test_summary_counts_planned_requests_of_a_dry_run() -> None:

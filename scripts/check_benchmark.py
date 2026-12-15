@@ -4,7 +4,7 @@
 Usage::
 
     python scripts/check_benchmark.py chaos-kitten-reports/chaos-kitten-report.json \
-        examples/demo_api/expected_findings.yaml [--markdown "$GITHUB_STEP_SUMMARY"]
+        [chaos_kitten/demo/expected_findings.yaml] [--markdown "$GITHUB_STEP_SUMMARY"]
     python scripts/check_benchmark.py --self-test
 
 The report is ``ScanResult.model_dump(mode="json")`` (the ``json`` report format).
@@ -32,7 +32,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import yaml
 
@@ -469,6 +469,15 @@ def _load(path: Path, kind: str) -> Any:
         raise InputError(f"cannot parse {kind} {path}: {exc}") from exc
 
 
+#: The demo lab's ground truth, found from the script so any working directory works.
+DEFAULT_EXPECTATIONS: Final = (
+    Path(__file__).resolve().parent.parent
+    / "chaos_kitten"
+    / "demo"
+    / "expected_findings.yaml"
+)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("report", nargs="?", type=Path, help="JSON report (ScanResult)")
@@ -476,8 +485,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "expected",
         nargs="?",
         type=Path,
-        default=Path("examples/demo_api/expected_findings.yaml"),
-        help="ground truth (default: %(default)s)",
+        default=DEFAULT_EXPECTATIONS,
+        help="ground truth (default: the demo lab's, %(default)s)",
     )
     parser.add_argument(
         "--markdown", type=Path, help="also append the table to this file"

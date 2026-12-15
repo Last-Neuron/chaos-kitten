@@ -197,12 +197,33 @@ chaos-kitten serve [OPTIONS]
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--host` | text | `127.0.0.1` | Address to bind. Anything but loopback requires --token. |
+| `--host` | text | `127.0.0.1` | Address to bind. Anything but loopback must keep token auth on (the default). |
 | `--port`, `-p` | integer (min 1, max 65535) | `8484` | Port. |
-| `--token` | text |   | Require 'Authorization: Bearer <token>' on every API call. Prefer the environment variable over the command line. Env: `CHAOS_KITTEN_SERVER_TOKEN`. |
+| `--token` | text |   | API token ('Authorization: Bearer <token>'). Default: a random token for this run, printed in the dashboard link. Prefer the environment variable over the command line. Env: `CHAOS_KITTEN_SERVER_TOKEN`. |
+| `--no-token` | flag |   | Turn API authentication off (only allowed on a loopback address): any program on this machine can then drive the API. |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
 | `--open`, `--no-open` | flag |   | Open the dashboard in a browser tab. |
 | `--max-concurrent-scans` | integer (min 1, max 16) | `2` | Scans run in parallel; more are queued. |
+
+## `chaos-kitten mcp`
+
+Run an MCP server so coding agents can scan the APIs they build (stdio).
+
+```bash
+chaos-kitten mcp [OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--allow-target` | text, repeatable |   | Also allow this target (repeatable): a host name or glob (staging.example.com, *.dev.example.com), IP, CIDR or URL, optionally with :port. Loopback and private addresses are allowed by default. |
+| `--allow-destructive` | flag |   | Let agents request destructive checks (scan_api destructive=true). |
+| `--max-requests` | integer (min 1, max 1000000) | `5000` | Request budget per scan. |
+| `--max-duration` | number (min 1, max 86400) | `600.0` | Time limit per scan, in seconds. |
+| `--max-concurrent-scans` | integer (min 1, max 16) | `2` | Scans that may run at once; more are refused. |
+| `--data-dir` | path |   | Scan history directory (shared with 'chaos-kitten serve'). Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
+| `--workspace` | path |   | Directory the agent may read spec and config files from. Default: the current directory. |
+| `--config`, `-c` | path |   | chaos-kitten.yaml used as defaults for every scan (headers, identities with ${ENV} secrets, rate limits). Its safety and llm sections are replaced by these options. |
+| `--loopback-only` | flag |   | Allow only loopback targets by default (not private networks). |
 
 ## `chaos-kitten profiles`
 

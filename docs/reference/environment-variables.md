@@ -45,7 +45,7 @@ These work from the CLI, the dashboard server and the Python API alike.
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `CHAOS_KITTEN_SERVER_TOKEN` | dashboard server | Bearer token the dashboard API requires (`serve --token`). Mandatory when binding to a non-loopback address. |
+| `CHAOS_KITTEN_SERVER_TOKEN` | dashboard server | Bearer token the dashboard API requires (`serve --token`). When unset, `serve` generates a random token per run and prints it in the dashboard link. |
 | `CHAOS_KITTEN_PORT` | Docker health check | Port the container health check probes. Default `8484`. |
 | `CHAOS_KITTEN_DEV` | dashboard server | `1` allows CORS from the dashboard dev server on `localhost:5173`. Development only. |
 

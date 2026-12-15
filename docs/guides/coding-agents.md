@@ -248,8 +248,9 @@ or the agent, run it.
 ## See the scans in the dashboard
 
 The MCP server writes to the same data directory as the CLI. Run
-`chaos-kitten serve` and open `http://127.0.0.1:8484` to browse the agent's
-scans, read the full evidence and download reports. If you start the MCP
+`chaos-kitten serve` and open the sign-in link it prints (it carries a one-time
+token after `#token=`) to browse the agent's scans, read the full evidence and
+download reports. If you start the MCP
 server with `--data-dir`, pass the same directory to `serve`.
 
 ## Gate agent-authored pull requests in CI

@@ -103,7 +103,8 @@ built-in dashboard:
 chaos-kitten serve
 ```
 
-Then open `http://127.0.0.1:8484`. From there you can look at
+Then open the `Dashboard: http://127.0.0.1:8484/#token=…` link it prints (the
+token protects the API). From there you can look at
 past scans, filter findings, download reports in any format, and start new
 scans. See [Dashboard](../guides/dashboard.md).
 

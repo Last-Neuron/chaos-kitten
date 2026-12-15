@@ -25,11 +25,16 @@ Start the real server in another terminal with `chaos-kitten serve` (default
 `127.0.0.1:8484`). To point the dev proxy somewhere else, set
 `CHAOS_KITTEN_API=http://host:port npm run dev`.
 
-If the server was started with `--token`, the dashboard asks for the token the
-first time a request returns 401. It keeps the token in `localStorage` and
-sends it as `Authorization: Bearer …`. Server-sent events (SSE) send it as
-`?token=`, because `EventSource` cannot set headers. You can replace or forget
-the token in **Settings**.
+`chaos-kitten serve` protects the API with a token (a random one per run unless
+you set `--token`) and prints a `http://127.0.0.1:8484/#token=…` link. The
+dashboard reads the token from the URL fragment once (it is never sent to the
+server), keeps it in the tab's `sessionStorage`, removes it from the address
+bar and sends it as `Authorization: Bearer …`. Server-sent events (SSE) are
+read with `fetch()`, so they carry the same header and resume with
+`Last-Event-ID`; the token never goes in a URL. Without a valid token the
+dashboard asks for one (paste the link or the token); **Settings** can forget it.
+With `npm run dev`, open `http://localhost:5173/#token=…` with the token
+`serve` printed.
 
 ## Scripts
 
@@ -44,6 +49,7 @@ the token in **Settings**.
 | `npm run lint` | ESLint (typescript-eslint strict + stylistic type-checked, react-hooks, react-refresh), zero warnings allowed |
 | `npm test` | Vitest + Testing Library (jsdom) |
 | `npm run screenshots` | Playwright screenshots of a running demo build (see below) |
+| `npm run screenshots:live` | Playwright screenshots of the real app (`chaos-kitten serve` scanning the lab), used by the docs and website |
 
 The full check, as CI runs it:
 
@@ -80,8 +86,8 @@ GitHub repo.
 ## Mock mode
 
 `src/api/mock/` is an in-browser fake of the whole REST contract. The dashboard
-code is the same in both modes: `createClient.ts` injects a fake `fetch` and an
-`EventSource` factory into the real `ApiClient`.
+code is the same in both modes: `createClient.ts` injects a fake `fetch` into the
+real `ApiClient`, which also serves the event streams.
 
 - **Scans:**
   - a completed full scan of the demo lab (21 findings across every severity)
@@ -191,3 +197,17 @@ The script captures:
 - Settings
 
 It exits non-zero if the page logged console errors.
+
+The docs and website images come from the real app instead, with realistic lab data:
+
+```bash
+python examples/demo_api/app.py &                                  # the lab on :5000
+chaos-kitten serve --data-dir "$(mktemp -d)" --no-open &            # an empty data dir
+NODE_PATH=/path/to/node_modules/with/playwright npm run screenshots:live -- \
+  --url http://127.0.0.1:8484 --token <token from the printed link> --lab http://127.0.0.1:5000 --out ./shots
+```
+
+It runs three scans (one cancelled, one with two identities) and writes 1440x900 PNGs at 2x: `new-scan`,
+`scan-live`, `scan-detail`, `scan-finding`, `overview`, `profiles` and `settings`. `scan-detail.png` becomes
+`website/public/screenshots/dashboard.webp` (WebP, quality 86); `scan-finding.png` and `new-scan.png` go to
+`docs/assets/dashboard/` as 256-colour PNGs (median cut, no dithering). Keep every file under 400 KB.

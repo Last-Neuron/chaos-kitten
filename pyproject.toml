@@ -105,7 +105,11 @@ packages = ["chaos_kitten"]
 # The dashboard bundle is built by `npm run build` in dashboard/ and is git-ignored;
 # `artifacts` ships it anyway. Package data (profiles/builtin/*.yaml, profiles/data/*,
 # reporting/templates/**, demo/**, py.typed) is included because it lives in the package.
-artifacts = ["chaos_kitten/server/static/**"]
+# Artifacts ignore `exclude`, hence the negated .gitkeep (git-ignore syntax).
+artifacts = [
+    "chaos_kitten/server/static/**",
+    "!chaos_kitten/server/static/.gitkeep",
+]
 exclude = [
     "**/__pycache__",
     "**/*.py[cod]",

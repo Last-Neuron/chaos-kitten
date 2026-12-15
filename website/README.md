@@ -144,7 +144,9 @@ demo build. Before tagging a release:
 
 - [ ] Install the release candidate, then run `chaos-kitten demo` and, in another terminal, `chaos-kitten scan --demo`.
 - [ ] Re-capture `report-overview.webp` and `report-finding.webp` from the generated `reports/chaos-kitten-report.html`.
-- [ ] Re-capture `dashboard.webp` from `chaos-kitten serve` with the demo scan loaded (or from the final demo build).
+- [x] Re-capture `dashboard.webp` from `chaos-kitten serve` with a lab scan loaded: `npm run screenshots:live` in
+  `dashboard/` (see `dashboard/scripts/screenshots-live.mjs`) writes PNGs; `scan-detail.png` is the source of
+  `dashboard.webp`, and `scan-finding.png` / `new-scan.png` are in `docs/assets/dashboard/`.
 - [ ] Update the alt text in `src/components/home/hero.tsx`, `how-it-works.tsx` and `dashboard.tsx` if the numbers changed (risk score, severity counts).
 - [ ] Capture light-theme variants (`--theme light`) and show them in light mode.
 - [ ] Add mobile screenshots of the report and dashboard for the docs.
