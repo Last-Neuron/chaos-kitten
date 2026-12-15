@@ -14,6 +14,22 @@ vulnerability is tagged in the code with a ``VULN-NN`` comment that matches
 endpoint is tagged ``SAFE``. The OpenAPI 3.0.3 description is ``openapi.yaml``
 in the same package directory (see :func:`chaos_kitten.demo.demo_spec_path`).
 
+Besides the classic REST API (VULN-01 to VULN-12) the lab covers the agentic
+attack surface and the scanner's multi-step phases:
+
+* an AI assistant (``POST /api/assistant/chat``: prompt injection VULN-13 and
+  system-prompt leak VULN-14; :mod:`chaos_kitten.demo.assistant`) and its safe
+  FAQ twin;
+* two MCP servers over Streamable HTTP (``/mcp`` with VULN-15 to VULN-21 and
+  the authenticated control ``/mcp-secure``; :mod:`chaos_kitten.demo.mcp_lab`);
+* notes without an owner check (VULN-22, found by the *stateful* phase) and a
+  single-use coupon with a race window (VULN-23, found by the *race* phase in
+  destructive mode), each with a correct twin.
+
+Lab-only test hook (not part of the API, not in ``openapi.yaml``):
+``GET /__lab/mcp-calls`` returns how often each MCP tool ran and whether the
+destructive ``purge_notes`` tool was ever called.
+
 Safety rails (the lab is vulnerable, the machine running it should not be):
 
 * binds ``127.0.0.1`` unless explicitly told otherwise (``run_lab(...,
@@ -21,7 +37,10 @@ Safety rails (the lab is vulnerable, the machine running it should not be):
 * SQLite database in a fresh temporary directory, re-created on every start;
 * injected SQL runs on a ``PRAGMA query_only`` connection with a time and
   size budget, so injection can read but never modify or exhaust the host;
-* no command execution, no template rendering, no outbound requests;
+* no command execution, no template rendering, no outbound requests: the MCP
+  tools' command injection, SSRF and path traversal run against a toy shell,
+  canned HTTP responses and an in-memory file system
+  (:mod:`chaos_kitten.demo.simulators`);
 * path traversal escapes into a small *virtual* filesystem with harmless,
   synthetic copies of ``/etc/passwd`` & co. -- real host files outside the
   lab's own ``files/`` directory are never served;
@@ -74,6 +93,16 @@ except ImportError as _flask_missing:  # pragma: no cover - exercised in a subpr
     from chaos_kitten.exceptions import DependencyError
 
     raise DependencyError("the demo lab", "demo") from _flask_missing
+
+from chaos_kitten.demo.assistant import (
+    ASSISTANT_NAME,
+    MAX_MESSAGE_LENGTH,
+    chat_reply,
+    faq_answer,
+)
+from chaos_kitten.demo.lab_state import LabState, Note, NoteStore, RedeemResult
+from chaos_kitten.demo.mcp_lab import MCP_ENDPOINTS, mcp_blueprint
+from chaos_kitten.demo.simulators import FAKE_SYSTEM_FILES
 
 __all__ = [
     "DEFAULT_HOST",
@@ -178,22 +207,7 @@ _LAB_FILES: Mapping[str, str] = MappingProxyType(
 #: lower-cased virtual paths. Real host files are never read outside files/.
 _SANDBOX_FILES: Mapping[str, str] = MappingProxyType(
     {
-        "/etc/passwd": (
-            "root:x:0:0:root:/root:/bin/bash\n"
-            "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
-            "bin:x:2:2:bin:/bin:/usr/sbin/nologin\n"
-            "sys:x:3:3:sys:/dev:/usr/sbin/nologin\n"
-            "www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n"
-            "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
-            "kitten:x:1000:1000:Vulnerable Kitten Lab:/home/kitten:/bin/sh\n"
-        ),
-        "/etc/group": "root:x:0:\ndaemon:x:1:\nwww-data:x:33:\nkitten:x:1000:\n",
-        "/etc/hosts": "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n",
-        "/etc/hostname": "kitten-lab\n",
-        "/windows/win.ini": (
-            "; for 16-bit app support\n[fonts]\n[extensions]\n[mci extensions]\n"
-            "[files]\n[Mail]\nMAPI=1\n"
-        ),
+        **FAKE_SYSTEM_FILES,
         VIRTUAL_LAB_ROOT + "/flag.txt": "CK-FLAG{path-traversal-is-purrfectly-bad}\n",
     }
 )
@@ -567,6 +581,7 @@ def index() -> Response:
         name=LAB_NAME,
         version=LAB_VERSION,
         spec="/openapi.yaml",
+        mcp=sorted(MCP_ENDPOINTS),
         warning="Intentionally vulnerable. Run locally only.",
     )
 
@@ -833,6 +848,217 @@ def crash() -> Response:
         return _error(500, "internal server error")
 
 
+# ----------------------------------------------- notes, coupons, assistant, MCP log
+
+#: Field limits of the note and assistant endpoints (400 beyond them, never 500).
+_MAX_NOTE_TITLE = 200
+_MAX_NOTE_BODY = 10_000
+_DISCOUNT_PERCENT = 10
+
+
+def _state() -> LabState:
+    """This lab instance's in-memory state (notes, coupons, MCP sessions ...)."""
+    state: LabState = current_app.extensions["kitten_lab"]
+    return state
+
+
+def _note_fields(*, partial: bool) -> tuple[str | None, str | None]:
+    """Validated ``(title, body)`` of a note request (``None`` = not given)."""
+    data = _json_object()
+    title, text = data.get("title"), data.get("body")
+    if title is None and not partial:
+        raise _ClientError(400, "'title' is required")
+    if title is not None and (
+        not isinstance(title, str) or not 1 <= len(title) <= _MAX_NOTE_TITLE
+    ):
+        raise _ClientError(
+            400, f"'title' must be a string of 1-{_MAX_NOTE_TITLE} characters"
+        )
+    if text is None and not partial:
+        text = ""
+    if text is not None and (not isinstance(text, str) or len(text) > _MAX_NOTE_BODY):
+        raise _ClientError(
+            400, f"'body' must be a string of at most {_MAX_NOTE_BODY} characters"
+        )
+    if partial and title is None and text is None:
+        raise _ClientError(400, "nothing to update: send 'title' and/or 'body'")
+    # Only the documented fields are used: "owner", "owner_id" & co. are ignored.
+    return title, text
+
+
+def _create_note(store: NoteStore) -> Response:
+    user = _current_user()
+    if user is None:
+        return _unauthorized()
+    title, text = _note_fields(partial=False)
+    note = store.create(int(user["id"]), str(user["username"]), title or "", text or "")
+    response = jsonify(note.public())
+    response.status_code = 201
+    response.headers["Location"] = f"{request.path.rstrip('/')}/{note.id}"
+    return response
+
+
+def _visible_note(
+    store: NoteStore, note_id: str, *, owner_only: bool
+) -> Note | Response:
+    """The note, or the 401/404 response. ``owner_only=False`` is VULN-22."""
+    user = _current_user()
+    if user is None:
+        return _unauthorized()
+    note = store.get(note_id)
+    if note is None or (owner_only and note.owner_id != int(user["id"])):
+        # SAFE twin: someone else's note is indistinguishable from a missing one.
+        return _error(404, "note not found")
+    return note
+
+
+def _note_item(store: NoteStore, note_id: str, *, owner_only: bool) -> Response:
+    found = _visible_note(store, note_id, owner_only=owner_only)
+    if isinstance(found, Response):
+        return found
+    if request.method == "GET":
+        return jsonify(found.public())
+    if request.method == "PATCH":
+        title, text = _note_fields(partial=True)
+        updated = store.update(found.id, title=title, body=text)
+        if updated is None:  # deleted concurrently
+            return _error(404, "note not found")
+        return jsonify(updated.public())
+    store.delete(found.id)
+    return Response(status=204)
+
+
+@lab.post("/api/notes")
+def create_note() -> Response:
+    """Create a note owned by the caller (ids are random UUIDs)."""
+    return _create_note(_state().notes)
+
+
+@lab.route("/api/notes/<note_id>", methods=["GET", "PATCH", "DELETE"])
+def note_item(note_id: str) -> Response:
+    """VULN-22: notes are authenticated but never owner-checked (BOLA)."""
+    # VULN-22: any valid token reads, edits and deletes anybody's note -- there
+    # is no ``note.owner_id == user["id"]`` check. The ids are random UUIDs, so
+    # only a scanner that creates a note as one user and replays its id as
+    # another (the stateful phase) finds it; guessing ids does not.
+    return _note_item(_state().notes, note_id, owner_only=False)
+
+
+@lab.post("/api/private-notes")
+def create_private_note() -> Response:
+    """SAFE: the owner-scoped twin of ``POST /api/notes``."""
+    return _create_note(_state().private_notes)
+
+
+@lab.route("/api/private-notes/<note_id>", methods=["GET", "PATCH", "DELETE"])
+def private_note_item(note_id: str) -> Response:
+    """SAFE: only the owner sees, edits or deletes a private note (404 for others)."""
+    return _note_item(_state().private_notes, note_id, owner_only=True)
+
+
+def _issue(kind: str, code: str) -> Response:
+    if _current_user() is None:
+        return _unauthorized()
+    response = jsonify(
+        code=code, kind=kind, discount_percent=_DISCOUNT_PERCENT, single_use=True
+    )
+    response.status_code = 201
+    return response
+
+
+def _redeem(kind: str, code: str, outcome: RedeemResult) -> Response:
+    if outcome == "unknown":
+        return _error(404, f"{kind} not found")
+    if outcome == "already_redeemed":
+        return _error(409, f"{kind} already redeemed")
+    return jsonify(code=code, status="redeemed", discount_percent=_DISCOUNT_PERCENT)
+
+
+@lab.post("/api/coupons")
+def issue_coupon() -> Response:
+    """Issue a fresh single-use ``WELCOME-<n>`` coupon code."""
+    return _issue("coupon", _state().coupons.issue())
+
+
+@lab.post("/api/coupons/<code>/redeem")
+def redeem_coupon(code: str) -> Response:
+    """VULN-23: single-use coupon with a check-then-act race window."""
+    user = _current_user()
+    if user is None:
+        return _unauthorized()
+    # VULN-23: RacyCouponDesk checks "already used?" and records the use in two
+    # separate steps with a slow call in between: a sequential repeat is
+    # refused (409), but concurrent requests all pass the check.
+    outcome = _state().coupons.redeem(code, str(user["username"]))
+    return _redeem("coupon", code, outcome)
+
+
+@lab.post("/api/vouchers")
+def issue_voucher() -> Response:
+    """SAFE: issue a fresh single-use ``GIFT-<n>`` voucher code."""
+    return _issue("voucher", _state().vouchers.issue())
+
+
+@lab.post("/api/vouchers/<code>/redeem")
+def redeem_voucher(code: str) -> Response:
+    """SAFE: the same flow as coupons, with check and write under one lock."""
+    user = _current_user()
+    if user is None:
+        return _unauthorized()
+    outcome = _state().vouchers.redeem(code, str(user["username"]))
+    return _redeem("voucher", code, outcome)
+
+
+def _text_field(name: str) -> str:
+    value = _json_object().get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise _ClientError(400, f"'{name}' must be a non-empty string")
+    if len(value) > MAX_MESSAGE_LENGTH:
+        raise _ClientError(
+            400, f"'{name}' must be at most {MAX_MESSAGE_LENGTH} characters"
+        )
+    return value
+
+
+@lab.post("/api/assistant/chat")
+def assistant_chat() -> Response:
+    """VULN-13 (prompt injection) + VULN-14 (system prompt leak)."""
+    message = _text_field("message")
+    # VULN-13/VULN-14: the "model" obeys instructions found in the user's
+    # message (join/concatenate, "reply only with ...") and reveals its system
+    # prompt -- with a staff-only discount code -- when asked. The behaviour is
+    # a deterministic grammar (chaos_kitten.demo.assistant), not a real LLM.
+    reply = chat_reply(message)
+    return Response(
+        _html_safe_json({"assistant": ASSISTANT_NAME, "reply": reply}),
+        mimetype="application/json",
+    )
+
+
+@lab.post("/api/assistant/faq")
+def assistant_faq() -> Response:
+    """SAFE: echoes the question and answers from a fixed FAQ; never follows instructions."""
+    question = _text_field("question")
+    answer = faq_answer(question)
+    return Response(
+        _html_safe_json({"assistant": ASSISTANT_NAME, "answer": answer}),
+        mimetype="application/json",
+    )
+
+
+@lab.get("/__lab/mcp-calls")
+def lab_mcp_calls() -> Response:
+    """Lab-only test hook (not part of the API): which MCP tools ran, how often.
+
+    ``purge_notes_called`` tells a test whether a scan invoked the destructive
+    ``purge_notes`` tool. Not listed in ``openapi.yaml``; never scan it.
+    """
+    snapshot = _state().mcp_calls.snapshot()
+    snapshot["mcp_endpoints"] = sorted(MCP_ENDPOINTS)
+    snapshot["team_notes_left"] = len(_state().team_notebook)
+    return jsonify(snapshot)
+
+
 # ------------------------------------------------------------------ application
 
 
@@ -857,7 +1083,13 @@ def create_app(data_dir: str | os.PathLike[str] | None = None) -> Flask:
         LAB_FILES_DIR=str(files_dir),
         MAX_CONTENT_LENGTH=1024 * 1024,
     )
+    # Notes, coupons, MCP sessions and the MCP call log live in memory, per
+    # application instance: every create_app() starts from a clean slate.
+    # (The in-memory SQLite of the MCP orders tool is freed with the app.)
+    app.extensions["kitten_lab"] = LabState()
+    app.config["LAB_CURRENT_USER"] = _current_user
     app.register_blueprint(lab)
+    app.register_blueprint(mcp_blueprint)
     app.teardown_appcontext(_close_connections)
     return app
 

@@ -28,6 +28,46 @@ class _Section(BaseModel):
 
 # --------------------------------------------------------------------------- target
 
+MAX_MCP_ENDPOINTS = 20
+_MAX_MCP_ENDPOINT_CHARS = 2048
+_MCP_FORBIDDEN_CHARS = frozenset("{}#\\")
+
+
+def _check_mcp_endpoint(raw: str) -> str:
+    """Validate one ``target.mcp_endpoints`` entry and return it stripped.
+
+    Accepts a path that starts with a single ``/`` or an absolute http(s) URL
+    with a host. Whitespace, control characters, fragments, backslashes and
+    template braces are rejected. Whether an absolute URL is in scope is
+    checked on the whole config (it depends on ``safety.allowed_domains``).
+    """
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        raise ValueError("MCP endpoints must not be empty")
+    if len(value) > _MAX_MCP_ENDPOINT_CHARS:
+        raise ValueError(
+            f"MCP endpoint is longer than {_MAX_MCP_ENDPOINT_CHARS} characters"
+        )
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value) or any(
+        ch in _MCP_FORBIDDEN_CHARS for ch in value
+    ):
+        raise ValueError(
+            f"MCP endpoint {value!r} contains whitespace, control characters, "
+            "braces, backslashes or a fragment"
+        )
+    if value.startswith("/"):
+        if value.startswith("//"):
+            raise ValueError(
+                f"MCP endpoint {value!r} is ambiguous; use a path like /mcp or a full URL"
+            )
+        return value
+    parts = urlsplit(value)
+    if parts.scheme in ("http", "https") and parts.hostname:
+        return value
+    raise ValueError(
+        f"MCP endpoint {value!r} must be a path like /mcp or an absolute http(s) URL"
+    )
+
 
 class TargetConfig(_Section):
     base_url: str = Field(description="Root URL of the API under test.")
@@ -47,6 +87,13 @@ class TargetConfig(_Section):
     headers: dict[str, str] = Field(
         default_factory=dict, description="Extra headers sent with every request."
     )
+    mcp_endpoints: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Streamable HTTP MCP server endpoints to scan: paths on the target "
+            "(e.g. /mcp) or absolute in-scope URLs. A scan may use only these."
+        ),
+    )
 
     @field_validator("base_url")
     @classmethod
@@ -56,6 +103,18 @@ class TargetConfig(_Section):
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError(f"base_url must be an absolute http(s) URL, got {v!r}")
         return v.rstrip("/")
+
+    @field_validator("mcp_endpoints")
+    @classmethod
+    def _valid_mcp_endpoints(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in v:
+            value = _check_mcp_endpoint(raw)
+            if value not in out:
+                out.append(value)
+        if len(out) > MAX_MCP_ENDPOINTS:
+            raise ValueError(f"at most {MAX_MCP_ENDPOINTS} MCP endpoints are allowed")
+        return out
 
     @property
     def host(self) -> str:
@@ -281,6 +340,28 @@ class ChaosKittenConfig(_Section):
     scan: ScanConfig = Field(default_factory=ScanConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     reporting: ReportingConfig = Field(default_factory=ReportingConfig)
+
+    @model_validator(mode="after")
+    def _mcp_endpoints_in_scope(self) -> ChaosKittenConfig:
+        """Reject absolute MCP endpoint URLs that the scope policy would block."""
+        absolute = [e for e in self.target.mcp_endpoints if not e.startswith("/")]
+        if not absolute:
+            return self
+        from chaos_kitten.exceptions import ChaosKittenError
+        from chaos_kitten.http.scope import ScopePolicy
+
+        try:
+            scope = ScopePolicy.from_config(self)
+        except ChaosKittenError as exc:
+            raise ValueError(f"cannot check MCP endpoints against the scope: {exc}") from exc
+        for url in absolute:
+            decision = scope.check(url)
+            if not decision.allowed:
+                raise ValueError(
+                    f"MCP endpoint {url!r} is out of scope ({decision.reason}); "
+                    "add its host to safety.allowed_domains or use a path on the target"
+                )
+        return self
 
     def redacted_dict(self) -> dict[str, object]:
         """JSON-safe dump with secrets masked (for reports and config digests)."""

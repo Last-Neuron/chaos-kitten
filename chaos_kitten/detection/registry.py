@@ -38,6 +38,7 @@ _INJECTION_CHECKS: tuple[type[ActiveCheck], ...] = (
     active.XxeCheck,
     active.OpenRedirectCheck,
     active.SsrfCheck,
+    active.PromptInjectionCheck,
     active.GenericCheck,
 )
 

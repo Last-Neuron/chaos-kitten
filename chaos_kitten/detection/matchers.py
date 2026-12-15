@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Final
 
+from chaos_kitten.detection.base import effective_text
 from chaos_kitten.models.http import Exchange, ResponseRecord
 from chaos_kitten.models.profile import Matcher
 
@@ -39,12 +40,15 @@ class MatchResult:
         return self.matched
 
 
-def _part_text(response: ResponseRecord | None, part: str) -> str:
+def _part_text(
+    response: ResponseRecord | None, part: str, body: str | None = None
+) -> str:
+    """Headers, body or both; ``body`` overrides the raw body (MCP tool output)."""
     if response is None:
         return ""
     if part == "headers":
         return "\n".join(f"{k}: {v}" for k, v in response.headers)
-    body = response.body or ""
+    body = (response.body or "") if body is None else body
     if part == "all":
         headers = "\n".join(f"{k}: {v}" for k, v in response.headers)
         return headers + "\n" + body
@@ -121,14 +125,16 @@ def _raw_match(matcher: Matcher, exchange: Exchange) -> tuple[bool, list[str]]:
         return _match_status(matcher, response)
     if matcher.type == "header":
         return _match_header(matcher, response)
-    text = _part_text(response, matcher.part)
+    # MCP tool calls: match the decoded tool output, not its JSON-RPC wrapping.
+    body = effective_text(exchange)
+    text = _part_text(response, matcher.part, body)
     if matcher.type == "word":
         return _match_words(matcher, text)
     if matcher.type == "regex":
         return _match_regex(matcher, text)
     if matcher.type == "reflection":
         payload = exchange.spec.tags.get("payload", "")
-        if payload and payload in (response.body if response else ""):
+        if payload and payload in body:
             return True, [f"reflected {payload[:60]!r}"]
         return False, []
     if matcher.type == "time":

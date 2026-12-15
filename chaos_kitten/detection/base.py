@@ -23,16 +23,20 @@ from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Final, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.ingest.examples import name_tokens
+from chaos_kitten.ingest.mcp import mcp_effective_text
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity, stable_id
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.http import Exchange, RequestSpec
+from chaos_kitten.models.http import Exchange, JsonBody, RequestSpec
 from chaos_kitten.models.profile import AttackProfile, ProfileTargets
 from chaos_kitten.models.surface import ApiSurface, Endpoint
+
+if TYPE_CHECKING:
+    from chaos_kitten.http.mcp import McpSessions
 
 logger = logging.getLogger("chaos_kitten.detection")
 
@@ -70,6 +74,10 @@ class CheckContext:
             credential an identity *currently* sends, including tokens obtained
             at runtime by ``login`` / ``oauth2_client_credentials`` identities
             (see :meth:`identity_token`). ``None`` → static config values only.
+        mcp: the scan's MCP sessions (``None`` when no MCP endpoint is
+            scanned). ``send`` already routes MCP tool requests through them;
+            checks use it directly only to open extra sessions (for example an
+            anonymous one).
     """
 
     config: ChaosKittenConfig
@@ -83,6 +91,7 @@ class CheckContext:
         default_factory=lambda: logging.LoggerAdapter(logger, {})
     )
     credential_lookup: CredentialLookup | None = None
+    mcp: McpSessions | None = None
 
     async def identity_token(self, identity: str = "default") -> str | None:
         """The token value ``identity`` authenticates with, when it is observable.
@@ -200,6 +209,28 @@ def response_text(exchange: Exchange | None) -> str:
     if exchange is None or exchange.response is None:
         return ""
     return exchange.response.body or ""
+
+
+def effective_text(exchange: Exchange | None) -> str:
+    """The text an oracle should match: the decoded tool output for MCP calls.
+
+    For a JSON-RPC request (an MCP ``tools/call``), the response — JSON or a
+    Server-Sent-Events stream — is decoded and the matching message's
+    effective text is returned (``result.content[].text`` joined,
+    ``structuredContent`` as JSON, or ``error.message``; see
+    :func:`chaos_kitten.ingest.mcp.mcp_message_text`). Signatures such as
+    ``near "x": syntax error`` then match although the wire form escaped them.
+    For every other exchange this is :func:`response_text`.
+    """
+    if exchange is None or exchange.response is None:
+        return ""
+    body = exchange.response.body or ""
+    request = exchange.spec.body
+    if isinstance(request, JsonBody) and isinstance(request.value, dict):
+        text = mcp_effective_text(body, exchange.response.content_type, request.value)
+        if text is not None:
+            return text
+    return body
 
 
 def payload_text(value: Any) -> str:
@@ -390,6 +421,7 @@ __all__ = [
     "PassiveCheck",
     "SIMILARITY_CAP",
     "SendFn",
+    "effective_text",
     "endpoint_matches_targets",
     "is_success",
     "make_finding",

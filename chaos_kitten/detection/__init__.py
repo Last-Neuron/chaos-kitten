@@ -9,7 +9,8 @@ This package is the heart of Chaos Kitten. It provides:
   :func:`get_active_check`, :func:`check_scope`, :func:`is_phase_check`,
   :data:`PHASE_CHECK_IDS`) mapping a profile's ``check`` id to an implementation;
 * every active check (SQLi, XSS, path traversal, command injection, SSTI, NoSQL,
-  XXE, open redirect, SSRF, the ``generic`` matcher engine, and the endpoint-level
+  XXE, open redirect, SSRF, prompt injection / system-prompt leakage on LLM and
+  agent endpoints, the ``generic`` matcher engine, and the endpoint-level
   auth/BOLA/mass-assignment/CORS/HTTP-methods/rate-limit/JWT checks);
 * every passive check (security headers, verbose errors, secrets, sensitive data,
   server banners, insecure cookies).

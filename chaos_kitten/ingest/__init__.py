@@ -1,5 +1,8 @@
 """Spec ingestion: OpenAPI 2/3.0/3.1, Postman 2.x and GraphQL -> :class:`ApiSurface`.
 
+MCP servers are not spec files: the discovery phase lists their tools live
+(:mod:`chaos_kitten.http.mcp`) and maps them with :mod:`chaos_kitten.ingest.mcp`.
+
 Entry point for the engine::
 
     surface = await load_api_surface(
@@ -47,6 +50,14 @@ from chaos_kitten.ingest.loader import (
     decode_document,
     read_file_bytes,
     safe_load_document,
+)
+from chaos_kitten.ingest.mcp import (
+    mcp_effective_text,
+    mcp_message_text,
+    mcp_surface,
+    parse_mcp_messages,
+    server_endpoint,
+    tool_endpoints,
 )
 from chaos_kitten.ingest.openapi import parse_openapi
 from chaos_kitten.ingest.postman import parse_postman
@@ -201,9 +212,15 @@ __all__ = [
     "diff_surfaces",
     "example_for_schema",
     "load_api_surface",
+    "mcp_effective_text",
+    "mcp_message_text",
+    "mcp_surface",
     "parse_graphql_introspection",
     "parse_graphql_sdl",
+    "parse_mcp_messages",
     "parse_openapi",
     "parse_postman",
     "safe_load_document",
+    "server_endpoint",
+    "tool_endpoints",
 ]

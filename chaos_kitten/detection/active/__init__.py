@@ -20,6 +20,7 @@ from chaos_kitten.detection.active.misconfig import (
     RateLimitCheck,
 )
 from chaos_kitten.detection.active.nosqli import NosqliCheck
+from chaos_kitten.detection.active.prompt_injection import PromptInjectionCheck
 from chaos_kitten.detection.active.sqli import SqliCheck
 from chaos_kitten.detection.active.urls import OpenRedirectCheck, SsrfCheck
 from chaos_kitten.detection.active.xss import XssCheck
@@ -36,6 +37,7 @@ __all__ = [
     "NosqliCheck",
     "OpenRedirectCheck",
     "PathTraversalCheck",
+    "PromptInjectionCheck",
     "RateLimitCheck",
     "SqliCheck",
     "SsrfCheck",

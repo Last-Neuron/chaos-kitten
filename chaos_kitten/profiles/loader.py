@@ -84,6 +84,8 @@ VALID_CHECKS: frozenset[str] = frozenset(
         "ssrf",
         "open_redirect",
         "fuzz",
+        # LLM / agent endpoints (instruction override + system-prompt leak)
+        "prompt_injection",
         # endpoint-level
         "auth_missing",
         "bola",

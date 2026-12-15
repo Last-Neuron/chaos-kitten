@@ -21,6 +21,7 @@ SpecFormat = Literal[
     "graphql",
     "crawl",
     "manual",
+    "mcp",
 ]
 
 
@@ -95,6 +96,50 @@ class GraphQLOperation(_Model):
     variables_schema: dict[str, Any] = Field(default_factory=dict)
 
 
+McpToolKind = Literal["tool", "server"]
+
+
+class McpTool(_Model):
+    """An MCP (Model Context Protocol) tool, or the MCP server itself.
+
+    MCP servers speak JSON-RPC 2.0 over one Streamable HTTP endpoint, so every
+    tool shares that endpoint's path. ``kind="tool"`` describes one entry of
+    ``tools/list``; ``kind="server"`` is the pseudo-operation for the endpoint
+    as a whole (its baseline is a ``tools/list`` call), which anchors
+    endpoint-wide checks such as missing authentication.
+
+    ``endpoint`` is the configured MCP endpoint exactly as requests use it: a
+    path relative to the target (``"/mcp"``) or an absolute in-scope URL.
+    """
+
+    endpoint: str
+    kind: McpToolKind = "tool"
+    name: str = ""
+    title: str | None = None
+    description: str | None = None
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    output_schema: dict[str, Any] | None = None
+    annotations: dict[str, Any] = Field(default_factory=dict)
+    # Server-level facts from ``initialize`` (kind="server" only).
+    server_info: dict[str, str] = Field(default_factory=dict)
+    capabilities: list[str] = Field(default_factory=list)
+    protocol_version: str | None = None
+
+    @property
+    def read_only_hint(self) -> bool:
+        """True only when the server explicitly annotates ``readOnlyHint: true``.
+
+        MCP defaults ``readOnlyHint`` to false, so a missing or non-boolean
+        annotation never counts as read-only.
+        """
+        return self.annotations.get("readOnlyHint") is True
+
+    @property
+    def destructive_hint(self) -> bool:
+        """``destructiveHint`` as MCP defines it: true unless explicitly false."""
+        return self.annotations.get("destructiveHint") is not False
+
+
 class Endpoint(_Model):
     """One operation: an HTTP method on a path template."""
 
@@ -122,6 +167,7 @@ class Endpoint(_Model):
     base_path: str = ""
     deprecated: bool = False
     graphql: GraphQLOperation | None = None
+    mcp: McpTool | None = None
     source: SpecFormat = "openapi-3.0"
 
     @field_validator("method")
@@ -139,8 +185,15 @@ class Endpoint(_Model):
         """Stable identifier, e.g. ``"GET /users/{id}"``.
 
         GraphQL operations share one HTTP endpoint, so their key carries the
-        root field: ``"POST /graphql#query.user"``.
+        root field: ``"POST /graphql#query.user"``. MCP tools likewise carry
+        the tool name (``"POST /mcp#tool.get_weather"``); the MCP server
+        pseudo-operation is keyed by the endpoint alone (``"POST /mcp"``).
+        Absolute MCP endpoint URLs appear verbatim in the key.
         """
+        if self.mcp is not None:
+            if self.mcp.kind == "server":
+                return f"{self.method} {self.mcp.endpoint}"
+            return f"{self.method} {self.mcp.endpoint}#tool.{self.mcp.name}"
         if self.graphql is not None:
             gql = self.graphql
             return f"{self.method} {self.path}#{gql.operation_type}.{gql.field_name}"

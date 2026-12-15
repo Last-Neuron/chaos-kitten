@@ -802,6 +802,14 @@
           "description": "Extra headers sent with every request.",
           "title": "Headers",
           "type": "object"
+        },
+        "mcp_endpoints": {
+          "description": "Streamable HTTP MCP server endpoints to scan: paths on the target (e.g. /mcp) or absolute in-scope URLs. A scan may use only these.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Mcp Endpoints",
+          "type": "array"
         }
       },
       "required": [

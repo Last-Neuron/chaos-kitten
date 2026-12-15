@@ -36,6 +36,9 @@ DEMO_BASE_URL: Final = "http://127.0.0.1:5000"
 DEMO_IDENTITIES: Final = {"default": "alice-token", "user_b": "bob-token"}
 #: Hosts the demo configuration may contact (the target host is always allowed).
 DEMO_ALLOWED_DOMAINS: Final = ("localhost", "127.0.0.1", "::1")
+#: The lab's MCP (Streamable HTTP) endpoints: ``/mcp`` (vulnerable, no auth)
+#: and ``/mcp-secure`` (the bearer-protected safe control).
+DEMO_MCP_ENDPOINTS: Final = ("/mcp", "/mcp-secure")
 
 _HERE: Final = Path(__file__).resolve().parent
 
@@ -53,7 +56,8 @@ def expected_findings_path() -> Path:
 def demo_config(base_url: str = DEMO_BASE_URL, **overrides: Any) -> ChaosKittenConfig:
     """A validated configuration that scans the lab at ``base_url``.
 
-    * spec: the bundled :func:`demo_spec_path`;
+    * spec: the bundled :func:`demo_spec_path`, plus the lab's two MCP servers
+      (:data:`DEMO_MCP_ENDPOINTS`: ``/mcp`` and the authenticated ``/mcp-secure``);
     * identities: ``default`` = alice (``alice-token``), ``user_b`` = bob
       (``bob-token``), which enables cross-user BOLA checks;
     * scope: the target plus ``localhost`` / ``127.0.0.1`` / ``::1`` only,
@@ -75,6 +79,7 @@ def demo_config(base_url: str = DEMO_BASE_URL, **overrides: Any) -> ChaosKittenC
             "base_url": base_url,
             "spec": str(demo_spec_path()),
             "spec_format": "openapi",
+            "mcp_endpoints": list(DEMO_MCP_ENDPOINTS),
         },
         "auth": {
             "identities": {
@@ -166,6 +171,7 @@ __all__ = [
     "DEMO_ALLOWED_DOMAINS",
     "DEMO_BASE_URL",
     "DEMO_IDENTITIES",
+    "DEMO_MCP_ENDPOINTS",
     "create_app",
     "demo_config",
     "demo_spec_path",

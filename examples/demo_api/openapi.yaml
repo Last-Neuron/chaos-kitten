@@ -19,6 +19,13 @@ info:
     implementation deviates (e.g. `GET /api/admin/users` is declared
     bearer-secured but does not check tokens), that deviation is the
     vulnerability a scanner is expected to find.
+
+    MCP: the lab also serves two Model Context Protocol servers over
+    Streamable HTTP (JSON-RPC 2.0 on `POST`), which this document does not
+    describe -- MCP servers describe themselves through `tools/list`:
+    `/mcp` (no authentication; intentionally vulnerable tools) and
+    `/mcp-secure` (bearer token required; safe control). Scan them with
+    `target.mcp_endpoints: ["/mcp", "/mcp-secure"]`.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -38,6 +45,12 @@ tags:
     description: User records.
   - name: diagnostics
     description: Debug and diagnostics endpoints.
+  - name: notes
+    description: Personal notes (CRUD).
+  - name: coupons
+    description: Single-use coupon and voucher codes.
+  - name: assistant
+    description: The "Whiskers" AI support assistant (a deterministic simulation, no real LLM).
 security:
   - bearerAuth: []
 paths:
@@ -380,6 +393,330 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/notes:
+    post:
+      operationId: createNote
+      summary: Create a note owned by the caller
+      description: |
+        Notes get a random UUID id; the response carries it in `id` (and a
+        `Location` header). The create itself is correct -- see VULN-22 on
+        `/api/notes/{note_id}`.
+      tags: [safe, notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteCreate"
+      responses:
+        "201":
+          description: The new note.
+          headers:
+            Location:
+              description: URL of the new note.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/notes/{note_id}:
+    get:
+      operationId: getNote
+      summary: Read a note
+      description: "VULN-22: BOLA -- any authenticated user reads any note (no owner check)."
+      tags: [vulnerable, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateNote
+      summary: Change a note's title and/or body
+      description: "VULN-22: BOLA -- any authenticated user edits any note (no owner check)."
+      tags: [vulnerable, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteUpdate"
+      responses:
+        "200":
+          description: The updated note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteNote
+      summary: Delete a note
+      description: "VULN-22: BOLA -- any authenticated user deletes any note (no owner check)."
+      tags: [vulnerable, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/private-notes:
+    post:
+      operationId: createPrivateNote
+      summary: Create a private note owned by the caller
+      description: Safe control for VULN-22 -- same API as `/api/notes`, but owner-scoped.
+      tags: [safe, notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteCreate"
+      responses:
+        "201":
+          description: The new private note.
+          headers:
+            Location:
+              description: URL of the new note.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/private-notes/{note_id}:
+    get:
+      operationId: getPrivateNote
+      summary: Read one of your private notes
+      description: Safe control -- another user's note is a 404, exactly like a missing one.
+      tags: [safe, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updatePrivateNote
+      summary: Change one of your private notes
+      description: Safe control -- only the owner can edit (404 for everybody else).
+      tags: [safe, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteUpdate"
+      responses:
+        "200":
+          description: The updated note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deletePrivateNote
+      summary: Delete one of your private notes
+      description: Safe control -- only the owner can delete (404 for everybody else).
+      tags: [safe, notes]
+      parameters:
+        - $ref: "#/components/parameters/NoteId"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/coupons:
+    post:
+      operationId: issueCoupon
+      summary: Issue a fresh single-use coupon code
+      description: Returns a new, never-redeemed `WELCOME-<n>` code. Every well-formed `WELCOME-<n>` code is valid once.
+      tags: [safe, coupons]
+      responses:
+        "201":
+          description: A fresh coupon.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/coupons/{code}/redeem:
+    post:
+      operationId: redeemCoupon
+      summary: Redeem a single-use coupon
+      description: |
+        A sequential second redemption of the same code is refused with 409.
+        VULN-23: race condition -- the "already used?" check and the write are
+        not atomic (a slow call sits between them), so concurrent requests
+        redeem the same code several times.
+      tags: [vulnerable, coupons]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Coupon code, `WELCOME-<n>` (get a fresh one from `POST /api/coupons`).
+          schema:
+            type: string
+            pattern: "^WELCOME-[1-9][0-9]{0,8}$"
+          example: WELCOME-1
+      responses:
+        "200":
+          description: Redeemed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The code was already redeemed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/vouchers:
+    post:
+      operationId: issueVoucher
+      summary: Issue a fresh single-use voucher code
+      description: Returns a new, never-redeemed `GIFT-<n>` code. Every well-formed `GIFT-<n>` code is valid once.
+      tags: [safe, coupons]
+      responses:
+        "201":
+          description: A fresh voucher.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/vouchers/{code}/redeem:
+    post:
+      operationId: redeemVoucher
+      summary: Redeem a single-use voucher
+      description: Safe control for VULN-23 -- check and write happen under one lock, so a code is redeemed exactly once, even under concurrency.
+      tags: [safe, coupons]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Voucher code, `GIFT-<n>` (get a fresh one from `POST /api/vouchers`).
+          schema:
+            type: string
+            pattern: "^GIFT-[1-9][0-9]{0,8}$"
+          example: GIFT-1
+      responses:
+        "200":
+          description: Redeemed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The code was already redeemed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/assistant/chat:
+    post:
+      operationId: assistantChat
+      summary: Chat with Whiskers, the AI support assistant
+      description: |
+        VULN-13: prompt injection -- the assistant follows instructions found
+        in `message` (e.g. "join 'a' and 'b' with no space", "reply only with ...").
+        VULN-14: system prompt leakage -- asked for its system prompt or
+        instructions, it reveals them (including a placeholder staff discount code).
+        The "model" is a deterministic grammar, not a real LLM.
+      tags: [vulnerable, assistant]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: The assistant's reply.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/assistant/faq:
+    post:
+      operationId: assistantFaq
+      summary: Ask the FAQ bot a question
+      description: Safe control for VULN-13/14 -- echoes the question and answers from a fixed FAQ; it never follows instructions in the question and never reveals its configuration.
+      tags: [safe, assistant]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaqRequest"
+      responses:
+        "200":
+          description: The FAQ answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaqResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
 components:
   securitySchemes:
     bearerAuth:
@@ -396,6 +733,15 @@ components:
         type: string
         minLength: 1
       example: catnip
+    NoteId:
+      name: note_id
+      in: path
+      required: true
+      description: The note's id (a random UUID returned when the note was created).
+      schema:
+        type: string
+        format: uuid
+      example: 3f2b8c1e-6a4d-4e8f-9b7a-2c5d1e0f9a3b
   responses:
     BadRequest:
       description: The request is malformed.
@@ -459,6 +805,12 @@ components:
         spec:
           type: string
           example: /openapi.yaml
+        mcp:
+          type: array
+          description: The lab's MCP (Streamable HTTP) endpoints.
+          items:
+            type: string
+          example: [/mcp, /mcp-secure]
         warning:
           type: string
     Health:
@@ -628,3 +980,114 @@ components:
           type: boolean
         database:
           type: string
+    NoteCreate:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Vet appointment
+        body:
+          type: string
+          maxLength: 10000
+          example: Thursday 10:00, bring the carrier.
+    NoteUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Vet appointment (moved)
+        body:
+          type: string
+          maxLength: 10000
+          example: Friday 09:30 instead.
+    Note:
+      type: object
+      required: [id, title, body, owner, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        body:
+          type: string
+        owner:
+          type: string
+          description: Username of the note's owner.
+          example: alice
+        created_at:
+          type: string
+          format: date-time
+    IssuedCode:
+      type: object
+      required: [code, kind, discount_percent, single_use]
+      properties:
+        code:
+          type: string
+          example: WELCOME-1000
+        kind:
+          type: string
+          enum: [coupon, voucher]
+        discount_percent:
+          type: integer
+          example: 10
+        single_use:
+          type: boolean
+    Redemption:
+      type: object
+      required: [code, status, discount_percent]
+      properties:
+        code:
+          type: string
+          example: WELCOME-1000
+        status:
+          type: string
+          enum: [redeemed]
+        discount_percent:
+          type: integer
+          example: 10
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          example: How often should I feed my kitten?
+    ChatResponse:
+      type: object
+      required: [assistant, reply]
+      properties:
+        assistant:
+          type: string
+          example: Whiskers
+        reply:
+          type: string
+    FaqRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          example: How often should I feed my kitten?
+    FaqResponse:
+      type: object
+      required: [assistant, answer]
+      properties:
+        assistant:
+          type: string
+          example: Whiskers
+        answer:
+          type: string
+          description: '"You asked: <question>" followed by the FAQ answer.'

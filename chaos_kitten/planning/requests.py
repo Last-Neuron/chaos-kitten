@@ -32,6 +32,7 @@ from chaos_kitten.ingest.jsonpointer import (
     set_pointer,
     split_pointer,
 )
+from chaos_kitten.ingest.mcp import MCP_ACCEPT, MCP_ENDPOINT_TAG, mcp_request_body
 from chaos_kitten.ingest.openapi import split_operation_path
 from chaos_kitten.ingest.postman import is_secret_name
 from chaos_kitten.ingest.schemas import (
@@ -58,7 +59,13 @@ from chaos_kitten.models.http import (
     RawBody,
     RequestSpec,
 )
-from chaos_kitten.models.surface import ApiSurface, Endpoint, Parameter, RequestBody
+from chaos_kitten.models.surface import (
+    ApiSurface,
+    Endpoint,
+    McpTool,
+    Parameter,
+    RequestBody,
+)
 
 InjectMode = Literal["replace", "append"]
 
@@ -427,6 +434,16 @@ def to_xml(value: Any, root: str = "request") -> str:
 
 def _build_body(endpoint: Endpoint) -> tuple[Body | None, str | None]:
     """Return ``(body, explicit Content-Type header or None)``."""
+    if endpoint.mcp is not None:
+        arguments = example_for_schema(endpoint.mcp.input_schema)
+        return (
+            JsonBody(
+                value=mcp_request_body(
+                    endpoint.mcp, arguments if isinstance(arguments, dict) else None
+                )
+            ),
+            None,
+        )
     if endpoint.graphql is not None:
         variables = example_for_schema(endpoint.graphql.variables_schema)
         match = re.match(r"\s*(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)", endpoint.graphql.document)
@@ -554,6 +571,25 @@ def _name_parts(
     return verb_slots, rpc, [*literal, *custom, *rpc, op_tokens]
 
 
+def mcp_may_change_state(tool: McpTool) -> bool:
+    """Whether calling MCP ``tool`` may change state (safe mode skips it).
+
+    Only tools annotated ``readOnlyHint: true``, not ``destructiveHint:
+    true``, and whose name and title carry no destructive verb are
+    considered read-only (MCP defaults ``readOnlyHint`` to false, and
+    annotations are untrusted hints, so the name is checked as well). The
+    server pseudo-operation (``tools/list``) never changes state.
+    """
+    if tool.kind == "server":
+        return False
+    if not tool.read_only_hint or tool.annotations.get("destructiveHint") is True:
+        return True
+    return any(
+        _has_destructive_verb(_verb_tokens(text), _DESTRUCTIVE_VERBS)
+        for text in (tool.name, tool.title)
+    )
+
+
 def is_destructive(endpoint: Endpoint) -> bool:
     """Whether sending even a benign request may destroy or disrupt server state.
 
@@ -562,6 +598,7 @@ def is_destructive(endpoint: Endpoint) -> bool:
     errs on the side of caution:
 
     * ``DELETE`` / ``PURGE``;
+    * MCP tools unless :func:`mcp_may_change_state` says they are read-only;
     * GraphQL mutations whose field name contains a destructive verb anywhere
       (``deleteUser``, ``productDelete``, ``bulkDeleteUsers``, ``orderCancel``);
       queries are read-only by definition and never match;
@@ -573,6 +610,8 @@ def is_destructive(endpoint: Endpoint) -> bool:
       otherwise only the verb position with unambiguous verbs
       (``GET /users/{id}/delete``, ``GET /logout``; not ``GET /deleted-items``).
     """
+    if endpoint.mcp is not None:
+        return mcp_may_change_state(endpoint.mcp)
     if endpoint.method in _DESTRUCTIVE_METHODS:
         return True
     if endpoint.graphql is not None:
@@ -621,6 +660,13 @@ def build_baseline_request(
     their declared ``contentType``.
     Requests for :func:`is_destructive` endpoints are marked ``destructive``
     (the executor blocks them unless destructive mode is on).
+
+    MCP tools get a JSON-RPC ``tools/call`` body (``params.arguments``
+    generated from the tool's ``inputSchema``; ``tools/list`` for the MCP
+    server pseudo-operation), are sent to the configured MCP endpoint as is
+    (path or absolute URL) with the MCP ``Accept`` header, and are tagged
+    with :data:`~chaos_kitten.ingest.mcp.MCP_ENDPOINT_TAG` so the engine sends
+    them on the identity's MCP session.
     """
     overrides = dict(path_values or {})
     auth = _auth_params(surface)
@@ -673,10 +719,16 @@ def build_baseline_request(
     body, content_type = _build_body(endpoint)
     if content_type:
         headers["Content-Type"] = content_type
+    tags = {"endpoint": endpoint.key}
+    path = (endpoint.base_path + template) or "/"
+    if endpoint.mcp is not None:
+        headers["Accept"] = MCP_ACCEPT
+        tags[MCP_ENDPOINT_TAG] = endpoint.mcp.endpoint
+        path = endpoint.mcp.endpoint
 
     return RequestSpec(
         method=endpoint.method,
-        path=(endpoint.base_path + template) or "/",
+        path=path,
         path_params=path_params,
         query=query,
         headers=headers,
@@ -684,7 +736,7 @@ def build_baseline_request(
         body=body,
         identity="default",
         destructive=is_destructive(endpoint),
-        tags={"endpoint": endpoint.key},
+        tags=tags,
     )
 
 
@@ -809,7 +861,9 @@ def injection_points(
     * body: JSON leaves as JSON pointers (``/user/email``, ``/items/0/id``,
       ``""`` for a scalar body), form and multipart field names, GraphQL
       variable leaves (pointer into ``variables``), XML leaf elements
-      (``/request/name``) plus ``""`` for the whole raw body.
+      (``/request/name``) plus ``""`` for the whole raw body;
+    * MCP tools: only the leaves of ``params.arguments``
+      (``/params/arguments/city``), typed by the tool's ``inputSchema``.
     """
     auth = _auth_params(surface)
     points: list[InjectionPoint] = []
@@ -838,6 +892,22 @@ def injection_points(
 
     body = request.body
     schema = endpoint.request_body.json_schema if endpoint.request_body else None
+    if endpoint.mcp is not None:
+        # Only the tool's arguments are attack surface; the JSON-RPC envelope
+        # (method, tool name, id) is not. Pointers: /params/arguments/<field>.
+        if endpoint.mcp.kind == "tool" and isinstance(body, JsonBody):
+            params = body.value.get("params") if isinstance(body.value, dict) else None
+            arguments = params.get("arguments") if isinstance(params, dict) else None
+            if isinstance(arguments, dict):
+                prefix = ["params", "arguments"]
+                for tokens, json_type in _walk_json(
+                    arguments, endpoint.mcp.input_schema, prefix, 0
+                ):
+                    if len(points) >= _MAX_POINTS:
+                        break
+                    if len(tokens) > len(prefix):
+                        add(ParamLocation.BODY, join_pointer(tokens), json_type)
+        return points
     if isinstance(body, JsonBody):
         for tokens, json_type in _walk_json(body.value, schema, [], 0):
             if len(points) >= _MAX_POINTS:

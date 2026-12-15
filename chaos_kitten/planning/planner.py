@@ -24,6 +24,10 @@ whose ``targets`` match:
   their engine phases read the profiles themselves. Host-wide checks
   (``cors``, ``http_methods``) are planned on a small sample of endpoints
   because their findings are host-wide anyway.
+* **MCP tools** — skipped in safe mode unless provably read-only
+  (:data:`SKIP_MCP_STATE`); they get injection cases on
+  ``params.arguments`` leaves only. Endpoint-scoped checks run only on the MCP
+  server pseudo-operation, and only those in :data:`MCP_ENDPOINT_CHECKS`.
 
 Case ids are stable hashes of (profile, check, endpoint, injection point), and
 cases are ordered by severity (most severe first), then focus endpoints, then
@@ -42,7 +46,7 @@ from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.detection.base import ActiveCheck
 from chaos_kitten.detection.registry import check_scope, get_active_check
 from chaos_kitten.exceptions import ChaosKittenError
-from chaos_kitten.http.safety import SafetyPolicy
+from chaos_kitten.http.safety import MCP_STATE_REASON, SafetyPolicy
 from chaos_kitten.ingest.examples import name_tokens
 from chaos_kitten.ingest.jsonpointer import split_pointer
 from chaos_kitten.models.attack import AttackCase, InjectionPoint
@@ -73,6 +77,22 @@ CHECK_TOGGLES: Final[Mapping[str, str]] = {
 }
 
 SKIP_DESTRUCTIVE: Final = "destructive operation skipped (enable safety.destructive_mode / --allow-destructive to test it)"
+#: Why an MCP tool that is not provably read-only is not called in safe mode.
+SKIP_MCP_STATE: Final = MCP_STATE_REASON
+#: Endpoint-scoped checks planned on an MCP endpoint (its ``tools/list``
+#: pseudo-operation). MCP tools get injection-scoped checks only.
+MCP_ENDPOINT_CHECKS: Final = frozenset({"mcp_auth_missing", "cors", "http_methods"})
+
+
+def skip_destructive_reason(endpoint: Endpoint) -> str:
+    """The skip reason for a destructive ``endpoint`` (MCP tools get their own)."""
+    return SKIP_MCP_STATE if endpoint.mcp is not None else SKIP_DESTRUCTIVE
+
+
+def _mcp_endpoint_check_allowed(endpoint: Endpoint, check: str) -> bool:
+    if endpoint.mcp is None:
+        return True
+    return endpoint.mcp.kind == "server" and check in MCP_ENDPOINT_CHECKS
 
 
 @dataclass
@@ -250,7 +270,7 @@ def endpoint_skip_reason(
     if not decision.allowed:
         return f"excluded by safety.exclude_paths: {decision.reason}"
     if not config.safety.destructive_mode and is_destructive(endpoint):
-        return SKIP_DESTRUCTIVE
+        return skip_destructive_reason(endpoint)
     return None
 
 
@@ -300,6 +320,8 @@ def _toggle_off(check: str, config: ChaosKittenConfig) -> bool:
 def _host_wide_sample(
     endpoints: Sequence[Endpoint], profile: AttackProfile, config: ChaosKittenConfig
 ) -> set[str]:
+    # MCP tools take no endpoint-scoped checks; their server endpoint does.
+    endpoints = [e for e in endpoints if _mcp_endpoint_check_allowed(e, profile.check)]
     if config.scan.intensity == "high":
         return {e.key for e in endpoints}
     try:
@@ -397,7 +419,7 @@ def build_plan(
                 continue
         result.base_requests[endpoint.key] = base
         if base.destructive and not config.safety.destructive_mode:
-            result.skipped[endpoint.key] = SKIP_DESTRUCTIVE
+            result.skipped[endpoint.key] = skip_destructive_reason(endpoint)
             continue
         points = injection_points(endpoint, base, surface=surface)
         ep_rank = (focus_rank.get(endpoint.key, len(focus_rank)), order[endpoint.key])
@@ -409,6 +431,8 @@ def build_plan(
             except ChaosKittenError:  # pragma: no cover - scope lookup succeeded
                 continue
             if check_kind == "endpoint":
+                if not _mcp_endpoint_check_allowed(endpoint, profile.check):
+                    continue
                 sample = samples.get(profile.id)
                 if sample is not None and endpoint.key not in sample:
                     continue
@@ -495,7 +519,9 @@ def plan(
 __all__ = [
     "CHECK_TOGGLES",
     "HOST_WIDE_CHECKS",
+    "MCP_ENDPOINT_CHECKS",
     "SKIP_DESTRUCTIVE",
+    "SKIP_MCP_STATE",
     "Plan",
     "build_plan",
     "case_id",
@@ -508,4 +534,5 @@ __all__ = [
     "plan",
     "point_matches",
     "select_endpoints",
+    "skip_destructive_reason",
 ]

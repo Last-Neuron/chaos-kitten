@@ -15,6 +15,12 @@
      (``X-HTTP-Method-Override: DELETE``, ``?_method=DELETE``,
      ``{"_method": "DELETE"}``).
 
+   * Unless ``destructive_mode`` is on: MCP ``tools/call`` requests (JSON-RPC,
+     also inside batches and raw bodies) are blocked unless the tool was
+     registered read-only for that path (:meth:`SafetyPolicy.register_mcp_tool`)
+     — unknown tools fail closed. ``initialize`` and ``tools/list`` are never
+     affected.
+
 2. *Is there budget left?* (:meth:`SafetyPolicy.try_reserve`) — the
    ``max_requests`` budget counts every request put on the wire (retries and
    redirect hops included) and is reserved atomically (all-or-nothing for
@@ -35,7 +41,7 @@ import re
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, unquote, unquote_plus
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from chaos_kitten.config.schema import ChaosKittenConfig, SafetyConfig
 from chaos_kitten.models.http import (
@@ -66,6 +72,9 @@ METHOD_OVERRIDE_PARAMS = frozenset(
 )
 #: Raw bodies/queries larger than this are only inspected up to this size.
 _MAX_SCAN_CHARS = 1024 * 1024
+
+#: Reason given when an MCP tool call is refused in non-destructive mode.
+MCP_STATE_REASON = "mcp tool may change state; use --allow-destructive"
 
 
 @dataclass(frozen=True)
@@ -160,6 +169,8 @@ class SafetyPolicy:
         self._clock = clock
         self._used = 0
         self._started: float | None = None
+        # (normalised MCP endpoint path, tool name) -> may be called safely.
+        self._mcp_tools: dict[tuple[str, str], bool] = {}
 
     @classmethod
     def from_config(
@@ -195,11 +206,15 @@ class SafetyPolicy:
         ``query`` is the raw query string of the final URL (inspected for
         method overrides together with every other carrier).
         """
-        decision = self.check_path([spec.path, *paths])
+        all_paths = [spec.path, *paths]
+        decision = self.check_path(all_paths)
         if not decision.allowed:
             return decision
         if self.destructive_mode:
             return ALLOW
+        decision = self.check_mcp_call(spec, all_paths)
+        if not decision.allowed:
+            return decision
         verb = (method or spec.method).strip().upper()
         if verb in DESTRUCTIVE_METHODS:
             return SafetyDecision(
@@ -235,6 +250,51 @@ class SafetyPolicy:
                         f"path matches exclude pattern {pattern!r}",
                         ErrorKind.SAFETY_BLOCKED,
                     )
+        return ALLOW
+
+    # -------------------------------------------------------------------- MCP
+
+    def register_mcp_tool(self, endpoint: str, name: str, *, read_only: bool) -> None:
+        """Declare whether MCP tool ``name`` at ``endpoint`` may be called safely.
+
+        ``endpoint`` is the MCP endpoint path or absolute URL. ``read_only``
+        should be true only for tools annotated ``readOnlyHint: true``, not
+        ``destructiveHint: true`` and not named like a state change. A tool
+        registered both ways (two servers on the same path) stays refused.
+        """
+        path = urlsplit(endpoint).path if "://" in endpoint else endpoint
+        for candidate in path_candidates([path]):
+            key = (candidate, name)
+            self._mcp_tools[key] = self._mcp_tools.get(key, True) and read_only
+
+    def check_mcp_call(
+        self, spec: RequestSpec, paths: Iterable[str] = ()
+    ) -> SafetyDecision:
+        """Refuse MCP ``tools/call`` requests for tools not registered read-only.
+
+        Applies to JSON-RPC bodies (a request object or a batch, as
+        :class:`JsonBody` or raw JSON text) whatever the path, so a
+        ``tools/call`` can never reach an unregistered tool. Raw bodies that
+        cannot be parsed but mention ``tools/call`` are refused (fail closed).
+        Destructive mode is handled by :meth:`check`, not here.
+        """
+        calls = _mcp_tool_calls(spec)
+        if not calls:
+            return ALLOW
+        candidates = path_candidates([spec.path, *paths])
+        for name in calls:
+            verdicts = (
+                {self._mcp_tools.get((cand, name)) for cand in candidates}
+                if name is not None
+                else {None}
+            )
+            if True not in verdicts or False in verdicts:
+                shown = "(unnamed)" if name is None else repr(name[:80])
+                return SafetyDecision(
+                    False,
+                    f"MCP tool {shown}: {MCP_STATE_REASON}",
+                    ErrorKind.SAFETY_BLOCKED,
+                )
         return ALLOW
 
     # ----------------------------------------------------------------- budget
@@ -356,6 +416,44 @@ def _json_keys(value: object) -> list[tuple[str, object]]:
     return pairs
 
 
+def _tool_call_names(value: object) -> list[str | None]:
+    """Tool names of the ``tools/call`` messages in a JSON-RPC value.
+
+    ``None`` stands for a call whose tool name is missing or not a string.
+    """
+    items = value if isinstance(value, list) else [value]
+    names: list[str | None] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        method = item.get("method")
+        if not isinstance(method, str) or method.strip().casefold() != "tools/call":
+            continue
+        params = item.get("params")
+        name = params.get("name") if isinstance(params, dict) else None
+        names.append(name if isinstance(name, str) else None)
+    return names
+
+
+def _mcp_tool_calls(spec: RequestSpec) -> list[str | None]:
+    body = spec.body
+    if isinstance(body, JsonBody):
+        return _tool_call_names(body.value)
+    if isinstance(body, RawBody):
+        content = body.content
+        if "tools/call" not in content.casefold():
+            return []
+        if len(content) > _MAX_SCAN_CHARS:
+            return [None]
+        try:
+            names = _tool_call_names(json.loads(content))
+        except (ValueError, RecursionError):
+            return [None]
+        # Mentions tools/call in a way we could not attribute: fail closed.
+        return names or [None]
+    return []
+
+
 def method_overrides(spec: RequestSpec, *, query: str | None = None) -> list[str]:
     """Every method-override value carried by ``spec`` (upper-cased).
 
@@ -415,6 +513,7 @@ def _method_override(spec: RequestSpec, query: str | None = None) -> str | None:
 
 __all__ = [
     "DESTRUCTIVE_METHODS",
+    "MCP_STATE_REASON",
     "METHOD_OVERRIDE_HEADERS",
     "METHOD_OVERRIDE_PARAMS",
     "SafetyDecision",
