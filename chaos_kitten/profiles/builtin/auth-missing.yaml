@@ -1,0 +1,37 @@
+schema_version: 2
+id: auth-missing
+name: Missing Authentication
+category: authentication
+check: auth_missing
+severity: high
+confidence: firm
+description: >-
+  Detects endpoints that return protected data without valid credentials. This
+  endpoint-level check replays the benign baseline request with all credentials
+  stripped (identity=None). If the endpoint declares authentication, or
+  credentials are configured, and the unauthenticated response is a 2xx whose
+  body is substantially similar to the authenticated baseline, it is reported as
+  a firm finding. An endpoint not declared as secured that nonetheless returns
+  sensitive-looking data without credentials is reported tentatively.
+cwe:
+  - CWE-306
+owasp:
+  - "API2:2023 Broken Authentication"
+  - "A01:2021 Broken Access Control"
+targets:
+  locations: [path, query, header]
+options:
+  # Only compare bodies above this similarity to the authenticated baseline
+  # before asserting the protected resource was served without auth.
+  min_body_similarity: 0.9
+remediation: >-
+  Require and verify authentication on every non-public endpoint, enforced in a
+  central middleware rather than per-handler so new routes are covered by
+  default. Fail closed when credentials are missing or invalid, and treat any
+  endpoint that returns user or business data as protected unless it is
+  deliberately and reviewably public.
+references:
+  - "https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html"
+  - "https://cwe.mitre.org/data/definitions/306.html"
+tags: [authentication, access-control, owasp-api2]

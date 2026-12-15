@@ -1,0 +1,18 @@
+# CodeQL configuration (used by .github/workflows/codeql.yml).
+name: Chaos Kitten CodeQL config
+
+queries:
+  - uses: security-extended
+
+paths-ignore:
+  # Intentionally vulnerable demo lab: its SQL injection, XSS, path traversal,
+  # open redirect, ... are the benchmark, not bugs.
+  - examples/demo_api
+  # Tests and fixtures deliberately contain payloads, fake secrets and hostile input.
+  - tests
+  # Legacy 0.x attack profiles (removed in 1.0).
+  - toys
+  # Generated / third-party output.
+  - chaos_kitten/server/static
+  - "**/node_modules"
+  - website/.next

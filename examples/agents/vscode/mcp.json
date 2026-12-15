@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "chaos-kitten": {
+      "type": "stdio",
+      "command": "chaos-kitten",
+      "args": ["mcp", "--workspace", "${workspaceFolder}"]
+    }
+  }
+}

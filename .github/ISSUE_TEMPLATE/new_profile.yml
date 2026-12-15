@@ -1,0 +1,53 @@
+name: New attack profile
+description: Propose a new attack profile or check (a vulnerability class Chaos Kitten should test).
+title: "[Profile]: "
+labels: [profile, enhancement, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Profiles live in `chaos_kitten/profiles/builtin/` (schema v2). Good proposals name
+        the weakness, explain how to detect it *without* harming the target, and how to
+        avoid false positives.
+  - type: input
+    id: name
+    attributes:
+      label: Vulnerability class
+      placeholder: e.g. GraphQL batching abuse
+    validations:
+      required: true
+  - type: input
+    id: taxonomy
+    attributes:
+      label: CWE / OWASP mapping
+      placeholder: "CWE-770, API4:2023 Unrestricted Resource Consumption"
+  - type: textarea
+    id: detection
+    attributes:
+      label: Detection idea
+      description: What to send, and what in the response (compared with a benign baseline) proves the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: payloads
+    attributes:
+      label: Example payloads
+      description: Non-destructive payloads only. Mark anything that could modify or delete data.
+      render: yaml
+  - type: textarea
+    id: false-positives
+    attributes:
+      label: False-positive risks
+      description: When could a safe API look vulnerable, and how does the check avoid it?
+  - type: input
+    id: references
+    attributes:
+      label: References
+      description: Advisories, write-ups or specs (links).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: The payloads are safe to send to a staging system (no data destruction, no denial of service).
+          required: true

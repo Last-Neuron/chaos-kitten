@@ -1,0 +1,12 @@
+# Build-context allow-list for examples/demo_api/Dockerfile (BuildKit reads
+# <Dockerfile>.dockerignore instead of the repository's .dockerignore).
+*
+!chaos_kitten/__init__.py
+!chaos_kitten/_version.py
+!chaos_kitten/exceptions.py
+!chaos_kitten/demo/
+!examples/demo_api/app.py
+!examples/demo_api/README.md
+!examples/demo_api/requirements.txt
+**/__pycache__
+**/*.py[cod]

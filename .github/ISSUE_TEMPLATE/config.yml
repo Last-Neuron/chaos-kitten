@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Last-Neuron/chaos-kitten/security/advisories/new
+    about: Please report vulnerabilities in Chaos Kitten privately -- never in a public issue. See SECURITY.md.
+  - name: Questions and ideas (Discussions)
+    url: https://github.com/Last-Neuron/chaos-kitten/discussions
+    about: Ask how to use Chaos Kitten, share scan setups and discuss ideas.
+  - name: Documentation
+    url: https://chaos-kitten.vercel.app/docs
+    about: Installation, configuration reference, CI integration and attack profiles.

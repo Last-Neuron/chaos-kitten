@@ -1,0 +1,84 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { ArrowRight, Check, LayoutDashboard } from "lucide-react";
+import Image from "next/image";
+
+import { COMMANDS, DASHBOARD_URL } from "@/lib/site";
+
+import { BrowserFrame } from "../browser-frame";
+import { ButtonLink } from "../button";
+import { Command } from "../command";
+import { Section } from "../section";
+
+const FEATURES = [
+  "Start scans from a spec file or URL, with the same safety settings as the CLI",
+  "Watch progress live and triage findings with severity, confidence and text filters",
+  "Open the full evidence for any finding and download every report format",
+  "Binds to 127.0.0.1; exposing it on a network requires an access token",
+];
+
+// Optional screenshot: dropped in by the release screenshot refresh (see README).
+const SCREENSHOT = "/screenshots/dashboard.webp";
+const hasScreenshot = fs.existsSync(path.join(process.cwd(), "public", SCREENSHOT));
+
+export function Dashboard() {
+  return (
+    <Section
+      id="dashboard"
+      eyebrow="Local dashboard"
+      title="A web UI that never leaves your machine"
+      lede={
+        <>
+          <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em] text-fg">{COMMANDS.serve}</code> opens a
+          dashboard at {DASHBOARD_URL} — no account, no cloud, your scan data stays on disk.
+        </>
+      }
+    >
+      <div className="mt-14 grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+        <div>
+          <ul className="space-y-3.5">
+            {FEATURES.map((item) => (
+              <li key={item} className="flex gap-3 text-[15px] leading-6 text-fg">
+                <Check className="mt-0.5 size-5 shrink-0 text-ok" aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <ButtonLink href="/demo/">
+              Try the live demo <ArrowRight className="size-4" aria-hidden="true" />
+            </ButtonLink>
+            <span className="text-sm text-muted">Runs in your browser on sample data.</span>
+          </div>
+        </div>
+        {hasScreenshot ? (
+          <BrowserFrame url={DASHBOARD_URL}>
+            <Image
+              src={SCREENSHOT}
+              alt="The Chaos Kitten dashboard showing a scan's findings."
+              width={2880}
+              height={1800}
+              sizes="(min-width: 1024px) 640px, 100vw"
+              className="h-auto w-full"
+            />
+          </BrowserFrame>
+        ) : (
+          <BrowserFrame url={DASHBOARD_URL}>
+            <div className="relative grid min-h-[22rem] place-items-center overflow-hidden bg-bg p-8">
+              <div className="hero-glow pointer-events-none absolute inset-0" aria-hidden="true" />
+              <div className="relative w-full max-w-md text-center">
+                <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-brand-line bg-brand-soft text-brand-strong">
+                  <LayoutDashboard className="size-7" aria-hidden="true" />
+                </span>
+                <p className="mt-5 text-lg font-semibold text-fg">Scans, findings and reports in one place</p>
+                <p className="mt-2 text-sm leading-6 text-muted">Start it from any project directory:</p>
+                <Command command={COMMANDS.serve} label="Copy serve command" className="mt-4 text-left" />
+              </div>
+            </div>
+          </BrowserFrame>
+        )}
+      </div>
+    </Section>
+  );
+}

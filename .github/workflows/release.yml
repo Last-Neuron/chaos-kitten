@@ -1,0 +1,277 @@
+name: Release
+
+# Tag-driven: push an annotated tag vX.Y.Z (or vX.Y.ZrcN) on main. See .github/RELEASING.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/last-neuron/chaos-kitten
+
+jobs:
+  verify:
+    name: Verify tag, version and changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Tag == chaos_kitten/_version.py, CHANGELOG section exists
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/release_check.py "$TAG" --notes release-notes.md >> "$GITHUB_OUTPUT"
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  dashboard:
+    name: Build the dashboard
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false   # no caches in release builds (cache poisoning)
+      - name: npm ci && npm run build
+        working-directory: dashboard
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - run: test -f chaos_kitten/server/static/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-static
+          path: chaos_kitten/server/static/
+          retention-days: 7
+          if-no-files-found: error
+
+  build:
+    name: Build sdist + wheel (with provenance)
+    needs: [verify, dashboard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write       # sigstore signing for the provenance attestation
+      attestations: write   # store the attestation
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false            # no caches in release builds (cache poisoning)
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashboard-static
+          path: chaos_kitten/server/static
+      - name: Build
+        run: uv build
+      - name: Check
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          uvx twine check --strict dist/*
+          test -f "dist/chaos_kitten-${VERSION}-py3-none-any.whl"
+          test -f "dist/chaos_kitten-${VERSION}.tar.gz"
+          python -m zipfile -l "dist/chaos_kitten-${VERSION}-py3-none-any.whl" | grep -q 'chaos_kitten/server/static/index.html'
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+  pypi:
+    name: Publish to PyPI
+    needs: [verify, build]
+    if: ${{ needs.verify.outputs.prerelease == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/chaos-kitten/${{ needs.verify.outputs.version }}/
+    permissions:
+      id-token: write       # PyPI Trusted Publishing (no API token)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  testpypi:
+    name: Publish to TestPyPI (pre-release)
+    needs: [verify, build]
+    if: ${{ needs.verify.outputs.prerelease == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/chaos-kitten/${{ needs.verify.outputs.version }}/
+    permissions:
+      id-token: write       # TestPyPI Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  image:
+    name: Container image (GHCR, multi-arch)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write       # push to ghcr.io
+      id-token: write       # sign the provenance attestation
+      attestations: write   # store the attestation
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          # 1.2.3 -> 1.2.3, 1.2, 1, latest; pre-releases (1.2.3rc1) only get their own tag.
+          tags: |
+            type=pep440,pattern={{version}}
+            type=pep440,pattern={{major}}.{{minor}}
+            type=pep440,pattern={{major}}
+            type=sha,format=long
+          flavor: |
+            latest=auto
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          no-cache: true                 # release images are built from scratch
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  github-release:
+    name: GitHub release
+    needs: [verify, build, image, pypi, testpypi]
+    if: >-
+      ${{ !cancelled()
+          && needs.build.result == 'success'
+          && needs.image.result == 'success'
+          && (needs.pypi.result == 'success' || needs.testpypi.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write       # create the release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          IMAGE_REF: ${{ env.IMAGE }}
+        run: |
+          {
+            cat notes/release-notes.md
+            echo
+            echo "### Install"
+            echo
+            echo '```bash'
+            echo "pip install chaos-kitten==${VERSION}"
+            echo "docker pull ${IMAGE_REF}:${VERSION}"
+            echo '```'
+            echo
+            echo "GitHub Action: \`uses: Last-Neuron/chaos-kitten@${TAG}\`"
+          } > notes/body.md
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* --verify-tag --title "Chaos Kitten ${VERSION}" \
+            --notes-file notes/body.md "${flags[@]}"
+
+  major-tag:
+    name: Move the major tag (vN) for the GitHub Action
+    needs: [verify, github-release]
+    if: ${{ needs.verify.outputs.prerelease == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write       # update refs/tags/vN
+    steps:
+      - name: Point vN at this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          major="v${VERSION%%.*}"
+          if gh api "repos/${GH_REPO}/git/ref/tags/${major}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/${major}" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh api -X POST "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${major}" -f sha="$GITHUB_SHA"
+          fi
+          echo "${major} -> ${GITHUB_SHA}"

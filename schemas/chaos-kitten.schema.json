@@ -1,0 +1,882 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/schemas/chaos-kitten.schema.json",
+  "title": "Chaos Kitten configuration (chaos-kitten.yaml, version 1)",
+  "$defs": {
+    "AuthConfig": {
+      "additionalProperties": false,
+      "description": "Named identities. ``default`` is used for normal requests; a second\nidentity (conventionally ``user_b``) enables cross-user BOLA checks.",
+      "properties": {
+        "identities": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IdentityConfig"
+          },
+          "title": "Identities",
+          "type": "object"
+        }
+      },
+      "title": "AuthConfig",
+      "type": "object"
+    },
+    "ExecutorConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_concurrency": {
+          "default": 5,
+          "maximum": 256,
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "per_host_concurrency": {
+          "default": 5,
+          "maximum": 256,
+          "minimum": 1,
+          "title": "Per Host Concurrency",
+          "type": "integer"
+        },
+        "rate_limit": {
+          "default": 10.0,
+          "description": "Requests per second per host.",
+          "exclusiveMinimum": 0,
+          "title": "Rate Limit",
+          "type": "number"
+        },
+        "burst": {
+          "default": 10,
+          "minimum": 1,
+          "title": "Burst",
+          "type": "integer"
+        },
+        "timeout": {
+          "$ref": "#/$defs/TimeoutConfig"
+        },
+        "retry": {
+          "$ref": "#/$defs/RetryConfig"
+        },
+        "max_response_bytes": {
+          "default": 2097152,
+          "minimum": 1024,
+          "title": "Max Response Bytes",
+          "type": "integer"
+        },
+        "follow_redirects": {
+          "default": false,
+          "title": "Follow Redirects",
+          "type": "boolean"
+        },
+        "max_redirects": {
+          "default": 5,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Max Redirects",
+          "type": "integer"
+        },
+        "verify_tls": {
+          "default": true,
+          "title": "Verify Tls",
+          "type": "boolean"
+        },
+        "ca_bundle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ca Bundle"
+        },
+        "proxy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. http://127.0.0.1:8080 for Burp/ZAP.",
+          "title": "Proxy"
+        },
+        "http2": {
+          "default": false,
+          "title": "Http2",
+          "type": "boolean"
+        },
+        "user_agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Agent"
+        }
+      },
+      "title": "ExecutorConfig",
+      "type": "object"
+    },
+    "IdentityConfig": {
+      "additionalProperties": false,
+      "description": "Credentials for one user/role. Secrets accept ``${ENV_VAR}`` references.",
+      "properties": {
+        "type": {
+          "default": "none",
+          "enum": [
+            "none",
+            "bearer",
+            "basic",
+            "api_key",
+            "cookie",
+            "oauth2_client_credentials",
+            "login"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "location": {
+          "$ref": "#/$defs/ParamLocation",
+          "default": "header"
+        },
+        "cookies": {
+          "additionalProperties": {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "title": "Cookies",
+          "type": "object"
+        },
+        "token_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Url"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
+        },
+        "client_secret": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "login": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoginFlowConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "totp_secret": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Totp Secret"
+        }
+      },
+      "title": "IdentityConfig",
+      "type": "object"
+    },
+    "LLMConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "default": "auto",
+          "description": "'auto' uses whichever API key is present; 'none' disables the LLM.",
+          "enum": [
+            "none",
+            "auto",
+            "anthropic",
+            "openai",
+            "ollama"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "temperature": {
+          "default": 0.2,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Temperature",
+          "type": "number"
+        },
+        "timeout": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "title": "Timeout",
+          "type": "number"
+        },
+        "max_calls": {
+          "default": 50,
+          "description": "Hard budget of LLM calls per scan.",
+          "minimum": 0,
+          "title": "Max Calls",
+          "type": "integer"
+        },
+        "augment_planning": {
+          "default": true,
+          "title": "Augment Planning",
+          "type": "boolean"
+        },
+        "triage_findings": {
+          "default": true,
+          "title": "Triage Findings",
+          "type": "boolean"
+        }
+      },
+      "title": "LLMConfig",
+      "type": "object"
+    },
+    "LoginFlowConfig": {
+      "additionalProperties": false,
+      "description": "Log in with a request and extract a token from the response.",
+      "properties": {
+        "method": {
+          "default": "POST",
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "token_path": {
+          "default": "token",
+          "description": "Dot path of the token in the JSON response, e.g. data.access_token.",
+          "title": "Token Path",
+          "type": "string"
+        },
+        "header_name": {
+          "default": "Authorization",
+          "title": "Header Name",
+          "type": "string"
+        },
+        "header_prefix": {
+          "default": "Bearer ",
+          "title": "Header Prefix",
+          "type": "string"
+        },
+        "totp_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Body field that receives the current TOTP code.",
+          "title": "Totp Field"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "LoginFlowConfig",
+      "type": "object"
+    },
+    "ParamLocation": {
+      "description": "Where a parameter (or injection point) lives in an HTTP request.",
+      "enum": [
+        "path",
+        "query",
+        "header",
+        "cookie",
+        "body"
+      ],
+      "title": "ParamLocation",
+      "type": "string"
+    },
+    "ReportingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "formats": {
+          "items": {
+            "enum": [
+              "html",
+              "json",
+              "markdown",
+              "sarif",
+              "junit",
+              "pdf"
+            ],
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "output_dir": {
+          "default": "./chaos-kitten-reports",
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "fail_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Exit non-zero when a finding is at or above this severity."
+        },
+        "min_confidence": {
+          "default": "tentative",
+          "enum": [
+            "tentative",
+            "firm",
+            "certain"
+          ],
+          "title": "Min Confidence",
+          "type": "string"
+        },
+        "include_poc": {
+          "default": true,
+          "title": "Include Poc",
+          "type": "boolean"
+        },
+        "include_exchanges": {
+          "default": true,
+          "title": "Include Exchanges",
+          "type": "boolean"
+        }
+      },
+      "title": "ReportingConfig",
+      "type": "object"
+    },
+    "RetryConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_retries": {
+          "default": 3,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "base_backoff": {
+          "default": 0.5,
+          "minimum": 0,
+          "title": "Base Backoff",
+          "type": "number"
+        },
+        "max_backoff": {
+          "default": 30.0,
+          "minimum": 0,
+          "title": "Max Backoff",
+          "type": "number"
+        },
+        "max_retry_after": {
+          "default": 120.0,
+          "description": "Cap on honoured Retry-After values (seconds).",
+          "minimum": 0,
+          "title": "Max Retry After",
+          "type": "number"
+        },
+        "jitter": {
+          "default": true,
+          "title": "Jitter",
+          "type": "boolean"
+        }
+      },
+      "title": "RetryConfig",
+      "type": "object"
+    },
+    "SafetyConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains": {
+          "description": "Hosts the scanner may contact. The target host is always allowed. '*.example.com' matches subdomains.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Domains",
+          "type": "array"
+        },
+        "destructive_mode": {
+          "default": false,
+          "description": "Allow DELETE requests and payloads that may modify or destroy data.",
+          "title": "Destructive Mode",
+          "type": "boolean"
+        },
+        "max_requests": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 10000,
+          "title": "Max Requests"
+        },
+        "max_duration": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds.",
+          "title": "Max Duration"
+        },
+        "exclude_paths": {
+          "description": "Glob patterns of paths never to touch, e.g. /logout.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Paths",
+          "type": "array"
+        },
+        "dry_run": {
+          "default": false,
+          "title": "Dry Run",
+          "type": "boolean"
+        }
+      },
+      "title": "SafetyConfig",
+      "type": "object"
+    },
+    "ScanConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "profiles": {
+          "description": "Profile ids, categories or tags to run (empty = all enabled by default).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        },
+        "exclude_profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Profiles",
+          "type": "array"
+        },
+        "profile_dirs": {
+          "description": "Extra directories with custom attack profiles.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Profile Dirs",
+          "type": "array"
+        },
+        "intensity": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Intensity",
+          "type": "string"
+        },
+        "include_endpoints": {
+          "description": "Glob patterns like 'GET /api/*' or '/users/*'.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Include Endpoints",
+          "type": "array"
+        },
+        "exclude_endpoints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Endpoints",
+          "type": "array"
+        },
+        "passive_checks": {
+          "default": true,
+          "title": "Passive Checks",
+          "type": "boolean"
+        },
+        "auth_checks": {
+          "default": true,
+          "title": "Auth Checks",
+          "type": "boolean"
+        },
+        "bola_checks": {
+          "default": true,
+          "title": "Bola Checks",
+          "type": "boolean"
+        },
+        "mass_assignment_checks": {
+          "default": true,
+          "title": "Mass Assignment Checks",
+          "type": "boolean"
+        },
+        "cors_checks": {
+          "default": true,
+          "title": "Cors Checks",
+          "type": "boolean"
+        },
+        "fuzz": {
+          "default": false,
+          "description": "Schema-aware negative fuzzing (chaos mode).",
+          "title": "Fuzz",
+          "type": "boolean"
+        },
+        "fuzz_level": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Fuzz Level",
+          "type": "integer"
+        },
+        "stateful": {
+          "default": false,
+          "description": "Multi-step state-machine tests.",
+          "title": "Stateful",
+          "type": "boolean"
+        },
+        "race": {
+          "default": false,
+          "description": "Concurrency/race-condition bursts.",
+          "title": "Race",
+          "type": "boolean"
+        },
+        "goal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Natural-language focus for LLM-assisted planning.",
+          "title": "Goal"
+        },
+        "interactive": {
+          "default": false,
+          "title": "Interactive",
+          "type": "boolean"
+        }
+      },
+      "title": "ScanConfig",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "How bad a finding is if it is real. Ordered from least to most severe.",
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "TargetConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "description": "Root URL of the API under test.",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "spec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path or URL of an OpenAPI (2/3.x) / Postman / GraphQL SDL spec.",
+          "title": "Spec"
+        },
+        "spec_format": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "openapi",
+            "postman",
+            "graphql"
+          ],
+          "title": "Spec Format",
+          "type": "string"
+        },
+        "graphql_endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GraphQL endpoint path for introspection, e.g. /graphql.",
+          "title": "Graphql Endpoint"
+        },
+        "postman_environment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Postman Environment"
+        },
+        "allow_remote_refs": {
+          "default": false,
+          "description": "Resolve $refs that point at other hosts (off by default: SSRF risk).",
+          "title": "Allow Remote Refs",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra headers sent with every request.",
+          "title": "Headers",
+          "type": "object"
+        },
+        "mcp_endpoints": {
+          "description": "Streamable HTTP MCP server endpoints to scan: paths on the target (e.g. /mcp) or absolute in-scope URLs. A scan may use only these.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Mcp Endpoints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "base_url"
+      ],
+      "title": "TargetConfig",
+      "type": "object"
+    },
+    "TimeoutConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "connect": {
+          "default": 5.0,
+          "exclusiveMinimum": 0,
+          "title": "Connect",
+          "type": "number"
+        },
+        "read": {
+          "default": 30.0,
+          "exclusiveMinimum": 0,
+          "title": "Read",
+          "type": "number"
+        },
+        "total": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "title": "Total",
+          "type": "number"
+        }
+      },
+      "title": "TimeoutConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root of ``chaos-kitten.yaml``.",
+  "properties": {
+    "version": {
+      "const": 1,
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "target": {
+      "$ref": "#/$defs/TargetConfig"
+    },
+    "auth": {
+      "$ref": "#/$defs/AuthConfig"
+    },
+    "executor": {
+      "$ref": "#/$defs/ExecutorConfig"
+    },
+    "safety": {
+      "$ref": "#/$defs/SafetyConfig"
+    },
+    "scan": {
+      "$ref": "#/$defs/ScanConfig"
+    },
+    "llm": {
+      "$ref": "#/$defs/LLMConfig"
+    },
+    "reporting": {
+      "$ref": "#/$defs/ReportingConfig"
+    }
+  },
+  "required": [
+    "target"
+  ],
+  "type": "object"
+}

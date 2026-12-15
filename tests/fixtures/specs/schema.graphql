@@ -1,0 +1,41 @@
+"""Kitten GraphQL schema fixture."""
+scalar DateTime
+
+enum Role { USER ADMIN }
+
+input CatInput {
+  name: String!
+  role: Role = USER
+  tags: [String!]
+  friend: CatInput
+}
+
+interface Node { id: ID! }
+
+type Cat implements Node {
+  id: ID!
+  name: String
+  role: Role
+  born: DateTime
+  owner: Owner
+  toys(limit: Int!): [String]
+}
+
+type Owner { id: ID! email: String cats: [Cat] }
+
+union SearchResult = Cat | Owner
+
+type Query {
+  cat(id: ID!): Cat
+  cats(first: Int = 10, after: String): [Cat!]!
+  search(term: String!): [SearchResult]
+  ping: String
+  legacy: String @deprecated(reason: "no")
+}
+
+type Mutation {
+  createCat(input: CatInput!): Cat
+  deleteCat(id: ID!): Boolean
+}
+
+type Subscription { catAdded: Cat }

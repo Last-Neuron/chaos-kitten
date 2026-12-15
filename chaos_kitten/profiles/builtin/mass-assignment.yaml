@@ -1,0 +1,50 @@
+schema_version: 2
+id: mass-assignment
+name: Mass Assignment
+category: access-control
+check: mass_assignment
+severity: high
+confidence: firm
+description: >-
+  Detects mass assignment (a.k.a. Broken Object Property Level Authorization),
+  where a client can set privileged object properties that should be
+  server-controlled. On write endpoints (POST/PUT/PATCH with a JSON body) the
+  mass_assignment check adds privileged fields that are not in the declared
+  schema and looks for them being reflected in the response or persisted on a
+  read-back. The privileged values are benign flags, not destructive data, and
+  the check is skipped on destructive endpoints unless destructive mode is on.
+cwe:
+  - CWE-915
+owasp:
+  - "API3:2023 Broken Object Property Level Authorization"
+  - "A08:2021 Software and Data Integrity Failures"
+targets:
+  locations: [body]
+  methods: [POST, PUT, PATCH]
+  json_types: [object]
+# Privileged property names (and benign values) the check injects as extra
+# object keys. None of these delete or destroy data; the highest-impact value
+# is a boolean flag or a small role string.
+options:
+  privileged_fields:
+    role: admin
+    is_admin: true
+    isAdmin: true
+    admin: true
+    permissions: ["admin"]
+    verified: true
+    email_verified: true
+    active: true
+    approved: true
+    owner_id: 1
+    user_id: 1
+remediation: >-
+  Bind client input to an explicit allowlist of writable fields using a DTO or
+  serializer, never the full database model. Keep server-controlled properties
+  (role, ownership, verification, balance, timestamps) out of the input schema
+  entirely, and set them only from trusted server-side logic.
+references:
+  - "https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"
+  - "https://cwe.mitre.org/data/definitions/915.html"
+tags: [access-control, mass-assignment, owasp-api3]

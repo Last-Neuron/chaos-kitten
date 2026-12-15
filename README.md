@@ -348,7 +348,7 @@ We **love** contributions! Chaos Kitten is designed to be beginner-friendly.
 </tr>
 </table>
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/contributing_guide.md](docs/contributing_guide.md) for details.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ---
 

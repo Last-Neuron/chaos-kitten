@@ -1,0 +1,33 @@
+schema_version: 2
+id: http-methods
+name: Dangerous HTTP Methods
+category: misconfiguration
+check: http_methods
+severity: low
+confidence: firm
+description: >-
+  Detects HTTP methods that should normally be disabled. Once per endpoint the
+  http_methods check probes methods such as TRACE (cross-site tracing) and
+  reports when the server accepts a method it should not, or discloses an
+  unexpectedly broad set of methods. These are benign, read-only probes.
+cwe:
+  - CWE-650
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A05:2021 Security Misconfiguration"
+targets:
+  locations: [path]
+options:
+  probe_methods:
+    - TRACE
+    - TRACK
+    - CONNECT
+remediation: >-
+  Disable HTTP methods the API does not use, especially TRACE and TRACK, at the
+  web server or framework. Return 405 Method Not Allowed for unsupported
+  methods and ensure the Allow header advertises only the intended methods.
+references:
+  - "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/06-Test_HTTP_Methods"
+  - "https://cwe.mitre.org/data/definitions/650.html"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [misconfiguration, http-methods, owasp-api8]

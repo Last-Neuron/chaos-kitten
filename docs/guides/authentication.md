@@ -1,0 +1,190 @@
+---
+title: Authentication
+description: Configure identities (bearer, basic, API key, cookie, OAuth2 client credentials, scripted login with TOTP) and a second user for BOLA checks.
+order: 1
+---
+
+# Authentication
+
+Chaos Kitten sends requests as one or more **identities**, defined under
+`auth.identities` in `chaos-kitten.yaml`. Each identity has a name and a
+`type`.
+
+- `default` is used for normal requests and baselines.
+- The first other identity (by convention `user_b`) enables the cross-user
+  BOLA check: it tries to read objects that belong to `default`.
+- The missing-authentication check sends requests with no identity at all.
+
+Keep secrets out of the file with `${ENV_VAR}` references. If a required
+secret's variable is unset, the config does not validate, so a missing token
+is an error and not a silent anonymous scan.
+
+## Identity types
+
+### Bearer token
+
+```yaml
+auth:
+  identities:
+    default:
+      type: bearer
+      token: ${API_TOKEN}
+```
+
+Sent as `Authorization: Bearer <token>`. For a one-off run, `--token` sets the
+`default` bearer token from the command line.
+
+### Basic
+
+```yaml
+    default:
+      type: basic
+      username: alice
+      password: ${ALICE_PASSWORD}
+```
+
+### API key
+
+```yaml
+    default:
+      type: api_key
+      name: X-API-Key
+      value: ${API_KEY}
+      location: header        # header | query | cookie
+```
+
+### Static cookies
+
+```yaml
+    default:
+      type: cookie
+      cookies:
+        session: ${SESSION_COOKIE}
+```
+
+### OAuth2 client credentials
+
+```yaml
+    service:
+      type: oauth2_client_credentials
+      token_url: https://auth.example.com/oauth/token
+      client_id: chaos-kitten
+      client_secret: ${OAUTH_CLIENT_SECRET}
+      scope: "read write"
+```
+
+The client secret is sent in the form body (`client_secret_post`). The token
+is cached until 30 seconds before it expires (one hour if the server does not
+say). `token_url` may be on another host, for example your identity provider,
+but never on a cloud metadata address.
+
+### Scripted login
+
+For APIs where you post a username and password and get a token back:
+
+```yaml
+    default:
+      type: login
+      login:
+        method: POST
+        path: /api/login
+        body:
+          username: alice
+          password: ${ALICE_PASSWORD}
+        token_path: data.access_token     # where the token is in the JSON response
+        header_name: Authorization
+        header_prefix: "Bearer "
+```
+
+- The body is sent as JSON to `path`, which is relative to `target.base_url`
+  and must be in scope.
+- `token_path` is a dot path into the JSON response. A leading `$.` and list
+  indexes (`items.0.token`) are allowed.
+- Session cookies set by the login response are kept too, so cookie-based
+  logins work without a `token_path` match. If the response has neither a
+  token nor a cookie, the login fails.
+- Non-secret `target.headers` are sent with the login request.
+
+#### MFA with TOTP
+
+Install the `mfa` extra and add the identity's base32 TOTP secret:
+
+```yaml
+    default:
+      type: login
+      login:
+        path: /api/login
+        body: {username: alice, password: "${ALICE_PASSWORD}"}
+        totp_field: otp                   # defaults to "code"
+      totp_secret: ${ALICE_TOTP_SECRET}
+```
+
+A fresh code is generated for every login.
+
+## Two users for BOLA
+
+Broken object level authorization (OWASP API1) is the classic API bug: user
+B reads user A's order by changing an id. To test it properly, give Chaos
+Kitten two ordinary users:
+
+```yaml
+auth:
+  identities:
+    default:
+      type: bearer
+      token: ${ALICE_TOKEN}
+    user_b:
+      type: bearer
+      token: ${BOB_TOKEN}
+```
+
+The BOLA check fetches an object as `default`, then fetches the same object as
+`user_b`. If `user_b` gets the same data back, that is a `bola.cross_user`
+finding with `certain` confidence. Without a second identity, the check can
+only try neighbouring ids (`bola.enumeration`, `tentative`), which cannot
+prove who owns what.
+
+Use two users with the same role. An admin as `user_b` reads everything by
+design and makes every object look vulnerable.
+
+## How credentials are handled
+
+- **Fail closed.** If an identity cannot log in, the scan stops with an
+  authentication error (exit code `2`) instead of scanning anonymously.
+- **Re-login.** A `login` or `oauth2_client_credentials` identity that gets a
+  `401` logs in again once and retries. It does not log in again within 30
+  seconds of the previous login, so a broken login cannot loop.
+- **Separate sessions.** Each identity has its own cookie jar.
+- **Redaction.** Tokens, passwords, API keys, client secrets, cookie values
+  and the values of headers with secret-sounding names (containing `token`,
+  `secret`, `auth`, `session`, `password` and similar) are replaced by
+  `[REDACTED]` in reports,
+  the dashboard and logs, including tokens obtained at runtime.
+  `Authorization` headers keep their scheme (`Bearer [REDACTED]`). The `curl`
+  commands in reports use placeholders such as `$CHAOS_TOKEN`.
+- **Dry runs** do not log in.
+
+## Extra headers that are not credentials
+
+Headers every request needs, such as a tenant id, go under `target.headers`:
+
+```yaml
+target:
+  base_url: https://staging.example.com
+  headers:
+    X-Tenant-Id: ${TENANT_ID}
+```
+
+From the command line, `--header "X-Tenant-Id: acme"` (repeatable) does the
+same. Headers with secret-sounding names are redacted in reports.
+
+## Checks that depend on identities
+
+| Check | Needs |
+| --- | --- |
+| `auth_missing` | A `default` identity, and endpoints the spec marks as secured. |
+| `bola` (cross-user) | `default` plus a second identity. |
+| `jwt` | A `default` identity of type `bearer` whose token is a JWT. |
+| `mass_assignment` | Usually a `default` identity, to reach write endpoints. |
+
+Everything else works without credentials, but only reaches public endpoints.

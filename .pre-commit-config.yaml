@@ -1,0 +1,68 @@
+# pre-commit hooks: `pre-commit install` once (included in `make dev`), then they run on
+# every commit. `pre-commit run --all-files` checks the whole tree;
+# `pre-commit autoupdate` bumps the pinned revisions.
+default_install_hook_types: [pre-commit]
+exclude: ^(toys/|website/\.next/|chaos_kitten/server/static/)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        exclude: ^chaos_kitten/reporting/templates/
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: end-of-file-fixer
+        exclude: ^tests/(.+/)?fixtures/
+      - id: trailing-whitespace
+        exclude: ^tests/(.+/)?fixtures/|\.md$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      # Enable together with the `ruff format --check` CI step once the tree is formatted.
+      # - id: ruff-format
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--offline]
+
+  # Hooks that need the project's virtualenv (`make dev`).
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict)
+        entry: mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+        files: ^chaos_kitten/
+      - id: config-schema
+        name: config JSON schema is up to date
+        entry: python scripts/gen_schema.py --check
+        language: system
+        pass_filenames: false
+        files: ^(chaos_kitten/config/|schemas/)
+      - id: profiles
+        name: built-in attack profiles are valid
+        entry: chaos-kitten profiles validate chaos_kitten/profiles/builtin
+        language: system
+        pass_filenames: false
+        files: ^chaos_kitten/profiles/

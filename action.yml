@@ -1,0 +1,362 @@
+name: Chaos Kitten API Security Scan
+description: Scan a REST or GraphQL API and its MCP servers for security issues and report them to GitHub code scanning
+author: Chaos Kitten contributors
+branding:
+  icon: shield
+  color: purple
+
+# Usage (see examples/ci/github-actions.yml):
+#
+#   permissions:
+#     contents: read
+#     security-events: write     # SARIF upload to code scanning
+#   steps:
+#     - uses: actions/checkout@v5
+#     - uses: Last-Neuron/chaos-kitten@v1
+#       with:
+#         target: https://staging.example.com
+#         spec: openapi.yaml
+#         token: ${{ secrets.STAGING_API_TOKEN }}
+#
+# Exit codes: 0 ok, 1 findings at or above `fail-on`, 2 usage/config/spec/auth
+# error, 3 scan incomplete or failed. Reports are uploaded before the step fails.
+
+inputs:
+  target:
+    description: Base URL of the API under test (in scope). Required unless `config` sets target.base_url.
+    required: false
+    default: ""
+  spec:
+    description: OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL file path or URL.
+    required: false
+    default: ""
+  mcp-endpoints:
+    description: >-
+      MCP servers (Streamable HTTP) to scan, comma- or newline-separated: paths on the target such as /mcp, or
+      in-scope URLs. Each one is passed as `--mcp` and the list replaces `target.mcp_endpoints` of the config.
+      Works without a spec: with no `spec` input and no spec in the config, only the MCP servers are scanned.
+    required: false
+    default: ""
+  config:
+    description: Path to a chaos-kitten.yaml config file. The other inputs override it.
+    required: false
+    default: ""
+  profiles:
+    description: Attack profiles to run (ids, categories or tags), comma- or newline-separated. Empty = defaults.
+    required: false
+    default: ""
+  exclude-profiles:
+    description: Attack profiles to skip, comma- or newline-separated.
+    required: false
+    default: ""
+  intensity:
+    description: low | medium | high
+    required: false
+    default: medium
+  fail-on:
+    description: Fail the step when a finding is at or above this severity (none | info | low | medium | high | critical).
+    required: false
+    default: high
+  min-confidence:
+    description: Ignore findings below this confidence (tentative | firm | certain).
+    required: false
+    default: firm
+  formats:
+    description: Report formats, comma-separated (sarif, html, json, markdown, junit, pdf).
+    required: false
+    default: sarif,html,json,markdown,junit
+  output-dir:
+    description: Directory for the report files (chaos-kitten-report.<ext>).
+    required: false
+    default: chaos-kitten-reports
+  token:
+    description: Bearer token for the target API (use a secret; it is masked in logs).
+    required: false
+    default: ""
+  headers:
+    description: "Extra request headers, one 'Name: value' per line."
+    required: false
+    default: ""
+  max-requests:
+    description: Hard request budget for the scan.
+    required: false
+    default: ""
+  rate-limit:
+    description: Requests per second per host.
+    required: false
+    default: ""
+  allow-destructive:
+    description: Allow DELETE requests and payloads that may modify data. Never on production.
+    required: false
+    default: "false"
+  llm-provider:
+    description: none | auto | anthropic | openai | ollama. Keys come from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, OLLAMA_BASE_URL).
+    required: false
+    default: none
+  upload-sarif:
+    description: "Upload the SARIF report to GitHub code scanning (needs `security-events: write`)."
+    required: false
+    default: "true"
+  sarif-category:
+    description: Code scanning category; set a unique value per scanned API.
+    required: false
+    default: chaos-kitten
+  upload-artifact:
+    description: Upload the report directory as a workflow artifact.
+    required: false
+    default: "true"
+  artifact-name:
+    description: Artifact name. Must be unique per job (e.g. include the matrix values).
+    required: false
+    default: chaos-kitten-report
+  job-summary:
+    description: Write the Markdown summary to the job summary page.
+    required: false
+    default: "true"
+  version:
+    description: Chaos Kitten version from PyPI (e.g. 1.0.0). Empty = the version at this action's ref.
+    required: false
+    default: ""
+  python-version:
+    description: Python used for the isolated install (the job's own Python is not touched).
+    required: false
+    default: "3.12"
+  args:
+    description: Extra command-line arguments for `chaos-kitten scan` (shell-quoted).
+    required: false
+    default: ""
+
+outputs:
+  status:
+    description: Scan status (completed | incomplete | failed | cancelled | error).
+    value: ${{ steps.scan.outputs.status }}
+  exit-code:
+    description: Exit code of the scan (0 ok, 1 fail-on exceeded, 2 usage/config error, 3 incomplete).
+    value: ${{ steps.scan.outputs.exit-code }}
+  findings:
+    description: Number of reported findings.
+    value: ${{ steps.scan.outputs.findings }}
+  critical:
+    description: Number of critical findings.
+    value: ${{ steps.scan.outputs.critical }}
+  high:
+    description: Number of high findings.
+    value: ${{ steps.scan.outputs.high }}
+  medium:
+    description: Number of medium findings.
+    value: ${{ steps.scan.outputs.medium }}
+  low:
+    description: Number of low findings.
+    value: ${{ steps.scan.outputs.low }}
+  max-severity:
+    description: Highest finding severity, empty when there are no findings.
+    value: ${{ steps.scan.outputs.max-severity }}
+  sarif-file:
+    description: Path of the SARIF report (empty if not generated).
+    value: ${{ steps.scan.outputs.sarif-file }}
+  html-report:
+    description: Path of the HTML report (empty if not generated).
+    value: ${{ steps.scan.outputs.html-report }}
+  json-report:
+    description: Path of the JSON report (empty if not generated).
+    value: ${{ steps.scan.outputs.json-report }}
+  report-dir:
+    description: Directory containing all reports.
+    value: ${{ steps.scan.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python (isolated)
+      id: python
+      uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+        update-environment: false
+
+    - name: Install Chaos Kitten
+      id: install
+      shell: bash
+      env:
+        CK_PYTHON: ${{ steps.python.outputs.python-path }}
+        CK_VERSION: ${{ inputs.version }}
+        CK_LLM_PROVIDER: ${{ inputs.llm-provider }}
+      run: |
+        set -euo pipefail
+        venv="${RUNNER_TEMP}/chaos-kitten-venv"
+        "$CK_PYTHON" -m venv "$venv"
+        if [[ -x "$venv/bin/python" ]]; then bin="$venv/bin"; else bin="$venv/Scripts"; fi
+        "$bin/python" -m pip install --quiet --disable-pip-version-check --upgrade pip
+
+        extras=""
+        case "$CK_LLM_PROVIDER" in
+          ""|none) ;;
+          auto|anthropic|openai|ollama) extras="ai" ;;
+          *) echo "::error title=Chaos Kitten::llm-provider must be none, auto, anthropic, openai or ollama"; exit 2 ;;
+        esac
+
+        if [[ -n "$CK_VERSION" ]]; then
+          if [[ ! "$CK_VERSION" =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]]; then
+            echo "::error title=Chaos Kitten::version must be a PEP 440 version such as 1.0.0"
+            exit 2
+          fi
+          spec="chaos-kitten${extras:+[$extras]}==${CK_VERSION}"
+        else
+          # The action's own checkout: same ref as `uses: Last-Neuron/chaos-kitten@<ref>`.
+          spec="chaos-kitten${extras:+[$extras]} @ file://${GITHUB_ACTION_PATH}"
+        fi
+        echo "Installing ${spec}"
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$spec"
+        {
+          echo "bin=$bin"
+          echo "python=$bin/python"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Run Chaos Kitten
+      id: scan
+      shell: bash
+      env:
+        CK_BIN: ${{ steps.install.outputs.bin }}
+        CK_PYTHON: ${{ steps.install.outputs.python }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_SPEC: ${{ inputs.spec }}
+        INPUT_MCP_ENDPOINTS: ${{ inputs.mcp-endpoints }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_PROFILES: ${{ inputs.profiles }}
+        INPUT_EXCLUDE_PROFILES: ${{ inputs.exclude-profiles }}
+        INPUT_INTENSITY: ${{ inputs.intensity }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
+        INPUT_FORMATS: ${{ inputs.formats }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_HEADERS: ${{ inputs.headers }}
+        INPUT_MAX_REQUESTS: ${{ inputs.max-requests }}
+        INPUT_RATE_LIMIT: ${{ inputs.rate-limit }}
+        INPUT_ALLOW_DESTRUCTIVE: ${{ inputs.allow-destructive }}
+        INPUT_LLM_PROVIDER: ${{ inputs.llm-provider }}
+        INPUT_JOB_SUMMARY: ${{ inputs.job-summary }}
+        INPUT_ARGS: ${{ inputs.args }}
+      run: |
+        set +e -uo pipefail   # GitHub runs bash with -e; the scan exit code is handled below
+        if [[ -n "$INPUT_TOKEN" ]]; then echo "::add-mask::$INPUT_TOKEN"; fi
+        if [[ -z "$INPUT_TARGET" && -z "$INPUT_CONFIG" ]]; then
+          echo "::error title=Chaos Kitten::set the 'target' input (or a 'config' file with target.base_url)"
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          echo "status=error" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # Split a comma/newline separated list into one item per line (no globbing).
+        split_list() { tr ',\r' '\n\n' <<<"$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
+
+        args=(scan --quiet --json-output --output "$INPUT_OUTPUT_DIR")
+        [[ -n "$INPUT_TARGET" ]] && args+=(--target "$INPUT_TARGET")
+        [[ -n "$INPUT_SPEC" ]] && args+=(--spec "$INPUT_SPEC")
+        [[ -n "$INPUT_CONFIG" ]] && args+=(--config "$INPUT_CONFIG")
+        [[ -n "$INPUT_INTENSITY" ]] && args+=(--intensity "$INPUT_INTENSITY")
+        [[ -n "$INPUT_FAIL_ON" ]] && args+=(--fail-on "$INPUT_FAIL_ON")
+        [[ -n "$INPUT_MIN_CONFIDENCE" ]] && args+=(--min-confidence "$INPUT_MIN_CONFIDENCE")
+        [[ -n "$INPUT_MAX_REQUESTS" ]] && args+=(--max-requests "$INPUT_MAX_REQUESTS")
+        [[ -n "$INPUT_RATE_LIMIT" ]] && args+=(--rate-limit "$INPUT_RATE_LIMIT")
+        [[ -n "$INPUT_TOKEN" ]] && args+=(--token "$INPUT_TOKEN")
+        [[ "$INPUT_ALLOW_DESTRUCTIVE" == "true" ]] && args+=(--allow-destructive)
+        [[ "$INPUT_JOB_SUMMARY" != "true" ]] && args+=(--no-github-summary)
+        case "$INPUT_LLM_PROVIDER" in
+          ""|none) args+=(--no-llm) ;;
+          *) args+=(--llm-provider "$INPUT_LLM_PROVIDER") ;;
+        esac
+        while IFS= read -r item; do args+=(--mcp "$item"); done < <(split_list "$INPUT_MCP_ENDPOINTS")
+        while IFS= read -r item; do args+=(--profile "$item"); done < <(split_list "$INPUT_PROFILES")
+        while IFS= read -r item; do args+=(--exclude-profile "$item"); done < <(split_list "$INPUT_EXCLUDE_PROFILES")
+        while IFS= read -r item; do args+=(--format "$item"); done < <(split_list "$INPUT_FORMATS")
+        while IFS= read -r line; do
+          line="${line%$'\r'}"
+          [[ -n "${line//[[:space:]]/}" ]] && args+=(--header "$line")
+        done <<<"$INPUT_HEADERS"
+        if [[ -n "$INPUT_ARGS" ]]; then
+          # shlex-split the extra arguments (quotes respected, nothing is evaluated).
+          while IFS= read -r -d '' item; do args+=("$item"); done < <(
+            "$CK_PYTHON" -c 'import os, shlex, sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["INPUT_ARGS"])))'
+          )
+        fi
+
+        mkdir -p "$INPUT_OUTPUT_DIR"
+        summary="${RUNNER_TEMP}/chaos-kitten-summary.json"
+        "$CK_BIN/chaos-kitten" "${args[@]}" > "$summary"
+        ec=$?
+        echo "exit-code=$ec" >> "$GITHUB_OUTPUT"
+        echo "report-dir=$INPUT_OUTPUT_DIR" >> "$GITHUB_OUTPUT"
+
+        # Parse the one-line JSON summary (--json-output) into step outputs.
+        CK_SUMMARY="$summary" "$CK_PYTHON" - <<'PY'
+        import json
+        import os
+
+        out_path = os.environ["GITHUB_OUTPUT"]
+        try:
+            with open(os.environ["CK_SUMMARY"], encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                raise ValueError("summary is not a JSON object")
+        except (OSError, ValueError) as exc:
+            print(f"::warning title=Chaos Kitten::no scan summary available ({exc})")
+            data = {"status": "error"}
+
+        counts = data.get("counts") or {}
+        reports = data.get("reports") or {}
+        values = {
+            "status": data.get("status") or "error",
+            "findings": data.get("findings", 0),
+            "critical": counts.get("critical", 0),
+            "high": counts.get("high", 0),
+            "medium": counts.get("medium", 0),
+            "low": counts.get("low", 0),
+            "max-severity": data.get("max_severity") or "",
+            "sarif-file": reports.get("sarif") or "",
+            "html-report": reports.get("html") or "",
+            "json-report": reports.get("json") or "",
+        }
+        with open(out_path, "a", encoding="utf-8") as fh:
+            for key, value in values.items():
+                text = str(value).replace("\r", " ").replace("\n", " ")
+                fh.write(f"{key}={text}\n")
+        PY
+        exit 0
+
+    - name: Upload SARIF to code scanning
+      if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != '' }}
+      # Needs `security-events: write`; private repos need GitHub Code Security, and
+      # pull requests from forks get a read-only token. Never fail the scan for it.
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Upload reports
+      if: ${{ always() && inputs.upload-artifact == 'true' && steps.scan.outputs.report-dir != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.scan.outputs.report-dir }}
+        if-no-files-found: warn
+
+    - name: Apply the scan result
+      if: ${{ always() }}
+      shell: bash
+      env:
+        CK_EXIT: ${{ steps.scan.outputs.exit-code }}
+        CK_STATUS: ${{ steps.scan.outputs.status }}
+        CK_FAIL_ON: ${{ inputs.fail-on }}
+        CK_MAX: ${{ steps.scan.outputs.max-severity }}
+      run: |
+        case "$CK_EXIT" in
+          0) echo "Chaos Kitten: scan ${CK_STATUS:-finished}, nothing at or above '${CK_FAIL_ON}'." ;;
+          1) echo "::error title=Chaos Kitten::findings at or above '${CK_FAIL_ON}' (highest: ${CK_MAX:-unknown}); see the job summary and reports" ;;
+          2) echo "::error title=Chaos Kitten::usage, config, spec or authentication error; see the scan step log" ;;
+          3) echo "::error title=Chaos Kitten::scan ${CK_STATUS:-incomplete}: it did not complete (budget, time limit or unreachable target)" ;;
+          "") echo "::error title=Chaos Kitten::the scan did not run"; exit 1 ;;
+          *) echo "::error title=Chaos Kitten::scan exited with code ${CK_EXIT}" ;;
+        esac
+        exit "$CK_EXIT"
