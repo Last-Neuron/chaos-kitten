@@ -93,12 +93,17 @@ class CliState:
     # ------------------------------------------------------------- messages
 
     def warn(self, message: str) -> None:
-        """Print a warning line on stderr (``message`` is plain text, not markup)."""
-        self.err.print(Text.assemble(("warning: ", "yellow"), clean(message)))
+        """Print a warning line on stderr (``message`` is plain text, not markup).
+
+        Line breaks are shown as ``\\n``: messages can quote the target.
+        """
+        self.err.print(
+            Text.assemble(("warning: ", "yellow"), clean(message, single_line=True))
+        )
 
     def info(self, message: str) -> None:
-        """Print an informational line on stderr (plain text)."""
-        self.err.print(Text(clean(message), style="dim"))
+        """Print an informational line on stderr (plain text, one line)."""
+        self.err.print(Text(clean(message, single_line=True), style="dim"))
 
 
 def get_state(ctx: typer.Context | None) -> CliState:
@@ -123,7 +128,12 @@ def resolve_log_level(verbosity: int, env: Mapping[str, str]) -> int:
 
 
 class ConsoleLogHandler(logging.Handler):
-    """Write log records to a Rich console as ``level: message`` (sanitized)."""
+    """Write log records to a Rich console as ``level: message`` (sanitized).
+
+    The message is kept on one line (line breaks shown as ``\\n``): log
+    messages can quote target-controlled text, which must not start lines of
+    its own (CI logs parse some line prefixes as commands).
+    """
 
     def __init__(self, console: Console, level: int = logging.NOTSET) -> None:
         super().__init__(level)
@@ -133,7 +143,9 @@ class ConsoleLogHandler(logging.Handler):
         try:
             message = record.getMessage()
             label, style = _LEVEL_STYLES.get(record.levelno, ("log", ""))
-            text = Text.assemble((f"{label}: ", style), clean(message))
+            text = Text.assemble(
+                (f"{label}: ", style), clean(message, single_line=True)
+            )
             if record.exc_info and self.level <= logging.DEBUG:
                 text.append(
                     "\n" + clean(logging.Formatter().formatException(record.exc_info))

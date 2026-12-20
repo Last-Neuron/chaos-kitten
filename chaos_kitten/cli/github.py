@@ -14,6 +14,15 @@ Annotations are written to **stderr**: stdout is reserved for
 runner processes workflow commands on both streams. Every value is escaped
 with the toolkit's rules (``%``, CR, LF; plus ``:`` and ``,`` in properties),
 so text from the target cannot inject other workflow commands.
+
+Everything else the CLI prints can contain target-controlled text (error
+messages, titles, paths), and Rich wraps long lines, so any physical line
+could start with it. :func:`guard_std_streams` therefore routes ``stdout``
+and ``stderr`` through :class:`WorkflowCommandGuard` for the whole command:
+a line whose first non-blank characters are ``::`` (a workflow command) and
+any ``##[`` (the legacy syntax, recognised anywhere in a line) get a zero-width
+space inserted, which the runner does not treat as whitespace. Only the real
+annotations bypass it (:func:`unguarded`).
 """
 
 from __future__ import annotations
@@ -21,9 +30,10 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Final
+from typing import IO, Any, Final
 
 from chaos_kitten.cli._text import clean
 from chaos_kitten.models.common import Severity
@@ -45,14 +55,31 @@ _LEVELS: Final = {
 }
 
 
+#: Breaks a workflow-command marker: U+200B is invisible in the log and is
+#: not whitespace for the runner (``TrimStart`` keeps it).
+_BREAK: Final = "\u200b"
+#: The runner reads lines split at CR, LF or CR LF.
+_LINE_BREAKS: Final = re.compile(r"(\r\n|\r|\n)")
+_LEGACY_MARKER: Final = "##["
+#: Characters held back at a flush: they could become ``::`` / ``##[`` with
+#: the next write.
+_HOLD_BACK: Final = ":#"
+
+
 def is_github_actions(env: Mapping[str, str] | None = None) -> bool:
     environ = os.environ if env is None else env
     return environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
 
 
 def escape_data(value: str) -> str:
-    """Escape a workflow-command message (``%``, CR, LF)."""
-    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    """Escape a workflow-command message (``%``, CR, LF).
+
+    The legacy ``##[`` marker is broken as well (see
+    :func:`neutralize_workflow_commands`): an annotation line must never be
+    readable as another command.
+    """
+    escaped = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return escaped.replace(_LEGACY_MARKER, "##" + _BREAK + "[")
 
 
 def escape_property(value: str) -> str:
@@ -186,6 +213,123 @@ def emit_annotations(
     return len(written)
 
 
+def neutralize_workflow_commands(line: str, *, line_start: bool = True) -> str:
+    """``line`` (no line breaks) with every workflow-command marker broken.
+
+    ``line_start`` says whether ``line`` begins a physical line (or follows
+    only blanks on it); then a leading ``::`` after optional whitespace is
+    broken. ``##[`` is broken wherever it appears.
+    """
+    out = line.replace(_LEGACY_MARKER, "##" + _BREAK + "[")
+    if line_start:
+        body = out.lstrip()
+        if body.startswith("::"):
+            cut = len(out) - len(body)
+            out = out[:cut] + ":" + _BREAK + out[cut + 1 :]
+    return out
+
+
+class WorkflowCommandGuard:
+    """A text stream wrapper that never lets a workflow command through.
+
+    Complete lines are rewritten with :func:`neutralize_workflow_commands`
+    as they are written; a partial line is written at :meth:`flush` (a
+    prompt), except a trailing ``:`` / ``#`` that the next write could turn
+    into a marker. Every other attribute (``isatty``, ``encoding``,
+    ``fileno`` …) is the wrapped stream's.
+    """
+
+    def __init__(self, raw: IO[str]) -> None:
+        self.raw = raw
+        self._pending = ""
+        #: Whether what was already written of the current line is blank.
+        self._blank = True
+
+    def write(self, text: str) -> int:
+        pending = self._pending + text
+        # A trailing CR may be the first half of a CR LF: keep it pending.
+        end = len(pending) - 1 if pending.endswith("\r") else len(pending)
+        last = max(pending.rfind("\n", 0, end), pending.rfind("\r", 0, end))
+        self._pending = pending[last + 1 :]
+        if last >= 0:
+            self._emit(pending[: last + 1])
+        return len(text)
+
+    def _emit(self, text: str) -> None:
+        if not text:
+            return
+        parts = _LINE_BREAKS.split(text)
+        out: list[str] = []
+        for index, part in enumerate(parts):
+            if index % 2:  # a line break
+                out.append(part)
+                self._blank = True
+                continue
+            if not part:
+                continue
+            out.append(neutralize_workflow_commands(part, line_start=self._blank))
+            self._blank = self._blank and not part.strip()
+        self.raw.write("".join(out))
+
+    def flush(self) -> None:
+        pending = self._pending
+        if pending and not pending.endswith("\r"):
+            keep = len(pending) - len(pending.rstrip(_HOLD_BACK))
+            keep = min(keep, 2)
+            self._pending = pending[len(pending) - keep :] if keep else ""
+            self._emit(pending[: len(pending) - keep])
+        self.raw.flush()
+
+    def drain(self) -> None:
+        """Write everything still pending (end of output) and flush."""
+        pending, self._pending = self._pending, ""
+        self._emit(pending)
+        self.raw.flush()
+
+    def writelines(self, lines: Sequence[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.raw, name)
+
+
+def guard_std_streams() -> Callable[[], None]:
+    """Route ``sys.stdout`` / ``sys.stderr`` through :class:`WorkflowCommandGuard`.
+
+    Returns the function that drains the guards and restores the streams.
+    Rich consoles and ``logging`` resolve the streams lazily, so everything
+    printed meanwhile goes through the guards.
+    """
+    installed: list[tuple[str, IO[str], WorkflowCommandGuard]] = []
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None or isinstance(stream, WorkflowCommandGuard):
+            continue
+        guard = WorkflowCommandGuard(stream)
+        setattr(sys, name, guard)
+        installed.append((name, stream, guard))
+
+    def restore() -> None:
+        for name, stream, guard in installed:
+            try:
+                guard.drain()
+            except (OSError, ValueError):  # pragma: no cover - closed stream
+                pass
+            if getattr(sys, name, None) is guard:
+                setattr(sys, name, stream)
+
+    return restore
+
+
+def unguarded(stream: IO[str]) -> IO[str]:
+    """The stream under a :class:`WorkflowCommandGuard` (drained first), else ``stream``."""
+    if isinstance(stream, WorkflowCommandGuard):
+        stream.drain()
+        return stream.raw
+    return stream
+
+
 def append_step_summary(
     markdown: str, env: Mapping[str, str] | None = None
 ) -> Path | None:
@@ -206,14 +350,18 @@ def append_step_summary(
 
 __all__ = [
     "MAX_ANNOTATIONS",
+    "WorkflowCommandGuard",
     "annotation_level",
-    "build_annotations",
     "append_step_summary",
+    "build_annotations",
     "emit_annotations",
     "escape_data",
     "escape_property",
+    "guard_std_streams",
     "is_github_actions",
+    "neutralize_workflow_commands",
     "operation_line",
     "spec_location",
+    "unguarded",
     "workspace_relative",
 ]

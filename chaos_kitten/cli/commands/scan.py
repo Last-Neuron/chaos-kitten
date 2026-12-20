@@ -11,9 +11,10 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, Final
 
 import typer
+from typer.core import TyperCommand
 
 from chaos_kitten.cli import net
 from chaos_kitten.cli.errors import handle_errors
@@ -71,6 +72,37 @@ def _emit_json_error(message: str, exit_code: int, target: str | None) -> None:
         dumps_summary(error_summary(message, exit_code=exit_code, target=target)) + "\n"
     )
     sys.stdout.flush()
+
+
+#: Click's ``UsageError`` (typer may vendor click: found through a public subclass).
+_CLICK_USAGE_ERROR: Final[type[Exception]] = next(
+    c for c in typer.BadParameter.__mro__ if c.__name__ == "UsageError"
+)
+
+
+class JsonOutputCommand(TyperCommand):
+    """A command whose command-line usage errors honour ``--json-output``.
+
+    Click validates choices, ranges and unknown options before the command
+    body runs, so :func:`execute_scan` cannot report those errors. With
+    ``--json-output`` on the command line, the error is also printed as the
+    usual JSON object (``status: "error"``, ``exit_code: 2``) on stdout;
+    click's message on stderr and exit code 2 are unchanged.
+    """
+
+    json_flag: Final = "--json-output"
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        options = args[: args.index("--")] if "--" in args else args
+        wants_json = self.json_flag in options
+        try:
+            return super().parse_args(ctx, args)
+        except _CLICK_USAGE_ERROR as exc:
+            if wants_json:
+                describe = getattr(exc, "format_message", None)
+                message = describe() if callable(describe) else str(exc)
+                _emit_json_error(str(message), int(ExitCode.USAGE), None)
+            raise
 
 
 @handle_errors
@@ -496,4 +528,4 @@ def execute_scan(state: CliState, opts: ScanOptions, run_options: RunOptions) ->
     raise typer.Exit(int(outcome.exit_code))
 
 
-__all__ = ["check_demo_lab", "execute_scan", "scan"]
+__all__ = ["JsonOutputCommand", "check_demo_lab", "execute_scan", "scan"]

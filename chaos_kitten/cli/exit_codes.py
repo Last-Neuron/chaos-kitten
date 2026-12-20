@@ -10,7 +10,8 @@ code    name             meaning
 ``3``   ``INCOMPLETE``   the scan failed or stopped early (budget, time
                          limit, nothing to test, unreachable target, or an
                          internal error)
-``130`` ``INTERRUPTED``  Ctrl+C (partial reports are still written)
+``130`` ``INTERRUPTED``  Ctrl+C, SIGTERM or SIGHUP (``docker stop``, a CI
+                         timeout); partial reports are still written
 ======  ===============  ====================================================
 """
 

@@ -4,10 +4,13 @@
 --scan``. The engine is created through an *engine factory* (by default
 :class:`~chaos_kitten.engine.ScanEngine`), which tests replace with a fake.
 
-Ctrl+C handling: the first Ctrl+C asks the engine to cancel; it stops
-sending, keeps everything found so far and returns a ``CANCELLED`` result,
-whose reports are still written (exit code 130). A second Ctrl+C abandons the
-scan immediately.
+Interruptions: the first Ctrl+C (``SIGINT``), ``SIGTERM`` (``docker stop``,
+Kubernetes, ``timeout``, a cancelled CI job) or ``SIGHUP`` asks the engine to
+cancel; it stops sending, keeps everything found so far and returns a
+``CANCELLED`` result, whose reports and ``--json-output`` summary are still
+written (exit code 130). A second signal abandons the scan immediately. The
+handlers exist only while the scan runs; Windows has no asyncio signal
+handlers, so only Ctrl+C (``KeyboardInterrupt``) is handled there.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from chaos_kitten.cli.github import (
     append_step_summary,
     emit_annotations,
     is_github_actions,
+    unguarded,
 )
 from chaos_kitten.cli.interactive import InteractiveInterceptor
 from chaos_kitten.cli.options import (
@@ -56,6 +60,12 @@ logger = logging.getLogger(__name__)
 
 #: Stable report file names (``<output>/chaos-kitten-report.<ext>``): a CI contract.
 REPORT_BASENAME: Final = "chaos-kitten-report"
+#: Signals that interrupt a scan gracefully (where the platform has them).
+INTERRUPT_SIGNALS: Final = tuple(
+    getattr(signal, name)
+    for name in ("SIGINT", "SIGTERM", "SIGHUP")
+    if hasattr(signal, name)
+)
 _MAX_SPEC_TEXT: Final = 10 * 1024 * 1024
 
 
@@ -261,40 +271,52 @@ class ScanRunner:
     async def _run_engine(self, engine: EngineLike) -> ScanResult:
         loop = asyncio.get_running_loop()
         main_task = asyncio.current_task()
-        installed = False
 
-        def on_interrupt() -> None:
+        def on_interrupt(signum: int) -> None:
+            name = "Ctrl+C" if signum == signal.SIGINT else signal.Signals(signum).name
             if self.interrupted:
                 self.state.err.print(
-                    Text("Second Ctrl+C: abandoning the scan.", style="bold red")
+                    Text(f"Second {name}: abandoning the scan.", style="bold red")
                 )
                 if main_task is not None:
                     main_task.cancel()
                 return
             self.interrupted = True
+            again = "Ctrl+C" if signum == signal.SIGINT else "signal"
             self.state.err.print(
                 Text(
-                    "Interrupted: the kitten is wrapping up and writing partial reports "
-                    "(Ctrl+C again to abandon).",
+                    f"Interrupted ({name}): the kitten is wrapping up and writing "
+                    f"partial reports ({again} again to abandon).",
                     style="yellow",
                 )
             )
             engine.cancel()
 
-        try:
-            loop.add_signal_handler(signal.SIGINT, on_interrupt)
-            installed = True
-        except (
-            NotImplementedError,
-            RuntimeError,
-            ValueError,
-        ):  # Windows, non-main thread
-            installed = False
+        # Remember the previous handlers: remove_signal_handler() would reset
+        # them to the defaults, not to what the embedding program installed.
+        installed: dict[int, Any] = {}
+        for signum in INTERRUPT_SIGNALS:
+            try:
+                previous = signal.getsignal(signum)
+                loop.add_signal_handler(signum, on_interrupt, int(signum))
+            except (
+                NotImplementedError,
+                RuntimeError,
+                ValueError,
+                OSError,
+            ):  # Windows, non-main thread
+                continue
+            installed[int(signum)] = previous
         try:
             return await engine.run()
         finally:
-            if installed:
-                loop.remove_signal_handler(signal.SIGINT)
+            for signum, previous in installed.items():
+                loop.remove_signal_handler(signum)
+                if previous is not None:
+                    try:
+                        signal.signal(signum, previous)
+                    except (ValueError, OSError, TypeError):  # pragma: no cover
+                        pass
 
     def execute(self) -> ScanOutcome:
         """Run the scan and produce every output; returns the outcome (does not exit)."""
@@ -376,7 +398,8 @@ class ScanRunner:
     def _github(self, result: ScanResult) -> None:
         if not is_github_actions(self.env):
             return
-        emit_annotations(result, sys.stderr, self.env)
+        # The only workflow commands the scan prints: past the output guard.
+        emit_annotations(result, unguarded(sys.stderr), self.env)
         if not self.options.github_summary:
             return
         try:
@@ -438,6 +461,7 @@ def run_scan(
 
 __all__ = [
     "ENGINE_FACTORY",
+    "INTERRUPT_SIGNALS",
     "REPORT_BASENAME",
     "EngineFactory",
     "EngineLike",

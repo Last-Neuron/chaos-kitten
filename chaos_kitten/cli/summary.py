@@ -120,8 +120,14 @@ def error_summary(
 
 
 def dumps_summary(summary: Mapping[str, Any]) -> str:
-    """One line of JSON (no newline inside), as the CI contract requires."""
-    return json.dumps(summary, ensure_ascii=False, separators=(",", ":"), default=str)
+    """One line of JSON (no newline inside), as the CI contract requires.
+
+    ``##[`` (a legacy GitHub Actions workflow command, recognised anywhere in
+    a log line) can only occur inside a JSON string: its ``[`` is written as
+    ``\\u005b``, so the line is inert in a CI log and decodes to the same text.
+    """
+    text = json.dumps(summary, ensure_ascii=False, separators=(",", ":"), default=str)
+    return text.replace("##[", "##\\u005b")
 
 
 _VERDICTS = {
@@ -209,7 +215,9 @@ def render_summary(
         )
         console.print(findings_table(result.findings, limit=limit, title=title))
     for error in result.errors[:10]:
-        console.print(Text.assemble(("error: ", "bold red"), clean(error, 500)))
+        console.print(
+            Text.assemble(("error: ", "bold red"), clean(error, 500, single_line=True))
+        )
     if len(result.errors) > 10:
         console.print(
             Text(f"... and {len(result.errors) - 10} more error(s)", style="red")

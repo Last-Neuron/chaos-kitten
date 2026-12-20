@@ -16,8 +16,9 @@ from chaos_kitten.cli.commands.doctor import doctor
 from chaos_kitten.cli.commands.init import init
 from chaos_kitten.cli.commands.mcp import mcp
 from chaos_kitten.cli.commands.report import report
-from chaos_kitten.cli.commands.scan import scan
+from chaos_kitten.cli.commands.scan import JsonOutputCommand, scan
 from chaos_kitten.cli.commands.serve import serve
+from chaos_kitten.cli.github import guard_std_streams, is_github_actions
 from chaos_kitten.cli.state import CliState, get_state
 
 HELP = """\
@@ -33,6 +34,9 @@ explicitly authorised to test.
 """
 
 EPILOG = "Docs: https://github.com/Last-Neuron/chaos-kitten/tree/main/docs"
+
+#: Commands whose stdout is a protocol (MCP over stdio): never rewritten.
+UNGUARDED_COMMANDS = frozenset({"mcp"})
 
 app = typer.Typer(
     name="chaos-kitten",
@@ -87,6 +91,9 @@ def main_callback(
     ] = False,
 ) -> None:
     """Global options (apply to every command)."""
+    if is_github_actions() and ctx.invoked_subcommand not in UNGUARDED_COMMANDS:
+        # Target-controlled text must never become a workflow command.
+        ctx.call_on_close(guard_std_streams())
     ctx.obj = CliState.create(verbosity=verbose, no_color=no_color)
 
 
@@ -96,7 +103,7 @@ def version_command(ctx: typer.Context) -> None:
     get_state(ctx).out.print(version_text(), highlight=False)
 
 
-app.command("scan")(scan)
+app.command("scan", cls=JsonOutputCommand)(scan)
 app.command("init")(init)
 app.add_typer(profiles_cmd.app, name="profiles")
 app.command("report")(report)

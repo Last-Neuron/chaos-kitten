@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Callable
+import os
+import signal
+import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +186,106 @@ def test_engine_interrupt_with_partial_result_writes_reports(
     assert Path("out/chaos-kitten-report.json").is_file()
 
 
+class _SignalledEngine:
+    """Sends ``signum`` to its own process mid-scan, like ``docker stop`` does."""
+
+    def __init__(self, signum: int, *, times: int = 1) -> None:
+        self.signum = signum
+        self.times = times
+        self.cancelled = False
+        self.result: ScanResult | None = None
+        self.scan_id = "20261213-101500-abc123"
+
+    async def run(self) -> ScanResult:
+        for _ in range(self.times):
+            os.kill(os.getpid(), self.signum)
+            await asyncio.sleep(0.05)
+        for _ in range(200):  # the CLI must cancel us
+            if self.cancelled and self.times == 1:
+                self.result = make_result(
+                    status=ScanStatus.CANCELLED, findings=[make_finding()]
+                )
+                return self.result
+            await asyncio.sleep(0.01)
+        raise AssertionError("the signal did not cancel the scan")
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+def _signal_names() -> list[str]:
+    return [signal.Signals(s).name for s in runner_module.INTERRUPT_SIGNALS]
+
+
+@pytest.fixture()
+def caught() -> Iterator[list[int]]:
+    """Python-level handlers for the interrupt signals: a safety net (a signal
+    the CLI failed to handle must not kill the test run) and a witness."""
+    received: list[int] = []
+    names = ("SIGINT", "SIGTERM", "SIGHUP")
+    previous = {
+        signum: signal.signal(signum, lambda s, f: received.append(s))
+        for signum in (getattr(signal, n) for n in names if hasattr(signal, n))
+    }
+    try:
+        yield received
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+_POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32", reason="signals are delivered differently on Windows"
+)
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("name", _signal_names())
+def test_termination_signals_end_the_scan_gracefully(
+    cli: Cli,
+    monkeypatch: pytest.MonkeyPatch,
+    caught: list[int],
+    name: str,
+) -> None:
+    """docker stop / CI timeouts send SIGTERM: same path as Ctrl+C."""
+    signum = signal.Signals[name]
+    handler_before = signal.getsignal(signum)
+    engines: list[_SignalledEngine] = []
+
+    def factory(config: Any, **kwargs: Any) -> _SignalledEngine:
+        engines.append(_SignalledEngine(signum))
+        return engines[-1]
+
+    monkeypatch.setattr(runner_module, "ENGINE_FACTORY", factory)
+    result = _scan(cli, "--json-output", "-o", "out", "-f", "json")
+    assert result.exit_code == ExitCode.INTERRUPTED, result.stderr
+    assert engines[0].cancelled
+    summary = json.loads(result.stdout)
+    assert summary["status"] == "cancelled"
+    assert summary["exit_code"] == 130
+    assert summary["findings"] == 1
+    assert Path("out/chaos-kitten-report.json").is_file()  # partial report
+    assert f"Interrupted ({'Ctrl+C' if name == 'SIGINT' else name})" in result.stderr
+    assert caught == []  # handled by the CLI, not by the previous handler
+    assert signal.getsignal(signum) is handler_before  # handler restored
+
+
+@_POSIX_ONLY
+def test_second_termination_signal_abandons_the_scan(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch, caught: list[int]
+) -> None:
+    monkeypatch.setattr(
+        runner_module,
+        "ENGINE_FACTORY",
+        lambda config, **kwargs: _SignalledEngine(signal.SIGTERM, times=2),
+    )
+    result = _scan(cli, "--json-output")
+    assert result.exit_code == 130
+    assert json.loads(result.stdout)["exit_code"] == 130
+    assert "Second SIGTERM: abandoning the scan." in result.stderr
+    assert caught == []
+
+
 # ------------------------------------------------------------------ JSON output
 
 
@@ -223,6 +327,45 @@ def test_json_output_on_config_error(cli: Cli) -> None:
     assert summary["exit_code"] == 2
     assert "No target configured" in summary["errors"][0]
     assert "chaos-kitten init" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "mentions"),
+    [
+        (("--intensity", "extreme"), "extreme"),
+        (("--fuzz-level", "9"), "--fuzz-level"),
+        (("--max-requests", "0"), "--max-requests"),
+        (("--bogus",), "--bogus"),
+        (("--fail-on",), "--fail-on"),  # missing value
+    ],
+)
+def test_json_output_on_usage_errors(
+    cli: Cli,
+    fake_engine: Callable[..., Any],
+    args: tuple[str, ...],
+    mentions: str,
+) -> None:
+    """Click rejects these before the command runs: still one JSON object."""
+    recorder = fake_engine(make_result())
+    result = _scan(cli, "--json-output", *args)
+    assert result.exit_code == ExitCode.USAGE
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1, result.stdout
+    summary = json.loads(lines[0])
+    assert set(SUMMARY_KEYS) <= set(summary)
+    assert summary["status"] == "error"
+    assert summary["exit_code"] == 2
+    assert summary["failure"] == "usage"
+    assert mentions in summary["errors"][0]
+    assert mentions in result.stderr  # click's own message is unchanged
+    assert recorder.engines == []
+
+
+def test_usage_errors_without_json_output_keep_stdout_empty(cli: Cli) -> None:
+    result = _scan(cli, "--intensity", "extreme")
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "extreme" in result.stderr
 
 
 def test_quiet_prints_one_line(cli: Cli, fake_engine: Callable[..., Any]) -> None:

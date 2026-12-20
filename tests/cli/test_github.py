@@ -3,27 +3,35 @@
 from __future__ import annotations
 
 import io
+import json
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from typer.testing import Result
 
+from chaos_kitten.cli.exit_codes import ExitCode
 from chaos_kitten.cli.github import (
     MAX_ANNOTATIONS,
+    WorkflowCommandGuard,
     annotation_level,
     append_step_summary,
     build_annotations,
     emit_annotations,
     escape_data,
     escape_property,
+    guard_std_streams,
     is_github_actions,
+    neutralize_workflow_commands,
     operation_line,
     spec_location,
     workspace_relative,
 )
 from chaos_kitten.models.common import Severity
+from chaos_kitten.models.scan import ScanStatus
 from tests.cli._support import TARGET, make_finding, make_result
 
 Cli = Callable[..., Result]
@@ -47,6 +55,9 @@ paths:
 def test_escaping() -> None:
     assert escape_data("100% done\r\nnext") == "100%25 done%0D%0Anext"
     assert escape_property("a:b,c%\n") == "a%3Ab%2Cc%25%0A"
+    # the legacy marker is broken inside annotations too
+    assert "##[" not in escape_data("x ##[group]y")
+    assert escape_data("x ##[group]y").replace("\u200b", "") == "x ##[group]y"
 
 
 def test_levels() -> None:
@@ -220,3 +231,137 @@ def test_no_annotations_outside_github(
     fake_engine(make_result(findings=[make_finding()]))
     result = cli("scan", "-t", TARGET, "--no-llm", "--quiet")
     assert "::error" not in result.stderr
+
+
+# ------------------------------------------- workflow-command injection guard
+
+
+def _command_lines(text: str) -> list[str]:
+    """Lines the Actions runner would treat as workflow commands."""
+    return [
+        line
+        for line in re.split(r"\r\n|\r|\n", text)
+        if line.lstrip().startswith("::") or "##[" in line
+    ]
+
+
+def test_neutralize_workflow_commands() -> None:
+    for line in (
+        "::error title=x::pwned",
+        "   ::stop-commands::deadbeef",
+        "\t::warning::x",
+        "::",
+        "see ##[error]legacy",
+        "##[group]x",
+    ):
+        out = neutralize_workflow_commands(line)
+        assert _command_lines(out) == [], out
+        assert out.replace("\u200b", "") == line  # nothing but the break added
+    for line in ("plain text", "a :: b", "x::y", ":", "# heading", "##"):
+        assert neutralize_workflow_commands(line) == line
+    # mid-line: only the legacy marker is special
+    assert neutralize_workflow_commands("::x", line_start=False) == "::x"
+
+
+def test_guard_rewrites_lines_split_across_writes() -> None:
+    raw = io.StringIO()
+    guard = WorkflowCommandGuard(raw)  # type: ignore[arg-type]
+    for chunk in (
+        "ok line\n",
+        ":",
+        ":error::split\n",
+        "  #",
+        "#[warning]legacy\r",
+        "\n::notice::after crlf\r",
+        "::debug::after cr\n",
+        "text then ",
+        "::not a command\n",
+        "prompt> ",
+    ):
+        guard.write(chunk)
+    guard.flush()
+    assert raw.getvalue().endswith("prompt> ")  # flush writes a partial line
+    guard.write(":")
+    guard.flush()  # a trailing ':' could still start a command: held back
+    assert raw.getvalue().endswith("prompt> ")
+    guard.write(":x\n:")
+    guard.drain()
+    text = raw.getvalue()
+    assert _command_lines(text) == [], text
+    assert text.replace("\u200b", "") == (
+        "ok line\n::error::split\n  ##[warning]legacy\r\n::notice::after crlf\r"
+        "::debug::after cr\ntext then ::not a command\nprompt> ::x\n:"
+    )
+    assert "text then ::not a command" in text  # mid-line text is untouched
+
+
+def test_guard_std_streams_restores_the_streams() -> None:
+    before = (sys.stdout, sys.stderr)
+    restore = guard_std_streams()
+    try:
+        assert isinstance(sys.stdout, WorkflowCommandGuard)
+        assert isinstance(sys.stderr, WorkflowCommandGuard)
+        assert guard_std_streams  # nested calls do not double-wrap
+        nested = guard_std_streams()
+        nested()
+        assert isinstance(sys.stdout, WorkflowCommandGuard)
+    finally:
+        restore()
+    assert (sys.stdout, sys.stderr) == before
+
+
+#: Target-controlled text: a server error message, a wrapped long line, a title.
+_INJECTED_ERROR = (
+    "MCP server said: boom\n::error title=INJECTED::pwned\r::stop-commands::deadbeef"
+)
+_WRAPPED_ERROR = "x" * 185 + " ::warning::wrapped by the console ##[error]legacy"
+
+
+def _assert_no_injected_commands(text: str) -> None:
+    for line in _command_lines(text):
+        # only the real annotations remain, with every value escaped
+        assert line.startswith(("::error ", "::warning ", "::notice ")), line
+        assert "title=Chaos Kitten%3A" in line, line
+        assert "##[" not in line
+
+
+@pytest.mark.parametrize(
+    "extra", [(), ("--quiet", "--json-output"), ("--json-output",)]
+)
+def test_target_text_cannot_issue_workflow_commands(
+    cli: Cli,
+    fake_engine: Callable[..., Any],
+    tmp_path: Path,
+    extra: tuple[str, ...],
+) -> None:
+    evil = make_finding(Severity.HIGH, title="T\n::error::from a title ##[group]x")
+    fake_engine(
+        make_result(
+            status=ScanStatus.INCOMPLETE,
+            findings=[evil],
+            errors=[_INJECTED_ERROR, _WRAPPED_ERROR],
+        )
+    )
+    env = _github_env(tmp_path)
+    result = cli("scan", "-t", TARGET, "--no-llm", *extra, env=env)
+    assert result.exit_code == ExitCode.INCOMPLETE, result.stderr
+    _assert_no_injected_commands(result.stdout)
+    _assert_no_injected_commands(result.stderr)
+    assert "INJECTED" in result.stdout + result.stderr  # shown, not executed
+    assert "::error " in result.stderr  # the real annotation is still printed
+    if "--json-output" in extra:
+        lines = result.stdout.splitlines()
+        assert len(lines) == 1, result.stdout
+        summary = json.loads(lines[0])
+        assert summary["status"] == "incomplete"
+        # the JSON keeps the exact text (escaped, not altered by the guard)
+        assert summary["errors"] == [_INJECTED_ERROR, _WRAPPED_ERROR]
+        assert "\u200b" not in result.stdout
+
+
+def test_streams_are_left_alone_outside_github(
+    cli: Cli, fake_engine: Callable[..., Any]
+) -> None:
+    fake_engine(make_result(errors=[_INJECTED_ERROR]))
+    result = cli("scan", "-t", TARGET, "--no-llm")
+    assert "\u200b" not in result.stdout + result.stderr
