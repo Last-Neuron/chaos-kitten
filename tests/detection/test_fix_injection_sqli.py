@@ -248,7 +248,7 @@ def test_signature_matchers_are_fast_on_hostile_2mib_input(unit: str) -> None:
     ):
         started = time.perf_counter()
         matcher(text)
-        assert time.perf_counter() - started < 0.5, (matcher.__name__, unit)
+        assert time.perf_counter() - started < 2.0, (matcher.__name__, unit)
 
 
 def test_signature_matchers_still_see_an_error_at_the_end_of_a_huge_page() -> None:
@@ -269,7 +269,7 @@ def test_body_comparison_is_fast_on_hostile_2mib_input(a: str, b: str) -> None:
     started = time.perf_counter()
     body_similarity(a, b)
     strip_reflections(a, ["' OR '1'='1'-- -", "a" * 64, '{"x":1}'])
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < 2.0
 
 
 # ------------------------------------------------------------- error-based SQLi

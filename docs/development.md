@@ -71,8 +71,13 @@ pytest -m "not e2e and not slow"
 
 Rules for tests:
 
-- **No real network.** Use `httpx.MockTransport` or `respx` for HTTP, and the
-  lab on `127.0.0.1` for end-to-end tests.
+- **No real network.** Use `httpx.MockTransport` or `httpx.ASGITransport` for HTTP,
+  and the lab on `127.0.0.1` for end-to-end tests. `tests/conftest.py` blocks
+  connections to non-loopback addresses (opt out with `@pytest.mark.network`).
+- Every test gets its own `CHAOS_KITTEN_HOME`; LLM keys, `CHAOS_KITTEN_*` and
+  `GITHUB_*` variables are removed from the environment.
+- Bound the time of hostile-input tests with the `assert_fast` fixture, not
+  your own `time.perf_counter()` arithmetic.
 - Use `tmp_path`; never write into the repository.
 - Every test file must pass on its own and in any order.
 - **No real targets or secrets.** Use `example.com` hosts and obviously fake

@@ -58,9 +58,12 @@ jobs:
         run: python scripts/check_benchmark.py --self-test
       - name: Built-in attack profiles are valid
         run: chaos-kitten profiles validate chaos_kitten/profiles/builtin
-      - name: No links to the old repository locations
+      - name: Repository links use the canonical owner
         run: |
-          if git grep -nIE '(mdhaarishussain|Apertre)/chaos-kitten' -- . ':!CHANGELOG.md'; then
+          # Every <owner>/chaos-kitten GitHub link (repo, raw files, badges) must
+          # point at Last-Neuron/chaos-kitten.
+          if git grep -nIoE '(github\.com/|githubusercontent\.com/|github/stars/|repo=)[A-Za-z0-9_.-]+/chaos-kitten' -- . ':!CHANGELOG.md' \
+              | grep -vE '[/=]Last-Neuron/chaos-kitten'; then
             echo "::error::replace old repository URLs with Last-Neuron/chaos-kitten"
             exit 1
           fi
@@ -97,7 +100,12 @@ jobs:
         run: uv pip install -e ".[${EXTRAS}]"
         shell: bash
       - name: pytest
-        run: python -m pytest -q -p no:cacheprovider --cov=chaos_kitten --cov-report=xml --cov-report=term
+        env:
+          # Coverage floor for the full install (measured 90% on Linux, 2026-12). The
+          # core-only job skips the optional-extras tests, so it has no floor.
+          COV_FAIL_UNDER: ${{ matrix.extras == 'dev' && '0' || '85' }}
+        run: python -m pytest -q -p no:cacheprovider --cov=chaos_kitten --cov-report=xml --cov-report=term --cov-fail-under="$COV_FAIL_UNDER"
+        shell: bash
       - name: Upload coverage
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.extras != 'dev' }}
         uses: actions/upload-artifact@v4

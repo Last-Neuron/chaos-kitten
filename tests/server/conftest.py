@@ -1,4 +1,8 @@
-"""Fixtures for the server tests: an app with a fake engine, a client, a fake dashboard build."""
+"""Fixtures for the server tests: an app with a fake engine, a client, a fake dashboard build.
+
+Environment isolation (no LLM keys or ``CHAOS_KITTEN_*`` settings, a private
+``CHAOS_KITTEN_HOME``) comes from the suite-wide ``tests/conftest.py``.
+"""
 
 from __future__ import annotations
 
@@ -19,21 +23,6 @@ from tests.server._support import SPEC_TEXT, TARGET, FakeEngineFactory, no_llm
 
 BASE_URL = "http://127.0.0.1:8484"
 TOKEN = "test-token-0123456789"
-
-
-@pytest.fixture(autouse=True)
-def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """No developer settings may leak into the tests."""
-    for name in (
-        "CHAOS_KITTEN_DEV",
-        "CHAOS_KITTEN_SERVER_TOKEN",
-        "CHAOS_KITTEN_PORT",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "OPENAI_API_KEY",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("CHAOS_KITTEN_HOME", str(tmp_path / "home-should-not-be-used"))
 
 
 @pytest.fixture

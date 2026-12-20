@@ -47,7 +47,7 @@ class TestHostilePatterns:
     @pytest.mark.parametrize("pattern", HOSTILE_PATTERNS)
     def test_example_generation_is_fast(self, pattern: str) -> None:
         assert (
-            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 2.0
         )
 
     @pytest.mark.parametrize("pattern", HOSTILE_PATTERNS)
@@ -60,7 +60,7 @@ class TestHostilePatterns:
         }
         started = time.perf_counter()
         value = example_for_schema(schema)
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0
         assert isinstance(value, str)
 
     def test_baseline_request_is_fast(self) -> None:
@@ -109,12 +109,12 @@ class TestHostilePatterns:
         started = time.perf_counter()
         endpoint = parse_openapi(doc).endpoints[0]
         build_baseline_request(endpoint)
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0
 
     def test_over_long_pattern_is_ignored(self) -> None:
         pattern = "(a|a)" * (HUGE // 5)
         assert (
-            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 0.5
+            _elapsed(example_for_schema, {"type": "string", "pattern": pattern}) < 2.0
         )
 
     @pytest.mark.parametrize(

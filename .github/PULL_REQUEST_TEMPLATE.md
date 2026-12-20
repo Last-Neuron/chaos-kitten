@@ -16,7 +16,7 @@
 ## Checklist
 
 - [ ] `make check` passes (ruff, mypy, pytest)
-- [ ] Tests added or updated for the change (no real network: use `httpx.MockTransport` / `respx`)
+- [ ] Tests added or updated for the change (no real network: use `httpx.MockTransport` or a server on 127.0.0.1)
 - [ ] Detection changes: `make test-e2e` still passes the demo-lab benchmark, and no new findings on the lab's safe endpoints
 - [ ] New or changed profiles: `chaos-kitten profiles validate <dir>` passes; payloads are non-destructive or marked `destructive: true`
 - [ ] Docs updated (`docs/`, README, `examples/`) and a `CHANGELOG.md` entry under the pending release

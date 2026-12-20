@@ -10,8 +10,6 @@ paths-ignore:
   - examples/demo_api
   # Tests and fixtures deliberately contain payloads, fake secrets and hostile input.
   - tests
-  # Legacy 0.x attack profiles (removed in 1.0).
-  - toys
   # Generated / third-party output.
   - chaos_kitten/server/static
   - "**/node_modules"

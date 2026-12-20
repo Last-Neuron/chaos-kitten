@@ -1,189 +1,250 @@
-import importlib.util
+"""Suite-wide fixtures: a hermetic environment, a network guard and ``assert_fast``.
+
+Every test runs
+
+* with its own data directory (``CHAOS_KITTEN_HOME`` under ``tmp_path``) and
+  without the developer's or the CI runner's LLM keys, Chaos Kitten settings,
+  GitHub Actions variables, proxies and colour switches;
+* with outbound networking blocked: connecting a socket to anything but
+  loopback (``127.0.0.0/8``, ``::1``, ``localhost``) or a Unix socket fails the
+  test, even when the code under test swallows the error. A test that really
+  needs the network opts out with ``@pytest.mark.network``.
+
+Regression tests that bound how long hostile input takes (ReDoS, quadratic
+parsing, alias bombs ...) use the ``assert_fast`` fixture and the ``perf``
+marker instead of their own ``time.perf_counter()`` arithmetic.
+
+Area conftests (``tests/<area>/conftest.py``) add their own fixtures on top.
+"""
+
+from __future__ import annotations
+
+import inspect
+import ipaddress
+import math
 import os
-import sys
-from unittest.mock import MagicMock
+import socket
+import threading
+import time
+from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-# Mock langgraph if not installed
-if importlib.util.find_spec("langgraph") is None:
-    mock_langgraph = MagicMock()
-    sys.modules["langgraph"] = mock_langgraph
-    sys.modules["langgraph.prebuilt"] = MagicMock()
-    sys.modules["langgraph.graph"] = MagicMock()
-    sys.modules["langgraph.graph.message"] = MagicMock()
+# ------------------------------------------------------------------ environment
 
-# Mock langchain libraries if not installed
-if importlib.util.find_spec("langchain_openai") is None:
-    sys.modules["langchain_openai"] = MagicMock()
-    sys.modules["langchain_openai.chat_models"] = MagicMock()
+#: Variables removed by prefix: app settings, GitHub Actions and runner state.
+ENV_PREFIXES = ("CHAOS_KITTEN_", "GITHUB_", "RUNNER_")
 
-if importlib.util.find_spec("langchain_anthropic") is None:
-    sys.modules["langchain_anthropic"] = MagicMock()
-
-if importlib.util.find_spec("langchain_ollama") is None:
-    sys.modules["langchain_ollama"] = MagicMock()
-
-if importlib.util.find_spec("langchain_core") is None:
-    sys.modules["langchain_core"] = MagicMock()
-    sys.modules["langchain_core.messages"] = MagicMock()
-    sys.modules["langchain_core.prompts"] = MagicMock()
-    sys.modules["langchain_core.output_parsers"] = MagicMock()
-    sys.modules["langchain_core.runnables"] = MagicMock()
-
-# Re-import essential modules required later
-import json
-import subprocess
-import time
-from unittest.mock import patch
-
-import yaml
-
-# Path definitions
-DEMO_APP_PATH = os.path.join("examples", "demo_api", "app.py")
-SAMPLE_OPENAPI_PATH = os.path.join("examples", "sample_openapi.json")
-DEMO_PORT = 5002
-DEMO_URL = f"http://localhost:{DEMO_PORT}"
+#: Variables removed by name.
+ENV_NAMES = (
+    # LLM providers: a real key must never turn an offline test into an API call.
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_ORG_ID",
+    "OPENAI_PROJECT_ID",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_HOST",
+    # Colour: normalised to "not set" (pytest captures output, so no colour).
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "CLICOLOR_FORCE",
+    "TTY_COMPATIBLE",
+    "TTY_INTERACTIVE",
+    # Proxies: loopback test servers must be reached directly.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+)
 
 
-@pytest.fixture(scope="session")
-def demo_api_server():
-    """Start the demo API server for integration tests."""
-    if not os.path.exists(DEMO_APP_PATH):
-        pytest.skip(f"Demo app not found at {DEMO_APP_PATH}")
-    # Imported lazily: `requests` is not a dependency of Chaos Kitten 1.0, and a
-    # module-level import here broke collection of the whole suite on a clean
-    # `pip install -e ".[dev]"` (only the legacy tests use this fixture).
-    requests = pytest.importorskip("requests")
+@pytest.fixture(autouse=True)
+def _hermetic_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Strip host settings from ``os.environ`` and give the test its own data dir."""
+    for name in list(os.environ):
+        if name.startswith(ENV_PREFIXES) or name in ENV_NAMES:
+            monkeypatch.delenv(name, raising=False)
+    home = tmp_path / "chaos-kitten-home"
+    monkeypatch.setenv("CHAOS_KITTEN_HOME", str(home))
+    return home
 
-    # Check port availability or existing server
+
+# ---------------------------------------------------------------- network guard
+
+
+class NetworkAccessBlocked(OSError):
+    """Raised when a test connects to a non-loopback address."""
+
+
+def is_loopback_host(host: object) -> bool:
+    """Whether ``host`` (an IP literal or ``localhost``) is a loopback address."""
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if not isinstance(host, str):
+        return False
+    name = host.strip().strip("[]").split("%", 1)[0].rstrip(".").lower()
+    if name == "localhost":
+        return True
     try:
-        requests.get(f"{DEMO_URL}/api/health", timeout=1)
-        # Verify if we should use existing or fail?
-        # For CI, assume clean state. Local dev might leave it running.
-        # We'll just use it if it's there.
-    except Exception:
-        # Start server
-        env = os.environ.copy()
-        env["FLASK_APP"] = DEMO_APP_PATH
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
 
-        process = subprocess.Popen(
-            [sys.executable, "-m", "flask", "run", "--port", str(DEMO_PORT)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=env,
+
+_INET_FAMILIES = frozenset({socket.AF_INET, socket.AF_INET6})
+
+
+class NetworkGuard:
+    """Blocks and records socket connections to non-loopback addresses."""
+
+    def __init__(self) -> None:
+        self.allowed = False
+        self._violations: list[str] = []
+        self._lock = threading.Lock()
+
+    def check(self, api: str, family: int | None, address: Any) -> None:
+        if self.allowed:
+            return
+        if family is not None and family not in _INET_FAMILIES:
+            return  # Unix sockets, netlink, ...: not the network
+        host = address[0] if isinstance(address, tuple) and address else address
+        if is_loopback_host(host):
+            return
+        message = (
+            f"{api}({address!r}): tests must not reach the network. Use "
+            "httpx.MockTransport / httpx.ASGITransport or a server on 127.0.0.1, "
+            "or mark the test with @pytest.mark.network."
         )
+        with self._lock:
+            self._violations.append(message)
+        raise NetworkAccessBlocked(message)
 
-        # Wait for start
-        started = False
-        for _ in range(40):  # 20 seconds
-            try:
-                requests.get(f"{DEMO_URL}/api/health", timeout=0.5)
-                started = True
-                break
-            except Exception:
-                time.sleep(0.5)
-
-        if not started:
-            process.terminate()
-            stdout, stderr = process.communicate()
-            pytest.fail(f"Failed to start demo API:\n{stderr}")
-
-        yield DEMO_URL
-
-        # Cleanup
-        if sys.platform == "win32":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            process.terminate()
-            process.wait()
-    else:
-        # Server was already running
-        yield DEMO_URL
+    def take_violations(self) -> list[str]:
+        with self._lock:
+            found, self._violations = self._violations, []
+        return found
 
 
-@pytest.fixture
-def mock_llm_client():
-    """Mocks the LLM to return valid JSON attack plans."""
-    mock_llm = MagicMock()
+@pytest.fixture(scope="session", autouse=True)
+def _network_guard() -> Iterator[NetworkGuard]:
+    """Patch the socket layer once per session (covers threads and asyncio)."""
+    guard = NetworkGuard()
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create_connection = socket.create_connection
 
-    # Mock message structure
-    mock_message = MagicMock()
-    # Default plan: generic SQLi
-    mock_message.content = json.dumps(
-        [
-            {
-                "type": "sql_injection",
-                "name": "SQL Injection Basic",
-                "description": "Standard SQL injection test",
-                "payload": "' OR 1=1 --",
-                "target_param": "username",
-                "priority": "high",
-                "method": "POST",
-                "field": "username",
-                "location": "body",
-                "expected_indicators": {
-                    "status_codes": [500],
-                    "response_contains": ["SQL syntax"],
-                },
-            }
-        ]
+    def connect(self: socket.socket, address: Any) -> None:
+        guard.check("socket.connect", self.family, address)
+        real_connect(self, address)
+
+    def connect_ex(self: socket.socket, address: Any) -> int:
+        guard.check("socket.connect_ex", self.family, address)
+        return real_connect_ex(self, address)
+
+    def create_connection(address: Any, *args: Any, **kwargs: Any) -> socket.socket:
+        guard.check("socket.create_connection", None, address)
+        return real_create_connection(address, *args, **kwargs)
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(socket.socket, "connect", connect)
+    patch.setattr(socket.socket, "connect_ex", connect_ex)
+    patch.setattr(socket, "create_connection", create_connection)
+    try:
+        yield guard
+    finally:
+        patch.undo()
+
+
+@pytest.fixture(autouse=True)
+def _no_network(
+    request: pytest.FixtureRequest, _network_guard: NetworkGuard
+) -> Iterator[None]:
+    """Fail the test if it (or a fixture it uses) tried to leave loopback."""
+    _network_guard.allowed = request.node.get_closest_marker("network") is not None
+    try:
+        yield
+    finally:
+        _network_guard.allowed = False
+        violations = _network_guard.take_violations()
+        if violations:
+            pytest.fail("\n".join(violations), pytrace=False)
+
+
+# ------------------------------------------------------------------ assert_fast
+
+#: Default time budget for hostile input. Linear work on a few MiB takes
+#: milliseconds; catastrophic backtracking or a blow-up takes seconds to
+#: minutes, so 2 s keeps the protection without flaking on loaded CI runners.
+FAST_BUDGET_S = 2.0
+FAST_RUNS = 3
+
+
+def _fail_slow(best: float, budget: float, runs: int, label: str) -> None:
+    pytest.fail(
+        f"{label} took {best:.2f}s at best over {runs} runs (budget {budget:.1f}s)",
+        pytrace=True,
     )
-    mock_llm.invoke.return_value = mock_message
-
-    # Patch the AttackPlanner to use our mock
-    # Note: We patch where the class is IMPORTED or DEFINED
-    with patch(
-        "chaos_kitten.brain.attack_planner.AttackPlanner._init_llm",
-        return_value=mock_llm,
-    ):
-        yield mock_llm
 
 
-@pytest.fixture
-def sample_scan_results():
-    """Returns mock scan results for reporter tests."""
-    return {
-        "vulnerabilities": [
-            {
-                "type": "sql_injection",
-                "title": "SQL Injection in Login",
-                "description": "The login endpoint is vulnerable to SQLi.",
-                "severity": "critical",
-                "endpoint": "/api/login",
-                "payload": "' OR 1=1 --",
-                "evidence": "SQL syntax error in response",
-                "remediation": "Use parameterized queries.",
-                "proof_of_concept": "curl -X POST ...",
-                "id": "vuln_1",
-            },
-            {
-                "type": "xss",
-                "title": "Reflected XSS",
-                "description": "Search parameter reflects input.",
-                "severity": "medium",
-                "endpoint": "/api/search",
-                "evidence": "<script>alert(1)</script>",
-                "id": "vuln_2",
-            },
-        ],
-        "total_vulnerabilities": 2,
-    }
+def _label(fn: Callable[..., Any]) -> str:
+    return getattr(fn, "__qualname__", None) or repr(fn)
 
 
-@pytest.fixture
-def sample_config(tmp_path):
-    """Creates a temporary config file."""
-    config_path = tmp_path / "chaos-kitten.yaml"
-    config_data = {
-        "target": {"base_url": DEMO_URL, "type": "rest"},
-        "agent": {"llm_provider": "anthropic", "model": "claude-3-5-sonnet"},
-    }
-    with open(config_path, "w") as f:
-        yaml.dump(config_data, f)
-    return str(config_path)
+def assert_fast(
+    fn: Callable[[], Any], *, budget: float = FAST_BUDGET_S, runs: int = FAST_RUNS
+) -> Any:
+    """Assert that ``fn()`` finishes within ``budget`` seconds; return its result.
+
+    ``fn`` runs up to ``runs`` times and the best time counts, so one slow run
+    on a busy machine does not fail the test. It stops at the first run within
+    budget. For an ``async def`` function, ``assert_fast`` returns an awaitable:
+    ``result = await assert_fast(coro_fn)``.
+    """
+    if inspect.iscoroutinefunction(fn):
+        return _assert_fast_async(fn, budget=budget, runs=runs)
+    best = math.inf
+    for _ in range(runs):
+        started = time.perf_counter()
+        result = fn()
+        best = min(best, time.perf_counter() - started)
+        if best <= budget:
+            return result
+    _fail_slow(best, budget, runs, _label(fn))
+
+
+async def _assert_fast_async(
+    fn: Callable[[], Awaitable[Any]], *, budget: float, runs: int
+) -> Any:
+    best = math.inf
+    for _ in range(runs):
+        started = time.perf_counter()
+        result = await fn()
+        best = min(best, time.perf_counter() - started)
+        if best <= budget:
+            return result
+    _fail_slow(best, budget, runs, _label(fn))
+
+
+@pytest.fixture(name="assert_fast")
+def assert_fast_fixture() -> Callable[..., Any]:
+    """The :func:`assert_fast` helper (use with ``@pytest.mark.perf``)."""
+    return assert_fast
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Tests that use ``assert_fast`` are timing tests: mark them ``perf``."""
+    for item in items:
+        if "assert_fast" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.perf)

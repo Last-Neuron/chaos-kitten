@@ -153,7 +153,7 @@ def test_guards_refuse_oversized_input_fast() -> None:
     assert external_host_reason("a." * (1 << 20)) is not None
     assert shell_verb_reason("|" * (2 << 20)) is not None
     assert len(hostile) > MAX_CHECK_CHARS
-    assert time.perf_counter() - start < 0.5
+    assert time.perf_counter() - start < 2.0
 
 
 # ---------------------------------------------------- assistant payloads

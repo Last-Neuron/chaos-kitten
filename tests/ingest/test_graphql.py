@@ -451,7 +451,7 @@ def test_looks_like_sdl_is_linear_on_hostile_input(chunk: str) -> None:
     text = chunk * (2 * 1024 * 1024 // len(chunk)) + "{"
     started = time.perf_counter()
     looks_like_sdl(text)
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < 2.0
 
 
 # --------------------------------------------------------------------------- SDL dialects

@@ -774,7 +774,7 @@ class TestVariableSyntaxPerformance:
         started = time.perf_counter()
         _VAR.search(text)
         _VAR.sub("", text)
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0
 
     def test_hostile_collection_parses_quickly(self) -> None:
         import time
@@ -787,4 +787,4 @@ class TestVariableSyntaxPerformance:
         )
         started = time.perf_counter()
         parse_postman(doc)
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0

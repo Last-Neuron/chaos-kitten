@@ -73,7 +73,6 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     "pytest-cov>=5",
-    "respx>=0.21",
     "hypothesis>=6",
     "jsonschema>=4.21",  # SARIF 2.1.0 schema validation in tests/reporting and CI
     "flask>=3.0",        # demo lab, used by tests/e2e
@@ -143,19 +142,6 @@ exclude = [
 [tool.ruff]
 line-length = 88
 target-version = "py310"
-# Legacy 0.x code, deleted in the 1.0 cleanup round. Remove these entries with it.
-extend-exclude = [
-    "chaos_kitten/brain",
-    "chaos_kitten/paws",
-    "chaos_kitten/litterbox",
-    "chaos_kitten/utils",
-    "chaos_kitten/console",
-    "chaos_kitten/validators",
-    "chaos_kitten/cli.py",
-    "chaos_kitten/toys_cli.py",
-    "toys",
-    "tests/test_*.py",
-]
 
 [tool.ruff.lint]
 select = [
@@ -188,29 +174,12 @@ known-first-party = ["chaos_kitten"]
 python_version = "3.10"
 strict = true
 packages = ["chaos_kitten"]
-# Legacy 0.x modules (deleted in the 1.0 cleanup round).
-exclude = [
-    '^chaos_kitten/(brain|paws|litterbox|utils|console|validators)/',
-    '^chaos_kitten/(cli|toys_cli)\.py$',
-]
 pretty = true
 
 [[tool.mypy.overrides]]
 # Optional extras: may not be installed where mypy runs.
 module = ["anthropic", "anthropic.*", "openai", "openai.*", "weasyprint", "weasyprint.*", "pyotp", "pyotp.*", "flask", "flask.*", "mcp", "mcp.*", "mcp_types", "mcp_types.*"]
 ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = [
-    "chaos_kitten.brain.*",
-    "chaos_kitten.paws.*",
-    "chaos_kitten.litterbox.*",
-    "chaos_kitten.utils.*",
-    "chaos_kitten.console.*",
-    "chaos_kitten.validators.*",
-    "chaos_kitten.toys_cli",
-]
-ignore_errors = true
 
 # ----------------------------------------------------------------------------- pytest
 
@@ -222,6 +191,8 @@ addopts = ["-ra"]
 markers = [
     "e2e: end-to-end tests that start the demo lab or run the full CLI",
     "slow: tests that take more than a few seconds",
+    "perf: time bounds on hostile input (ReDoS, blow-ups); use the assert_fast fixture",
+    "network: the test may open sockets to non-loopback hosts (tests/conftest.py blocks them otherwise)",
 ]
 
 # --------------------------------------------------------------------------- coverage
@@ -229,16 +200,6 @@ markers = [
 [tool.coverage.run]
 source = ["chaos_kitten"]
 branch = true
-omit = [
-    "chaos_kitten/brain/*",
-    "chaos_kitten/paws/*",
-    "chaos_kitten/litterbox/*",
-    "chaos_kitten/utils/*",
-    "chaos_kitten/console/*",
-    "chaos_kitten/validators/*",
-    "chaos_kitten/cli.py",
-    "chaos_kitten/toys_cli.py",
-]
 
 [tool.coverage.report]
 show_missing = true

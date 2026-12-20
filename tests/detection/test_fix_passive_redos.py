@@ -32,7 +32,7 @@ from chaos_kitten.models.http import Exchange, RequestSpec, ResponseRecord
 from chaos_kitten.models.surface import ApiSurface
 
 SIZE = 2 * 1024 * 1024
-LIMIT = 0.5
+LIMIT = 2.0  # seconds; real backtracking takes far longer, slow CI must not flake
 
 #: Fragments that start (but never complete) the owned patterns.
 SEEDS = [

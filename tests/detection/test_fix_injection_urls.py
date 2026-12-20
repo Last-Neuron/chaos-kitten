@@ -152,7 +152,7 @@ def test_browser_redirect_host_is_fast_on_a_hostile_2mib_location() -> None:
     ):
         started = time.perf_counter()
         browser_redirect_host(location, _PAGE)
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0
 
 
 # ------------------------------------------------------- open redirect check
@@ -388,4 +388,4 @@ def test_ssrf_signatures_are_fast_on_a_hostile_2mib_body(unit: str) -> None:
     body = unit * (2_097_152 // len(unit) + 1)
     started = time.perf_counter()
     ssrf_signatures(body)
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < 2.0

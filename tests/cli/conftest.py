@@ -1,14 +1,16 @@
 """Fixtures for the CLI tests.
 
-Every test runs in its own temporary working directory with its own data
-directory, without CI / LLM / Chaos Kitten environment variables, and with
-the ``chaos_kitten`` logger restored afterwards (the CLI reconfigures it).
+On top of the suite-wide isolation in ``tests/conftest.py`` (no LLM keys,
+``CHAOS_KITTEN_*``, GitHub Actions or colour variables), every CLI test runs in
+its own temporary working directory with its data directory at
+``tmp_path / "home"``, a wide plain terminal, no editor or CI variables and no
+``${API_*}`` values that example configs reference, and with the
+``chaos_kitten`` logger restored afterwards (the CLI reconfigures it).
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -21,27 +23,17 @@ from chaos_kitten.cli import runner as runner_module
 from chaos_kitten.models.scan import ScanResult
 from tests.cli._support import FakeEngineRecorder, fake_factory, make_result
 
-_PREFIXES = ("CHAOS_KITTEN_", "GITHUB_", "RUNNER_")
-_EXACT = (
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "OLLAMA_BASE_URL",
-    "API_TOKEN",
-    "API_BASE_URL",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "VISUAL",
-    "EDITOR",
-    "CI",
-)
+#: CLI-specific variables, removed on top of the suite-wide list.
+_EXACT = ("API_TOKEN", "API_BASE_URL", "VISUAL", "EDITOR", "CI")
 
 
 @pytest.fixture(autouse=True)
-def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    for name in list(os.environ):
-        if name.startswith(_PREFIXES) or name in _EXACT:
-            monkeypatch.delenv(name, raising=False)
+def _isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _hermetic_env: Path
+) -> Iterator[Path]:
+    # Depends on the suite-wide ``_hermetic_env`` so this runs after it.
+    for name in _EXACT:
+        monkeypatch.delenv(name, raising=False)
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.chdir(work)

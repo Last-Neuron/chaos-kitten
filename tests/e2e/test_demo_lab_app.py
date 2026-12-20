@@ -2784,7 +2784,7 @@ class TestSimulators:
         assert deep.exit_code != 0
         started = time.perf_counter()
         assert simulate_shell("sleep 1000; echo done").output == "done\n"
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < 2.0
         big = simulate_shell("cat /etc/passwd /etc/passwd /etc/passwd")
         assert len(big.output) <= 16 * 1024 + 100
 

@@ -85,8 +85,10 @@ Every change needs tests. For detection changes, add at least one test where
 the check must fire and one where it must not (the safe case is usually the
 more important one).
 
-Tests must not use the network: use `httpx.MockTransport` or `respx`, and the
-demo lab on `127.0.0.1` for end-to-end tests. Use `tmp_path` and never write
+Tests must not use the network: use `httpx.MockTransport` (or `httpx.ASGITransport`),
+and the demo lab on `127.0.0.1` for end-to-end tests. `tests/conftest.py` fails any
+test that connects to a non-loopback address; mark a test `@pytest.mark.network`
+only if it truly needs the network. Use `tmp_path` and never write
 into the repository.
 
 ## The lab

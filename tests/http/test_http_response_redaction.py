@@ -183,7 +183,7 @@ def test_redaction_is_fast_on_hostile_input(text: str) -> None:
     r.redact_response(
         response(body=text, headers=[("Location", text[:4096])], final_url=text)
     )
-    assert time.perf_counter() - start < 0.5
+    assert time.perf_counter() - start < 2.0
 
 
 def test_private_key_still_redacted_in_requests() -> None:

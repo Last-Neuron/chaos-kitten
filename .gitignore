@@ -52,9 +52,6 @@ npm-debug.log*
 /reports/
 /chaos-kitten-reports/
 *.checkpoint.json
-/scan-summary.md
-/examples/demo_api/*.db
-/examples/demo_api/demo.db
 # Run data when CHAOS_KITTEN_HOME points into the checkout (docker-compose "scan" service)
 /.chaos-kitten/
 audit.jsonl

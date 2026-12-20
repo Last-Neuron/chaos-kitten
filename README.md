@@ -20,8 +20,8 @@
   <a href="https://www.cncf.io/">
     <img src="https://img.shields.io/badge/CNCF-Cloud%20Native-0086ff.svg?style=for-the-badge&logo=cncf&logoColor=white&labelColor=1a1b27" alt="CNCF">
   </a>
-  <a href="https://github.com/mdhaarishussain/chaos-kitten/stargazers">
-    <img src="https://img.shields.io/github/stars/mdhaarishussain/chaos-kitten?style=for-the-badge&logo=github&color=f97316&labelColor=1a1b27" alt="Stars">
+  <a href="https://github.com/Last-Neuron/chaos-kitten/stargazers">
+    <img src="https://img.shields.io/github/stars/Last-Neuron/chaos-kitten?style=for-the-badge&logo=github&color=f97316&labelColor=1a1b27" alt="Stars">
   </a>
 </p>
 
@@ -223,7 +223,7 @@ pip install chaos-kitten
 ### From Source
 
 ```bash
-git clone https://github.com/mdhaarishussain/chaos-kitten.git
+git clone https://github.com/Last-Neuron/chaos-kitten.git
 cd chaos-kitten
 pip install -e .
 ```
@@ -270,7 +270,7 @@ safety:
   destructive_mode: false
 ```
 
-> 📄 See [chaos-kitten.yaml](chaos-kitten.yaml) for all configuration options.
+> 📄 See [examples/chaos-kitten.example.yaml](examples/chaos-kitten.example.yaml) for all configuration options.
 
 ---
 
@@ -320,7 +320,7 @@ We **love** contributions! Chaos Kitten is designed to be beginner-friendly.
 ### 🐣 First-Timers
 *No coding required!*
 
-- Add payloads to `toys/`
+- Add payloads to `chaos_kitten/profiles/builtin/`
 - Fix typos in docs
 - Add naughty strings
 
@@ -425,8 +425,8 @@ MIT License - see [LICENSE](LICENSE) for details.
 Thanks to all the amazing people who have contributed to Chaos Kitten! 🐱
 
 <p align="center">
-  <a href="https://github.com/mdhaarishussain/chaos-kitten/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=mdhaarishussain/chaos-kitten" alt="Contributors" />
+  <a href="https://github.com/Last-Neuron/chaos-kitten/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=Last-Neuron/chaos-kitten" alt="Contributors" />
   </a>
 </p>
 
@@ -449,5 +449,5 @@ Want to contribute? Check out our [Contributing Guide](CONTRIBUTING.md) and join
 </p>
 
 <p align="center">
-  <a href="https://github.com/mdhaarishussain/chaos-kitten/stargazers">⭐ Star us on GitHub</a>
+  <a href="https://github.com/Last-Neuron/chaos-kitten/stargazers">⭐ Star us on GitHub</a>
 </p>

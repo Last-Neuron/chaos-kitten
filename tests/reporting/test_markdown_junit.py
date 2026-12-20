@@ -202,4 +202,7 @@ def test_reports_link_to_the_project_repository(result: ScanResult) -> None:
     assert canonical in str(render(result, "sarif"))
     assert canonical in str(render(result, "html"))
     for fmt in ("markdown", "sarif", "html"):
-        assert "mdhaarishussain" not in str(render(result, fmt))
+        owners = set(
+            re.findall(r"github\.com/([\w.-]+)/chaos-kitten", str(render(result, fmt)))
+        )
+        assert owners == {"Last-Neuron"}, (fmt, owners)
