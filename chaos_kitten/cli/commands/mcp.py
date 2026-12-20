@@ -57,10 +57,21 @@ def load_scan_defaults(path: Path, state: CliState) -> dict[str, Any]:
     probe["target"] = target
     build_config(probe)  # validate now rather than on the agent's first scan
     raw_target = raw.get("target")
-    if isinstance(raw_target, dict) and raw_target.get("base_url"):
+    base_url = raw_target.get("base_url") if isinstance(raw_target, dict) else None
+    has_credentials = bool((raw.get("auth") or {}).get("identities")) or (
+        isinstance(raw_target, dict)
+        and bool(raw_target.get("headers") or raw_target.get("postman_environment"))
+    )
+    if base_url:
         state.info(
-            "--config: target.base_url is ignored; the agent passes the target "
-            "(it must still be allowed by --allow-target or the defaults)"
+            "--config: the agent passes the target (it must be allowed by "
+            "--allow-target or the defaults); the file's identities and headers "
+            "are only sent to the origin of target.base_url"
+        )
+    elif has_credentials:
+        state.warn(
+            "--config: the file has identities or headers but no target.base_url, "
+            "so they are never sent: set target.base_url to the API they belong to"
         )
     return expanded
 
@@ -207,8 +218,9 @@ def mcp(
             "-c",
             dir_okay=False,
             help="chaos-kitten.yaml used as defaults for every scan (headers, "
-            "identities with ${ENV} secrets, rate limits). Its safety and llm "
-            "sections are replaced by these options.",
+            "identities with ${ENV} secrets, rate limits). Its identities and "
+            "headers are only sent to the origin of its target.base_url. Its "
+            "safety and llm sections are replaced by these options.",
         ),
     ] = None,
     loopback_only: Annotated[

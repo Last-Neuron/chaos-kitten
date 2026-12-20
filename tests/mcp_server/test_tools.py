@@ -193,7 +193,8 @@ async def test_mcp_endpoints(make_tools: MakeTools) -> None:
 
 async def test_identities(make_tools: MakeTools) -> None:
     defaults = {
-        "auth": {"identities": {"default": {"type": "bearer", "token": "human"}}}
+        "target": {"base_url": "http://127.0.0.1:9"},
+        "auth": {"identities": {"default": {"type": "bearer", "token": "human"}}},
     }
     tools = make_tools(scan_defaults=defaults)
     config = await tools.build_scan_config(

@@ -219,8 +219,9 @@ def build_server(
             Field(
                 description="Up to 4 test identities, e.g. {'default': {'type': 'bearer', "
                 "'token': '...'}, 'user_b': {...}}. Types: none, bearer, basic, api_key, "
-                "cookie, oauth2_client_credentials, login. Two identities enable "
-                "access-control (BOLA/BFLA) checks. Use test accounts only."
+                "cookie, oauth2_client_credentials, login (GET or POST only). Two "
+                "identities enable access-control (BOLA/BFLA) checks. Use test "
+                "accounts only."
             ),
         ] = None,
         destructive: Annotated[

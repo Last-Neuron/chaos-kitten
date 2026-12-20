@@ -160,6 +160,8 @@ class ManagedScan:
     expired: bool = False
     transports: list[httpx.AsyncBaseTransport] = field(default_factory=list)
     kill_handle: asyncio.TimerHandle | None = None
+    #: Notes for the agent about how the scan was set up (trusted text).
+    notes: list[str] = field(default_factory=list)
 
     @property
     def finished(self) -> bool:
@@ -237,9 +239,16 @@ class ScanService:
         return build
 
     async def start(
-        self, config: ChaosKittenConfig, *, name: str | None = None
+        self,
+        config: ChaosKittenConfig,
+        *,
+        name: str | None = None,
+        notes: list[str] | None = None,
     ) -> ManagedScan:
         """Start a scan of ``config`` in the background.
+
+        ``notes`` are shown to the agent with the scan (see
+        :meth:`ChaosKittenTools.build_scan_config`).
 
         Raises:
             ScanError: the server is shutting down or the concurrency limit is reached.
@@ -278,6 +287,7 @@ class ScanService:
                 events=bus,
                 started=self._clock(),
                 transports=transports,
+                notes=list(notes or []),
             )
             bus.subscribe(managed.progress.update)
             self._scans[scan_id] = managed

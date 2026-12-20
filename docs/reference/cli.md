@@ -223,7 +223,7 @@ chaos-kitten mcp [OPTIONS]
 | `--max-concurrent-scans` | integer (min 1, max 16) | `2` | Scans that may run at once; more are refused. |
 | `--data-dir` | path |   | Scan history directory (shared with 'chaos-kitten serve'). Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
 | `--workspace` | path |   | Directory the agent may read spec and config files from. Default: the current directory. |
-| `--config`, `-c` | path |   | chaos-kitten.yaml used as defaults for every scan (headers, identities with ${ENV} secrets, rate limits). Its safety and llm sections are replaced by these options. |
+| `--config`, `-c` | path |   | chaos-kitten.yaml used as defaults for every scan (headers, identities with ${ENV} secrets, rate limits). Its identities and headers are only sent to the origin of its target.base_url. Its safety and llm sections are replaced by these options. |
 | `--loopback-only` | flag |   | Allow only loopback targets by default (not private networks). |
 
 ## `chaos-kitten profiles`

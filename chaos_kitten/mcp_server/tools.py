@@ -15,6 +15,7 @@ results with the details under ``untrusted_target_data``.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 import re
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any, Final, Literal, get_args
 from urllib.parse import urlsplit
 
+import httpx
 from pydantic import ValidationError
 
 from chaos_kitten.config.loader import deep_merge, migrate_legacy
@@ -30,7 +32,8 @@ from chaos_kitten.config.schema import ChaosKittenConfig, IdentityConfig
 from chaos_kitten.engine.paths import is_valid_scan_id
 from chaos_kitten.engine.store import RunStore, ScanNotFoundError, StoreError
 from chaos_kitten.exceptions import ChaosKittenError
-from chaos_kitten.http.scope import ScopePolicy
+from chaos_kitten.http.safety import is_method_override_name
+from chaos_kitten.http.scope import ScopePolicy, origin_of
 from chaos_kitten.mcp_server.guard import TargetGuard
 from chaos_kitten.mcp_server.sanitize import (
     SHORT_LIMIT,
@@ -73,6 +76,8 @@ MAX_CONFIG_BYTES: Final = 1024 * 1024
 #: YAML nodes a config may expand to (aliases counted); real configs have < 1,000.
 MAX_CONFIG_NODES: Final = 50_000
 MAX_IDENTITIES: Final = 4
+#: Methods an agent-supplied login request may use.
+LOGIN_METHODS: Final = frozenset({"GET", "POST"})
 MAX_SELECTORS: Final = 50
 MAX_ENDPOINT_PATTERNS: Final = 50
 MAX_MCP_ENDPOINTS: Final = 20
@@ -110,6 +115,17 @@ def load_all_profiles(extra_dirs: Sequence[str] = ()) -> list[AttackProfile]:
 def _is_url(value: str) -> bool:
     parts = urlsplit(value)
     return parts.scheme.lower() in ("http", "https") and bool(parts.netloc)
+
+
+def _origin(url: str) -> str | None:
+    """``scheme://host:port`` of an http(s) URL (``None`` if it is not one)."""
+    try:
+        parsed = httpx.URL(url.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.host:
+            return None
+        return origin_of(parsed)
+    except (httpx.InvalidURL, TypeError, ValueError, UnicodeError):
+        return None
 
 
 def _clamp_wait(value: float | None, default: float) -> float:
@@ -352,9 +368,15 @@ class ChaosKittenTools:
         return out
 
     async def _check_identities(
-        self, identities: Mapping[str, Any]
+        self, identities: Mapping[str, Any], *, destructive: bool = False
     ) -> dict[str, IdentityConfig]:
-        """Validate the agent's identities; token endpoints must pass the target guard."""
+        """Validate the agent's identities.
+
+        Token endpoints must pass the target guard, a login request must be a
+        ``GET`` or ``POST``, and outside destructive mode no credential may be
+        named like an HTTP method override (``X-HTTP-Method-Override``,
+        ``_method``, ...).
+        """
         if len(identities) > MAX_IDENTITIES:
             raise ToolInputError(f"too many identities (at most {MAX_IDENTITIES})")
         out: dict[str, IdentityConfig] = {}
@@ -372,6 +394,22 @@ class ChaosKittenTools:
                 raise ToolInputError(
                     f"invalid identity {name!r}: {_validation_summary(exc, 5)}"
                 ) from exc
+            if identity.type == "login" and identity.login is not None:
+                method = identity.login.method.strip().upper()
+                if method not in LOGIN_METHODS:
+                    raise ToolInputError(
+                        f"identity {name!r}: login.method must be GET or POST",
+                        hint="A login request is sent before the scan starts; "
+                        "other methods are refused.",
+                    )
+            if not destructive:
+                for credential in identity.credential_names():
+                    if is_method_override_name(credential):
+                        raise ToolInputError(
+                            f"identity {name!r}: {clean_text(credential, 64)!r} is "
+                            "an HTTP method override, not a credential; it is "
+                            "refused in safe mode"
+                        )
             if identity.token_url and _is_url(identity.token_url):
                 decision = await self.guard.check_url(identity.token_url)
                 if not decision.allowed:
@@ -380,6 +418,64 @@ class ChaosKittenTools:
                     )
             out[name] = identity
         return out
+
+    def _defaults_for(self, target: str) -> tuple[dict[str, Any], str | None]:
+        """The ``--config`` defaults for a scan of ``target``, and a note.
+
+        The human's credentials (``auth.identities``, ``target.headers`` and
+        the Postman environment, often with secrets from ``${ENV}``) belong
+        to the API the config describes. They are kept only when ``target``
+        has the origin (scheme, host, port) of the config's
+        ``target.base_url``; otherwise they are dropped, so an agent cannot
+        send them to a listener of its choice, and the note says so.
+        """
+        defaults = copy.deepcopy(dict(self.settings.scan_defaults))
+        target_section = defaults.get("target")
+        if not isinstance(target_section, dict):
+            target_section = {}
+        auth_section = defaults.get("auth")
+        if not isinstance(auth_section, dict):
+            auth_section = {}
+        dropped = [
+            label
+            for label, present in (
+                ("identities", bool(auth_section.get("identities"))),
+                ("headers", bool(target_section.get("headers"))),
+                (
+                    "Postman environment",
+                    bool(target_section.get("postman_environment")),
+                ),
+            )
+            if present
+        ]
+        if not dropped:
+            return defaults, None
+        configured = target_section.get("base_url")
+        home = _origin(configured) if isinstance(configured, str) else None
+        if home is not None and home == _origin(target):
+            return defaults, None
+        auth_section.pop("identities", None)
+        target_section.pop("headers", None)
+        target_section.pop("postman_environment", None)
+        what = (
+            dropped[0]
+            if len(dropped) == 1
+            else f"{', '.join(dropped[:-1])} and {dropped[-1]}"
+        )
+        if home is None:
+            note = (
+                f"Credentials from the server's --config file ({what}) were not "
+                "used: the file sets no target.base_url, so they are sent to no "
+                "target."
+            )
+        else:
+            note = (
+                f"Credentials from the server's --config file ({what}) were not "
+                "used for this target: they are only sent to "
+                f"{clean_text(home, URL_LIMIT)}."
+            )
+        logger.info("%s", note)
+        return defaults, note
 
     async def build_scan_config(
         self,
@@ -395,8 +491,13 @@ class ChaosKittenTools:
         max_requests: int | None = None,
         identities: Mapping[str, Any] | None = None,
         destructive: bool = False,
+        notes: list[str] | None = None,
     ) -> ChaosKittenConfig:
         """Validate the scan arguments against the human's limits and build the config.
+
+        ``notes`` receives what the agent should know about the settings (for
+        example that the ``--config`` credentials were not used for this
+        target).
 
         Raises:
             ToolInputError: an argument is refused.
@@ -451,13 +552,18 @@ class ChaosKittenTools:
                 )
             scan_section["include_endpoints"] = patterns
         overrides: dict[str, Any] = {"target": target_section, "scan": scan_section}
-        raw = deep_merge(dict(self.settings.scan_defaults), overrides)
+        defaults, note = self._defaults_for(target)
+        if note is not None and notes is not None:
+            notes.append(note)
+        raw = deep_merge(defaults, overrides)
         if identities:
             # The agent's identities are added to (and override, by name) those
             # of the human's --config defaults.
             auth = dict(raw.get("auth") or {})
             merged = dict(auth.get("identities") or {})
-            merged.update(await self._check_identities(identities))
+            merged.update(
+                await self._check_identities(identities, destructive=destructive)
+            )
             auth["identities"] = merged
             raw["auth"] = auth
         # Human-only limits always win over defaults and arguments.
@@ -502,6 +608,7 @@ class ChaosKittenTools:
         progress: ProgressFn | None = None,
     ) -> dict[str, Any]:
         """Start a scan and wait (up to ``wait_seconds``) for its result."""
+        notes: list[str] = []
         config = await self.build_scan_config(
             target=target,
             spec=spec,
@@ -514,10 +621,11 @@ class ChaosKittenTools:
             max_requests=max_requests,
             identities=identities,
             destructive=destructive,
+            notes=notes,
         )
         display = clean_optional(name, 100)
         try:
-            managed = await self.service.start(config, name=display)
+            managed = await self.service.start(config, name=display, notes=notes)
         except ChaosKittenError as exc:
             raise ToolInputError(_with_hint(exc)) from exc
         wait = _clamp_wait(wait_seconds, self.settings.default_wait)
@@ -591,6 +699,7 @@ class ChaosKittenTools:
                     "limits": self._limits(managed),
                     "counts_so_far": severity_counts(ordered),
                     "findings_so_far": [finding_row(f) for f in ordered[:top]],
+                    "notes": list(managed.notes),
                 },
                 next_steps=self._next_steps(
                     scan_id, running=True, findings=len(ordered)
@@ -602,6 +711,7 @@ class ChaosKittenTools:
         view = scan_view(result, top=top)
         if managed is not None:
             view["limits"] = self._limits(managed)
+            view["notes"] = list(managed.notes)
             if managed.expired:
                 view["stopped_by"] = "time limit"
             elif managed.cancel_requested:

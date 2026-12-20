@@ -58,6 +58,9 @@ class McpServerSettings:
             headers, identities whose secrets come from the environment, rate
             limits, a default spec). The agent's arguments override it, and
             the safety-relevant keys are always replaced by the values above.
+            Its credentials (``auth.identities``, ``target.headers``,
+            ``target.postman_environment``) are only used for scans of the
+            origin of its ``target.base_url``.
     """
 
     allow_targets: tuple[str, ...] = ()

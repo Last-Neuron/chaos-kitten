@@ -182,9 +182,21 @@ def test_config_file_becomes_scan_defaults(
     defaults = served[0].scan_defaults
     assert defaults["auth"]["identities"]["default"]["token"] == "from-the-environment"
     assert defaults["executor"]["rate_limit"] == 3
-    assert "target.base_url is ignored" in result.stderr
+    assert "only sent to the origin of target.base_url" in result.stderr
     assert "CK_TEST_MISSING" in result.stderr
     assert "from-the-environment" not in result.stderr + result.stdout
+
+
+def test_config_credentials_without_base_url_warn(
+    cli: Cli, served: list[McpServerSettings], tmp_path: Path
+) -> None:
+    config = tmp_path / "chaos-kitten.yaml"
+    config.write_text(
+        "auth:\n  identities:\n    default: {type: bearer, token: placeholder-token}\n"
+    )
+    result = cli("mcp", "--config", str(config))
+    assert result.exit_code == 0, result.stderr
+    assert "no target.base_url, so they are never sent" in result.stderr
 
 
 def test_invalid_config_file(
