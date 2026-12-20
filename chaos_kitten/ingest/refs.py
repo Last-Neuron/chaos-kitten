@@ -9,8 +9,10 @@ recursive schemas. This resolver is lazy, bounded and refuses by default:
   ``~0``/``~1`` and percent-decoding).
 * Relative / ``file:`` references are only followed when a ``source_dir`` is
   known, and only to ``.json``/``.yaml``/``.yml`` files whose *real* path
-  (symlinks resolved) stays inside that directory. Each file goes through the
-  hardened loader (byte cap, alias-bomb protection).
+  (symlinks resolved) stays inside that directory. Neither the named path nor
+  the real path may pass through a hidden file or directory (a component
+  starting with ``.``, such as ``.secrets/`` or ``.github/``). Each file goes
+  through the hardened loader (byte cap, alias-bomb protection).
 * ``http(s)`` references are never fetched here. :func:`fetch_remote_documents`
   pre-fetches them through an injected (scope-checked) ``fetch`` callable when
   the caller explicitly allows remote refs; documents fetched that way may only
@@ -91,6 +93,14 @@ def is_marker(node: Any) -> bool:
 
 def _scheme(uri: str) -> str:
     return urlsplit(uri).scheme.lower()
+
+
+def _inside(root: str, path: str) -> bool:
+    """Whether ``path`` is ``root`` or below it (both absolute)."""
+    try:
+        return os.path.commonpath([root, path]) == root
+    except ValueError:  # Windows: another drive, or mixed absolute/relative
+        return False
 
 
 def _iter_dicts(document: Any) -> Iterator[dict[str, Any]]:
@@ -227,16 +237,24 @@ class _DocumentStore:
         parts = urlsplit(uri)
         if parts.netloc not in ("", "localhost"):
             raise _RefFailure("file references to other hosts are refused")
-        real = os.path.realpath(url2pathname(parts.path))
+        named = url2pathname(parts.path)
+        real = os.path.realpath(named)
+        requested = os.path.normpath(named)
         root = str(self.root_dir)
-        try:
-            inside = os.path.commonpath([root, real]) == root
-        except ValueError:  # Windows: another drive, or mixed absolute/relative
-            inside = False
-        if not inside:
+        if not _inside(root, real):
             raise _RefFailure(
                 "file reference points outside the spec directory; refused"
             )
+        # Hidden files and directories (.env, .git, .secrets, ...) are never
+        # read: neither the path the spec names nor where a symlink leads.
+        for candidate in (requested, real):
+            if _inside(root, candidate) and any(
+                part.startswith(".")
+                for part in Path(os.path.relpath(candidate, root)).parts
+            ):
+                raise _RefFailure(
+                    "file reference points into a hidden file or directory; refused"
+                )
         path = Path(real)
         if path.suffix.lower() not in _FILE_SUFFIXES:
             raise _RefFailure("only .json, .yaml and .yml files may be referenced")

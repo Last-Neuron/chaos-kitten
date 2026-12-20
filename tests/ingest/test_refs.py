@@ -304,6 +304,93 @@ class TestFileRefs:
         resolver = self._resolver(layout)
         assert SECRET not in json.dumps(resolver.deref({"$ref": "link.json"}))
 
+    @pytest.fixture
+    def hidden(self, layout: Path) -> Path:
+        """Secrets in hidden directories and files next to the spec."""
+        secret = json.dumps({"type": "string", "example": SECRET})
+        for rel in (".secrets/creds.json", ".github/workflows/x.yml", ".env.json"):
+            path = layout / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(secret)
+        return layout
+
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "./.secrets/creds.json",
+            ".secrets/creds.json#/example",
+            ".github/workflows/x.yml",
+            ".env.json",
+            "schemas/../.secrets/creds.json",
+        ],
+    )
+    def test_hidden_files_and_directories_are_refused(
+        self, hidden: Path, ref: str
+    ) -> None:
+        resolver = self._resolver(hidden)
+        result = resolver.deref({"$ref": ref})
+        assert SECRET not in json.dumps(result)
+        assert UNRESOLVED_KEY in json.dumps(result)
+        assert any("hidden file or directory" in w for w in resolver.warnings)
+
+    def test_hidden_file_uri_is_refused(self, hidden: Path) -> None:
+        uri = (hidden / ".secrets" / "creds.json").as_uri()
+        resolver = self._resolver(hidden)
+        assert SECRET not in json.dumps(resolver.deref({"$ref": uri}))
+
+    @pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks unsupported")
+    def test_symlinks_into_or_named_like_hidden_files_are_refused(
+        self, hidden: Path
+    ) -> None:
+        (hidden / "creds.json").symlink_to(hidden / ".secrets" / "creds.json")
+        (hidden / "workflows").symlink_to(hidden / ".github" / "workflows")
+        (hidden / "schemas" / ".alias.json").symlink_to(
+            hidden / "schemas" / "owner.json"
+        )
+        resolver = self._resolver(hidden)
+        for ref in ("creds.json", "workflows/x.yml", "schemas/.alias.json"):
+            result = resolver.deref({"$ref": ref})
+            assert UNRESOLVED_KEY in json.dumps(result), ref
+            assert SECRET not in json.dumps(result)
+
+    def test_a_hidden_spec_directory_itself_is_fine(self, tmp_path: Path) -> None:
+        """Only components below the spec directory count."""
+        spec_dir = tmp_path / ".config" / "api"
+        spec_dir.mkdir(parents=True)
+        (spec_dir / "owner.json").write_text('{"type": "integer"}')
+        assert self._resolver(spec_dir).deref({"$ref": "owner.json"}) == {
+            "type": "integer"
+        }
+
+    async def test_spec_loaded_from_disk_never_reads_hidden_refs(
+        self, hidden: Path
+    ) -> None:
+        from chaos_kitten.ingest import load_api_surface
+
+        spec = {
+            "openapi": "3.0.3",
+            "info": {"title": "t", "version": "1"},
+            "paths": {
+                "/notes": {
+                    "post": {
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "./.secrets/creds.json"}
+                                }
+                            }
+                        },
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                }
+            },
+        }
+        path = hidden / "api.json"
+        path.write_text(json.dumps(spec))
+        surface = await load_api_surface(str(path))
+        assert SECRET not in surface.model_dump_json()
+        assert any("hidden file or directory" in w for w in surface.warnings)
+
     def test_only_json_and_yaml_files(self, layout: Path) -> None:
         resolver = self._resolver(layout)
         assert UNRESOLVED_KEY in resolver.deref({"$ref": "notes.txt"})
