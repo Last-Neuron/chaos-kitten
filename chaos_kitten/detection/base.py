@@ -80,6 +80,8 @@ class CheckContext:
             scanned). ``send`` already routes MCP tool requests through them;
             checks use it directly only to open extra sessions (for example an
             anonymous one).
+        note_hook: records a note on the coverage row of the endpoint under
+            test (set by the engine per attack case; see :meth:`note`).
     """
 
     config: ChaosKittenConfig
@@ -94,6 +96,12 @@ class CheckContext:
     )
     credential_lookup: CredentialLookup | None = None
     mcp: McpSessions | None = None
+    note_hook: Callable[[str], None] | None = None
+
+    def note(self, text: str) -> None:
+        """Explain on the tested endpoint's coverage row why a test was skipped."""
+        if self.note_hook is not None:
+            self.note_hook(text)
 
     async def identity_token(self, identity: str = "default") -> str | None:
         """The token value ``identity`` authenticates with, when it is observable.

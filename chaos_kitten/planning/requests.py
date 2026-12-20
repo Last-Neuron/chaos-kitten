@@ -755,6 +755,82 @@ def is_destructive(endpoint: Endpoint) -> bool:
     )
 
 
+#: Verbs of GraphQL mutations that only create something new.
+_CREATE_VERBS: Final = frozenset(
+    {"create", "add", "new", "insert", "register", "signup", "submit", "upload", "post"}
+)
+#: Verbs that change something that exists (``createOrUpdateX`` is not create-only).
+_UPDATE_VERBS: Final = frozenset(
+    {
+        "update",
+        "upsert",
+        "set",
+        "unset",
+        "edit",
+        "modify",
+        "change",
+        "patch",
+        "put",
+        "replace",
+        "rename",
+        "save",
+        "assign",
+        "unassign",
+        "grant",
+        "promote",
+        "demote",
+        "merge",
+        "move",
+        "toggle",
+        "enable",
+        "approve",
+        "reject",
+        "mark",
+        "link",
+        "attach",
+        "transfer",
+        "publish",
+    }
+)
+
+
+def is_create_mutation(field_name: str) -> bool:
+    """Whether a GraphQL mutation only creates something (``createUser``, ``productAdd``).
+
+    The create verb must name the operation (first or last word), no word may
+    update something (``createOrUpdateUser``, ``setRole``) and nothing may be
+    added *to* an existing object (``addRoleToUser``, ``addToCart``): unknown
+    names count as updates.
+    """
+    tokens = _verb_tokens(field_name)
+    if not tokens or any(t in _UPDATE_VERBS for t in tokens):
+        return False
+    if any(t in ("to", "into") for t in tokens[1:]):
+        return False
+    if ("sign", "up") in zip(tokens, tokens[1:], strict=False):
+        return True
+    return tokens[0] in _CREATE_VERBS or tokens[-1] in _CREATE_VERBS
+
+
+def writes_existing_object(endpoint: Endpoint) -> bool:
+    """Whether a request to ``endpoint`` changes an object that already exists.
+
+    ``PUT`` / ``PATCH`` on REST operations, and GraphQL mutations that do not
+    only create something (:func:`is_create_mutation`). Safe mode keeps the
+    advanced phases (fuzzing) and privilege-escalation probes (mass
+    assignment) off such operations unless they target an object the scan
+    created itself. ``DELETE`` and MCP tools are covered by
+    :func:`is_destructive`.
+    """
+    if endpoint.mcp is not None:
+        return False
+    if endpoint.graphql is not None:
+        return endpoint.graphql.operation_type == "mutation" and not (
+            is_create_mutation(endpoint.graphql.field_name)
+        )
+    return endpoint.method in ("PUT", "PATCH")
+
+
 # --------------------------------------------------------------------------- baseline
 
 
@@ -1308,10 +1384,12 @@ __all__ = [
     "build_baseline_request",
     "inject",
     "injection_points",
+    "is_create_mutation",
     "is_destructive",
     "point_value",
     "to_text",
     "to_xml",
     "with_identity",
     "without_auth",
+    "writes_existing_object",
 ]

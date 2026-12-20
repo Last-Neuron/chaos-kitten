@@ -415,10 +415,69 @@ def _canary_point(
 
 
 @dataclass
-class _Created:
+class CreatedResource:
+    """A resource the scan created: the create request, its answer and the new id."""
+
     spec: RequestSpec
     exchange: Exchange
     id: str
+
+
+_Created = CreatedResource
+
+
+def tag_step(
+    spec: RequestSpec, endpoint: Endpoint, step: str, phase: str
+) -> RequestSpec:
+    """``spec`` tagged with its endpoint, phase and step (writes are never retried)."""
+    tags = {**spec.tags, "endpoint": endpoint.key, "phase": phase, "step": step}
+    retry = spec.retry if spec.method in ("GET", "HEAD", "OPTIONS") else False
+    return spec.model_copy(update={"tags": tags, "retry": retry})
+
+
+async def create_resource(
+    ctx: EngineContext, chain: ResourceChain, *, phase: str = PHASE
+) -> CreatedResource | None:
+    """Create a fresh resource through ``chain.create`` and read its id.
+
+    Falls back to the resource the baseline request created (also the
+    scan's own). Never sends a destructive create outside
+    ``safety.destructive_mode``. When no id can be obtained, a coverage note
+    on the create endpoint says why and ``None`` is returned.
+    """
+    create = chain.create
+    base = ctx.base_requests.get(create.key)
+    if base is None:
+        try:
+            base = build_baseline_request(create, surface=ctx.surface)
+        except Exception:
+            return None
+    if base.destructive and not ctx.config.safety.destructive_mode:
+        return None
+    spec = tag_step(base, create, "create", phase)
+    fresh = await ctx.send(spec)
+    if is_success(fresh):
+        found = extract_id(fresh, chain.id_param, chain.resource)
+        if found is not None:
+            return CreatedResource(spec=spec, exchange=fresh, id=found)
+    earlier = ctx.baselines.get(create.key)
+    if earlier is not None and is_success(earlier):
+        found = extract_id(earlier, chain.id_param, chain.resource)
+        if found is not None:
+            return CreatedResource(spec=earlier.spec, exchange=earlier, id=found)
+    status = response_status(fresh)
+    if is_success(fresh):
+        ctx.note(
+            create.key,
+            f"{phase}: no id found in the create response ({chain.label})",
+        )
+    else:
+        shown = f"HTTP {status}" if status is not None else fresh.error_kind.value
+        ctx.note(
+            create.key,
+            f"{phase}: the create step failed ({shown}); chain {chain.label} skipped",
+        )
+    return None
 
 
 @dataclass
@@ -485,9 +544,7 @@ class StatefulPhase:
     # ------------------------------------------------------------- helpers
 
     def _tagged(self, spec: RequestSpec, endpoint: Endpoint, step: str) -> RequestSpec:
-        tags = {**spec.tags, "endpoint": endpoint.key, "phase": PHASE, "step": step}
-        retry = spec.retry if spec.method in ("GET", "HEAD", "OPTIONS") else False
-        return spec.model_copy(update={"tags": tags, "retry": retry})
+        return tag_step(spec, endpoint, step, PHASE)
 
     def _item_request(
         self,
@@ -512,41 +569,7 @@ class StatefulPhase:
     async def _create(
         self, ctx: EngineContext, chain: ResourceChain
     ) -> _Created | None:
-        create = chain.create
-        base = ctx.base_requests.get(create.key)
-        if base is None:
-            try:
-                base = build_baseline_request(create, surface=ctx.surface)
-            except Exception:
-                return None
-        if base.destructive and not ctx.config.safety.destructive_mode:
-            return None
-        spec = self._tagged(base, create, "create")
-        fresh = await ctx.send(spec)
-        if is_success(fresh):
-            found = extract_id(fresh, chain.id_param, chain.resource)
-            if found is not None:
-                return _Created(spec=spec, exchange=fresh, id=found)
-        earlier = ctx.baselines.get(create.key)
-        if earlier is not None and is_success(earlier):
-            found = extract_id(earlier, chain.id_param, chain.resource)
-            if found is not None:
-                return _Created(spec=earlier.spec, exchange=earlier, id=found)
-        status = response_status(fresh)
-        if is_success(fresh):
-            self._note(
-                ctx,
-                create.key,
-                f"stateful: no id found in the create response ({chain.label})",
-            )
-        else:
-            shown = f"HTTP {status}" if status is not None else fresh.error_kind.value
-            self._note(
-                ctx,
-                create.key,
-                f"stateful: the create step failed ({shown}); chain {chain.label} skipped",
-            )
-        return None
+        return await create_resource(ctx, chain)
 
     def _note(self, ctx: EngineContext, key: str, text: str) -> None:
         record = ctx.coverage.get(key)
@@ -1009,12 +1032,15 @@ def _read_after_delete_finding(
 
 
 __all__ = [
+    "CreatedResource",
     "ResourceChain",
     "StatefulPhase",
     "build_chains",
+    "create_resource",
     "extract_id",
     "find_chain",
     "looks_soft_deleted",
     "nonexistent_id",
     "same_object",
+    "tag_step",
 ]

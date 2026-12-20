@@ -40,7 +40,13 @@ Oracle (built to avoid false positives):
 Safety: endpoints whose baseline request is destructive (``DELETE``,
 ``…/delete``) are only fuzzed in ``safety.destructive_mode`` and, even then,
 the path parameters of ``DELETE`` requests (the id of what gets deleted) are
-never mutated. Every request goes through
+never mutated. Outside destructive mode the phase never overwrites an object
+the scan did not create: a ``PUT`` / ``PATCH`` endpoint is fuzzed on a
+resource the phase creates first through its collection's ``POST`` (the
+stateful phase's create step; its path parameters are then never mutated),
+and is skipped with a coverage note when there is no such create step; a
+GraphQL mutation that does more than create something is skipped as well.
+Every request goes through
 :meth:`~chaos_kitten.engine.context.EngineContext.send` (scope, budget,
 audit, passive checks) with ``retry=False``.
 """
@@ -64,6 +70,13 @@ from chaos_kitten.detection.signatures import (
     find_stack_traces,
 )
 from chaos_kitten.engine.context import EngineContext
+from chaos_kitten.engine.phases.stateful import (
+    CreatedResource,
+    ResourceChain,
+    build_chains,
+    create_resource,
+    find_chain,
+)
 from chaos_kitten.ingest.jsonpointer import (
     join_pointer,
     resolve_pointer,
@@ -86,7 +99,12 @@ from chaos_kitten.models.http import (
 )
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.surface import ApiSurface, Endpoint
-from chaos_kitten.planning.requests import inject, injection_points
+from chaos_kitten.planning.requests import (
+    build_baseline_request,
+    inject,
+    injection_points,
+    writes_existing_object,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1044,8 +1062,13 @@ def fuzz_fields(
     *,
     surface: ApiSurface | None = None,
     limit: int,
+    keep_path: bool = True,
 ) -> list[FuzzField]:
-    """The fields of ``base`` to fuzz (path, query, form and JSON fields; no credentials)."""
+    """The fields of ``base`` to fuzz (path, query, form and JSON fields; no credentials).
+
+    ``keep_path=False`` leaves the path parameters alone (they address an
+    object the request must not leave).
+    """
     try:
         points = injection_points(endpoint, base, surface=surface)
     except Exception as exc:  # a pathological request must not stop the phase
@@ -1067,8 +1090,10 @@ def fuzz_fields(
             continue  # headers / cookies: values must stay header-safe
         if point.json_type == "file":
             continue
-        if point.location == ParamLocation.PATH and endpoint.method == "DELETE":
-            continue  # never mutate the id of what a DELETE removes
+        if point.location == ParamLocation.PATH and (
+            endpoint.method == "DELETE" or not keep_path
+        ):
+            continue  # never mutate the id of what a DELETE removes / we own
         if point.location == ParamLocation.BODY:
             if isinstance(body, RawBody) or body is None:
                 continue  # XML / text bodies: whole-body probes only
@@ -1129,6 +1154,24 @@ class _Target:
     endpoint: Endpoint
     base: RequestSpec
     baseline: Exchange
+    #: The request addresses a resource the phase created (safe mode): its
+    #: path parameters must not change.
+    own_resource: bool = False
+
+
+#: Coverage notes of the safe-mode rule "never overwrite what the scan did not create".
+SKIP_UPDATE_NO_CREATE: Final = (
+    "fuzz: skipped (PUT/PATCH on an existing object and no POST to create one "
+    "of the scan's own; enable safety.destructive_mode to fuzz it)"
+)
+SKIP_UPDATE_CREATE_FAILED: Final = (
+    "fuzz: skipped (PUT/PATCH on an existing object; creating one of the scan's "
+    "own failed; enable safety.destructive_mode to fuzz it)"
+)
+SKIP_MUTATION: Final = (
+    "fuzz: skipped (the mutation changes existing data; enable "
+    "safety.destructive_mode to fuzz it)"
+)
 
 
 @dataclass
@@ -1176,7 +1219,8 @@ class FuzzPhase:
         self._state = state = _RunState()
         limits = FuzzLimits.for_level(ctx.config.scan.fuzz_level)
         profile = _profile(ctx)
-        units = self._plan(ctx, limits)
+        retargeted = await self._retarget_updates(ctx)
+        units = self._plan(ctx, limits, retargeted)
         if not units:
             ctx.progress(self.name, 0, 0, force=True)
             ctx.log(
@@ -1201,8 +1245,89 @@ class FuzzPhase:
 
     # ------------------------------------------------------------ planning
 
-    def _plan(self, ctx: EngineContext, limits: FuzzLimits) -> list[_Unit]:
+    async def _retarget_updates(self, ctx: EngineContext) -> dict[str, _Target | None]:
+        """Safe mode: the targets of operations that would overwrite existing objects.
+
+        Each ``PUT`` / ``PATCH`` endpoint gets a resource of the scan's own
+        (one per resource chain, created through the collection's ``POST``)
+        and a fresh benign control on it; ``None`` means "do not fuzz" (the
+        coverage note says why). Empty in ``safety.destructive_mode``.
+        """
+        if ctx.config.safety.destructive_mode:
+            return {}
+        in_scope = [e for e in ctx.endpoints if e.key not in ctx.skipped]
+        chains: list[ResourceChain] | None = None
+        created: dict[str, CreatedResource | None] = {}
+        out: dict[str, _Target | None] = {}
+        for endpoint in in_scope:
+            key = endpoint.key
+            base = ctx.base_requests.get(key)
+            if base is None or base.destructive or not writes_existing_object(endpoint):
+                continue
+            if endpoint.graphql is not None:
+                out[key] = None
+                _note(ctx, key, SKIP_MUTATION)
+                continue
+            if chains is None:
+                chains = build_chains(in_scope, require_read=False)
+            chain = find_chain(chains, endpoint)
+            if chain is None:
+                out[key] = None
+                _note(ctx, key, SKIP_UPDATE_NO_CREATE)
+                continue
+            if ctx.should_stop():
+                return out
+            if chain.create.key not in created:
+                created[chain.create.key] = await create_resource(
+                    ctx, chain, phase=PHASE
+                )
+            resource = created[chain.create.key]
+            if resource is None:
+                out[key] = None
+                _note(ctx, key, SKIP_UPDATE_CREATE_FAILED)
+                continue
+            values = {**resource.spec.path_params, chain.id_param: resource.id}
+            try:
+                spec = build_baseline_request(
+                    endpoint, surface=ctx.surface, path_values=values
+                )
+            except Exception as exc:  # a pathological schema: leave it alone
+                logger.debug("no request for %s: %s", key, exc)
+                out[key] = None
+                continue
+            spec = spec.model_copy(
+                update={
+                    "identity": base.identity,
+                    "tags": {**base.tags, **spec.tags, "endpoint": key},
+                }
+            )
+            control = await ctx.send(
+                spec.model_copy(
+                    update={
+                        "tags": {**spec.tags, "phase": PHASE, "fuzz": "benign control"},
+                        "retry": False,
+                    }
+                )
+            )
+            out[key] = _Target(
+                endpoint=endpoint, base=spec, baseline=control, own_resource=True
+            )
+            _note(
+                ctx,
+                key,
+                f"fuzz: fuzzed on a resource the scan created "
+                f"({chain.create.key}, {chain.id_param}={resource.id!r})",
+            )
+        return out
+
+    def _plan(
+        self,
+        ctx: EngineContext,
+        limits: FuzzLimits,
+        retargeted: dict[str, _Target | None] | None = None,
+    ) -> list[_Unit]:
         destructive_ok = ctx.config.safety.destructive_mode
+        retargeted = retargeted or {}
         units: list[_Unit] = []
         for endpoint in ctx.endpoints:
             key = endpoint.key
@@ -1218,7 +1343,15 @@ class FuzzPhase:
                     "fuzz: skipped (destructive operation; enable safety.destructive_mode)",
                 )
                 continue
-            baseline = ctx.baselines.get(key)
+            own: _Target | None = None
+            if key in retargeted:
+                own = retargeted[key]
+                if own is None:
+                    continue  # safe mode: it would overwrite an existing object
+                base = own.base
+            elif not destructive_ok and writes_existing_object(endpoint):
+                continue  # never retargeted (e.g. the scan ran out of budget)
+            baseline = own.baseline if own is not None else ctx.baselines.get(key)
             if baseline is None or baseline.response is None:
                 _note(ctx, key, "fuzz: skipped (the benign request got no response)")
                 continue
@@ -1231,10 +1364,19 @@ class FuzzPhase:
                 continue
             if "endpoint" not in base.tags:
                 base = base.model_copy(update={"tags": {**base.tags, "endpoint": key}})
-            target = _Target(endpoint=endpoint, base=base, baseline=baseline)
+            target = _Target(
+                endpoint=endpoint,
+                base=base,
+                baseline=baseline,
+                own_resource=own is not None,
+            )
             stats = self._state.stats.setdefault(key, _EndpointStats())
             for item in fuzz_fields(
-                endpoint, base, surface=ctx.surface, limit=limits.fields
+                endpoint,
+                base,
+                surface=ctx.surface,
+                limit=limits.fields,
+                keep_path=not target.own_resource,
             ):
                 json_location = is_json_location(base, item.point)
                 values = fuzz_values(
@@ -1587,6 +1729,9 @@ def _note(ctx: EngineContext, key: str, text: str) -> None:
 
 __all__ = [
     "BODY_POINT",
+    "SKIP_MUTATION",
+    "SKIP_UPDATE_CREATE_FAILED",
+    "SKIP_UPDATE_NO_CREATE",
     "FuzzField",
     "FuzzLimits",
     "FuzzPhase",

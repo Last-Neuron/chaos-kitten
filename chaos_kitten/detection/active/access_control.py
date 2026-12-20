@@ -14,7 +14,11 @@ These are differential checks, not payload fuzzers:
   touched with a state-changing method.
 * :class:`MassAssignmentCheck` adds privileged properties that are absent from
   the declared schema and flags those the server accepted (2xx) and reflected
-  in the response or persisted (read back with a GET).
+  in the response or persisted (read back with a GET). In safe mode an update
+  (``PUT``/``PATCH``, ``POST /items/{id}``) never writes them into an object
+  the scan did not create: the check creates one of its own through the
+  collection's ``POST`` and updates that one, or skips the endpoint (with a
+  coverage note) when it cannot.
 """
 
 from __future__ import annotations
@@ -72,6 +76,12 @@ SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 _SAME_OBJECT: Final = 0.9
 
 _PLACEHOLDER: Final = re.compile(r"\{([^{}/]+)\}")
+#: Coverage note of a safe-mode update the mass-assignment check cannot test.
+MASS_ASSIGNMENT_SAFE_SKIP: Final = (
+    "mass_assignment: skipped (it would write privileged fields into an existing "
+    "object, and the scan could not create one of its own to update; enable "
+    "safety.destructive_mode to test it)"
+)
 
 
 def _norm_key(key: str) -> str:
@@ -888,6 +898,7 @@ class MassAssignmentCheck(ActiveCheck):
         base = case.base_request
         if not isinstance(base.body, JsonBody) or not isinstance(base.body.value, dict):
             return []
+        body: dict[str, Any] = base.body.value
         if base.destructive and not ctx.config.safety.destructive_mode:
             return []
         privileged: dict[str, Any] = dict(profile.options.get("privileged_fields", {}))
@@ -900,6 +911,14 @@ class MassAssignmentCheck(ActiveCheck):
         baseline = ctx.baseline(case.endpoint_key)
         base_json = _parse_json(response_text(baseline))
         update = _is_update(endpoint)
+        if update and not ctx.config.safety.destructive_mode:
+            # Safe mode: never grant privileges on an object the scan did not
+            # create (a real account, say): update an object of our own.
+            own = await _own_object(ctx, endpoint, base, ctx.canary(case, 1))
+            if own is None:
+                ctx.note(MASS_ASSIGNMENT_SAFE_SKIP)
+                return []
+            base = own
         # For an update, the object's state before the attack is the reference.
         before_spec = _item_read_spec(ctx, endpoint, base, None) if update else None
         before = await ctx.send(before_spec) if before_spec is not None else None
@@ -907,7 +926,7 @@ class MassAssignmentCheck(ActiveCheck):
         attack_spec = base.model_copy(deep=True)
         # A create that reuses the baseline's unique values (email, username…)
         # would just get "409 already exists": give it fresh ones.
-        merged = _uniquified(base.body.value, schema, ctx.canary(case))
+        merged = _uniquified(body, schema, ctx.canary(case))
         merged.update(candidates)
         attack_spec.body = JsonBody(value=merged)
         attack = await ctx.send(attack_spec)
@@ -1020,6 +1039,72 @@ def _is_update(endpoint: Endpoint) -> bool:
         return True
     segments = [s for s in endpoint.path.split("/") if s]
     return bool(segments) and bool(_PLACEHOLDER.fullmatch(segments[-1]))
+
+
+def _object_param(path: str) -> tuple[str, str] | None:
+    """``(collection path, id parameter)`` of the object ``path`` addresses.
+
+    The object is named by the last ``{param}`` segment: ``/things/{id}`` and
+    ``/things/{id}/settings`` → ``("/things", "id")``.
+    """
+    segments = path.rstrip("/").split("/")
+    for index in range(len(segments) - 1, 0, -1):
+        match = _PLACEHOLDER.fullmatch(segments[index])
+        if match is not None:
+            return "/".join(segments[:index]) or "/", match.group(1)
+    return None
+
+
+async def _own_object(
+    ctx: CheckContext, endpoint: Endpoint, base: RequestSpec, tag: str
+) -> RequestSpec | None:
+    """``base`` retargeted at a new object created for the test (``None`` if impossible).
+
+    The object is created with the benign request of the collection's
+    ``POST`` (``POST /things`` for ``PATCH /things/{id}``; unique-looking
+    fields get fresh values), as the same identity, and its id is read from
+    the create response.
+    """
+    found = _object_param(endpoint.path)
+    if found is None:
+        return None
+    collection, param = found
+    create = next(
+        (
+            e
+            for e in ctx.surface.endpoints
+            if e.method == "POST"
+            and e.graphql is None
+            and e.mcp is None
+            and e.base_path == endpoint.base_path
+            and (e.path.rstrip("/") or "/") == collection
+        ),
+        None,
+    )
+    if create is None:
+        return None
+    try:
+        spec = build_baseline_request(
+            create, surface=ctx.surface, path_values=base.path_params
+        )
+    except Exception:  # noqa: BLE001 - an odd schema must not break the check
+        return None
+    if spec.destructive:
+        return None
+    if isinstance(spec.body, JsonBody) and isinstance(spec.body.value, dict):
+        schema = create.request_body.json_schema if create.request_body else {}
+        spec.body = JsonBody(value=_uniquified(spec.body.value, schema, tag))
+    spec.identity = base.identity
+    spec.tags = {**spec.tags, "endpoint": create.key, "step": "create own object"}
+    created = await ctx.send(spec)
+    if not is_success(created):
+        return None
+    new_id = _created_id(_parse_json(response_text(created)))
+    if new_id is None:
+        return None
+    own = base.model_copy(deep=True)
+    own.path_params[param] = new_id
+    return own
 
 
 def _same_target(a: RequestSpec, b: RequestSpec) -> bool:

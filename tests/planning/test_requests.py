@@ -32,8 +32,15 @@ from chaos_kitten.planning import (
     is_destructive,
     with_identity,
     without_auth,
+    writes_existing_object,
 )
-from chaos_kitten.planning.requests import body_example, point_value, to_text, to_xml
+from chaos_kitten.planning.requests import (
+    body_example,
+    is_create_mutation,
+    point_value,
+    to_text,
+    to_xml,
+)
 
 P = ParamLocation
 
@@ -533,6 +540,50 @@ class TestDestructive:
             "createCat": False,
             "dropTable": True,
         }
+
+
+class TestWritesExistingObject:
+    """Safe mode keeps fuzzing / privilege probes off updates of existing objects."""
+
+    @pytest.mark.parametrize(
+        ("endpoint", "expected"),
+        [
+            (ep("PUT", "/users/{id}"), True),
+            (ep("PATCH", "/users/{id}"), True),
+            (ep("PUT", "/settings"), True),
+            (ep("POST", "/users"), False),
+            (ep("GET", "/users/{id}"), False),
+            (ep("DELETE", "/users/{id}"), False),  # is_destructive covers it
+        ],
+    )
+    def test_rest(self, endpoint: Endpoint, expected: bool) -> None:
+        assert writes_existing_object(endpoint) is expected
+
+    def test_graphql_only_create_mutations_are_new_objects(self) -> None:
+        surface = parse_graphql_sdl(
+            "type Query { user(id: ID!): Int } type Mutation { createUser: Int "
+            "productCreate: Int signUp: Int updateUser: Int setRole: Int "
+            "createOrUpdateUser: Int addRoleToUser: Int renameThing: Int }"
+        )
+        flags = {
+            e.graphql.field_name: writes_existing_object(e)  # type: ignore[union-attr]
+            for e in surface.endpoints
+        }
+        assert flags == {
+            "user": False,
+            "createUser": False,
+            "productCreate": False,
+            "signUp": False,
+            "updateUser": True,
+            "setRole": True,
+            "createOrUpdateUser": True,
+            "addRoleToUser": True,
+            "renameThing": True,
+        }
+
+    def test_unknown_mutation_names_count_as_updates(self) -> None:
+        assert not is_create_mutation("frobnicate")
+        assert not is_create_mutation("")
 
 
 # --------------------------------------------------------------------------- injection points

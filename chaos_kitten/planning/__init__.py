@@ -21,6 +21,7 @@ from chaos_kitten.planning.requests import (
     to_text,
     with_identity,
     without_auth,
+    writes_existing_object,
 )
 
 if TYPE_CHECKING:
@@ -77,4 +78,5 @@ __all__ = [
     "to_text",
     "with_identity",
     "without_auth",
+    "writes_existing_object",
 ]

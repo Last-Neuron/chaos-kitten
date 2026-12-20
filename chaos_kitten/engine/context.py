@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 PROGRESS_INTERVAL: Final = 0.25
 #: Warnings / errors kept on the result (the rest are counted).
 MAX_MESSAGES: Final = 200
+#: Notes kept per endpoint coverage row (:meth:`EngineContext.note`).
+MAX_COVERAGE_NOTES: Final = 20
 
 LogLevel = Literal["debug", "info", "warning", "error"]
 
@@ -248,6 +250,17 @@ class EngineContext:
             return
         self.result.warnings.append(message)
         self.log("warning", message)
+
+    def note(self, key: str, text: str) -> None:
+        """Attach a short note to an endpoint's coverage row (deduplicated, capped)."""
+        record = self.coverage.get(key)
+        if (
+            record is None
+            or text in record.notes
+            or len(record.notes) >= MAX_COVERAGE_NOTES
+        ):
+            return
+        record.notes.append(text)
 
     def error(self, message: str) -> None:
         """Add an error to the result and log it (does not change the status)."""
@@ -481,6 +494,7 @@ class EngineContext:
             log=base.log,
             credential_lookup=base.credential_lookup,
             mcp=base.mcp,
+            note_hook=lambda text: self.note(case.endpoint_key, text),
             payload_cap=payload_cap,
         )
 

@@ -23,6 +23,8 @@ from chaos_kitten.engine.phases import (
 )
 from chaos_kitten.engine.phases.fuzz import (
     BODY_POINT,
+    SKIP_MUTATION,
+    SKIP_UPDATE_NO_CREATE,
     FuzzLimits,
     FuzzPhase,
     FuzzValue,
@@ -37,7 +39,7 @@ from chaos_kitten.engine.phases.fuzz import (
 )
 from chaos_kitten.engine.scanner import ScanEngine
 from chaos_kitten.engine.store import RunStore
-from chaos_kitten.ingest import parse_openapi
+from chaos_kitten.ingest import parse_graphql_sdl, parse_openapi
 from chaos_kitten.models.attack import InjectionPoint
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.http import (
@@ -446,6 +448,137 @@ async def test_delete_path_ids_are_never_mutated_in_destructive_mode() -> None:
     deletes = [p for m, p in api.methods("/items/") if m == "DELETE"]
     assert deletes  # the endpoint is in scope ...
     assert len(set(deletes)) == 1  # ... but its id is never fuzzed
+
+
+# ------------------------------------------- safe mode: never overwrite others' data
+
+
+def _profiles_spec(*, with_create: bool) -> dict[str, Any]:
+    item_id = {
+        "name": "id",
+        "in": "path",
+        "required": True,
+        "schema": {"type": "integer", "example": 1},
+    }
+    body = {
+        "required": True,
+        "content": {
+            "application/json": {
+                "schema": {
+                    "type": "object",
+                    "properties": {"display_name": {"type": "string"}},
+                }
+            }
+        },
+    }
+    paths: dict[str, Any] = {
+        "/profiles/{id}": {
+            "get": {
+                "parameters": [item_id],
+                "responses": {"200": {"description": "ok"}},
+            },
+            "patch": {
+                "parameters": [item_id],
+                "requestBody": body,
+                "responses": {"200": {"description": "ok"}},
+            },
+        }
+    }
+    if with_create:
+        paths["/profiles"] = {
+            "post": {"requestBody": body, "responses": {"201": {"description": "ok"}}}
+        }
+    return {"openapi": "3.0.3", "info": {"title": "P", "version": "1"}, "paths": paths}
+
+
+class ProfilesApi:
+    """Profile 1 is a real customer's; every accepted PATCH is persisted."""
+
+    def __init__(self) -> None:
+        self.db: dict[int, dict[str, Any]] = {
+            1: {"id": 1, "display_name": "Alice (real customer)"}
+        }
+        self.patched: list[int] = []
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/profiles":
+            new_id = max(self.db) + 1
+            self.db[new_id] = {"id": new_id, "display_name": "scan"}
+            return json_response(self.db[new_id], 201)
+        tail = request.url.path.rsplit("/", 1)[-1]
+        record = self.db.get(int(tail)) if tail.isdigit() else None
+        if record is None:
+            return json_response({"error": "not found"}, 404)
+        if request.method == "PATCH":
+            try:
+                body = json.loads(request.content)
+            except ValueError:
+                return json_response({"error": "bad json"}, 400)
+            value = body.get("display_name") if isinstance(body, dict) else None
+            if isinstance(value, str):
+                record["display_name"] = value
+                self.patched.append(record["id"])
+        return json_response(record)
+
+
+async def test_safe_mode_never_fuzzes_an_update_of_an_existing_object() -> None:
+    api = ProfilesApi()
+    result = await _scan(
+        api, level=3, surface=_surface(_profiles_spec(with_create=False))
+    )
+    assert api.patched == [1]  # only the baseline's one benign request
+    assert len(api.db[1]["display_name"]) < 32  # no fuzz value was stored
+    assert SKIP_UPDATE_NO_CREATE in _notes(result, "PATCH /profiles/{id}")
+
+
+async def test_safe_mode_fuzzes_updates_on_a_resource_the_scan_created() -> None:
+    api = ProfilesApi()
+    result = await _scan(
+        api, level=3, surface=_surface(_profiles_spec(with_create=True))
+    )
+    assert api.patched.count(1) == 1  # the baseline only
+    own = {i for i in api.patched if i != 1}
+    assert len(own) == 1  # one resource of its own, and its id is never fuzzed
+    assert len(api.patched) > 5  # the update endpoint was fuzzed there
+    assert any(
+        "resource the scan created" in note
+        for note in _notes(result, "PATCH /profiles/{id}")
+    )
+
+
+async def test_destructive_mode_fuzzes_updates_of_existing_objects() -> None:
+    api = ProfilesApi()
+    await _scan(
+        api,
+        level=3,
+        surface=_surface(_profiles_spec(with_create=False)),
+        safety={"destructive_mode": True},
+    )
+    assert api.patched.count(1) > 5
+
+
+async def test_safe_mode_skips_graphql_mutations_that_change_existing_data() -> None:
+    seen: list[str] = []
+
+    async def graphql(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        query = str(body.get("query", "")) if isinstance(body, dict) else ""
+        seen.append("updateNote" if "updateNote" in query else "createNote")
+        return json_response({"data": {}})
+
+    surface = parse_graphql_sdl(
+        "type Note { id: ID! title: String }\n"
+        "type Query { note(id: ID!): Note }\n"
+        "type Mutation {\n"
+        "  createNote(title: String): Note\n"
+        "  updateNote(id: ID!, title: String): Note\n"
+        "}\n"
+    )
+    result = await _scan(graphql, level=3, surface=surface)
+    assert seen.count("updateNote") == 1  # the baseline's benign request only
+    assert seen.count("createNote") > 1  # a create-only mutation is still fuzzed
+    update = next(c for c in result.coverage if "updateNote" in c.key)
+    assert SKIP_MUTATION in update.notes
 
 
 async def test_budget_exhaustion_stops_fuzzing() -> None:

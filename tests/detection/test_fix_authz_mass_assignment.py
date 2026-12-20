@@ -6,6 +6,9 @@
   fields (no 409 on signup), and privileged fields that are persisted but not
   echoed are found by a read-back (``Location`` or the item ``GET``) compared
   with an independent reference object.
+* safe mode never writes privileged fields into an existing object (a real
+  account): an update is tested on an object the check creates itself, or
+  skipped with a coverage note.
 """
 
 from __future__ import annotations
@@ -25,7 +28,10 @@ from conftest import (
     run_active,
 )
 
-from chaos_kitten.detection.active.access_control import MassAssignmentCheck
+from chaos_kitten.detection.active.access_control import (
+    MASS_ASSIGNMENT_SAFE_SKIP,
+    MassAssignmentCheck,
+)
 from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.http import JsonBody, RequestSpec
 from chaos_kitten.models.surface import ApiSurface, Parameter, RequestBody
@@ -52,6 +58,7 @@ ITEM = make_endpoint(
     parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
 )
 ALLOWED = ("email", "name", "password")
+DESTRUCTIVE = make_config(safety={"destructive_mode": True})
 
 
 def _create_spec() -> RequestSpec:
@@ -241,7 +248,8 @@ class TestReadBack:
         spec.path_params = {"id": "4"}
         findings = await run_active(
             MassAssignmentCheck(),
-            target=FakeTarget(handler=handler),
+            # Updating an object the scan did not create needs destructive mode.
+            target=FakeTarget(handler=handler, config=DESTRUCTIVE),
             endpoint=put,
             base_request=spec,
             point=None,
@@ -275,7 +283,8 @@ class TestReadBack:
         spec.path_params = {"id": "4"}
         findings = await run_active(
             MassAssignmentCheck(),
-            target=FakeTarget(handler=handler),
+            # Updating an object the scan did not create needs destructive mode.
+            target=FakeTarget(handler=handler, config=DESTRUCTIVE),
             endpoint=put,
             base_request=spec,
             point=None,
@@ -283,3 +292,106 @@ class TestReadBack:
             surface=ApiSurface(endpoints=[put, ITEM]),
         )
         assert findings == []
+
+
+# ------------------------------------------------------- safe-mode updates
+
+
+def _put_users() -> tuple[Any, RequestSpec]:
+    schema = {"type": "object", "properties": {"name": {"type": "string"}}}
+    put = make_endpoint(
+        "PUT",
+        "/users/{id}",
+        parameters=[Parameter(name="id", location=ParamLocation.PATH, required=True)],
+        request_body=_body(schema),
+    )
+    spec = RequestSpec(
+        method="PUT", path="/users/{id}", body=JsonBody(value={"name": "carol"})
+    )
+    spec.path_params = {"id": "4"}  # the spec example: somebody's real account
+    return put, spec
+
+
+class _BindingUsers:
+    """``/users``: a create step and an update that binds every field (vulnerable)."""
+
+    def __init__(self) -> None:
+        self.users: dict[int, dict[str, Any]] = {
+            4: {"id": 4, "name": "carol", "email": "carol@corp.test", "role": "user"}
+        }
+        self.ids = itertools.count(5)
+        self.writes: list[tuple[str, str, dict[str, Any]]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = request_body_json(request) or {}
+        if request.method in ("POST", "PUT"):
+            self.writes.append((request.method, request.url.path, dict(body)))
+        if request.method == "POST" and request.url.path == "/users":
+            user = {"role": "user", **body, "id": next(self.ids)}
+            user.pop("password", None)
+            self.users[user["id"]] = user
+            return json_response({"id": user["id"]}, status=201)
+        user_id = int(request.url.path.rsplit("/", 1)[-1])
+        found = self.users.get(user_id)
+        if found is None:
+            return json_response({"error": "not found"}, status=404)
+        if request.method == "PUT":
+            found.update(body)
+            return httpx.Response(204)
+        return json_response(found)
+
+
+class TestSafeModeUpdates:
+    async def test_an_existing_object_never_gets_privileged_fields(self) -> None:
+        api = _BindingUsers()
+        put, spec = _put_users()
+        notes: list[str] = []
+        findings = await run_active(
+            MassAssignmentCheck(),
+            target=FakeTarget(handler=api),  # safe mode (the default)
+            endpoint=put,
+            base_request=spec,
+            point=None,
+            profile=profile("mass-assignment"),
+            surface=ApiSurface(endpoints=[put, ITEM]),  # no POST /users
+            notes=notes,
+        )
+        assert findings == []
+        assert api.users[4]["role"] == "user"
+        # Only the harness's benign baseline (the baseline phase) wrote user 4.
+        assert [w for w in api.writes if set(w[2]) - {"name"}] == []
+        assert notes == [MASS_ASSIGNMENT_SAFE_SKIP]
+
+    async def test_safe_mode_tests_the_update_on_an_object_it_created(self) -> None:
+        api = _BindingUsers()
+        put, spec = _put_users()
+        findings = await run_active(
+            MassAssignmentCheck(),
+            target=FakeTarget(handler=api),
+            endpoint=put,
+            base_request=spec,
+            point=None,
+            profile=profile("mass-assignment"),
+            surface=ApiSurface(endpoints=[CREATE, put, ITEM]),
+        )
+        assert [f.rule_id for f in findings] == ["mass_assignment.persisted"]
+        assert api.users[4]["role"] == "user"  # the real account is untouched
+        privileged = [w for w in api.writes if w[0] == "PUT" and set(w[2]) - {"name"}]
+        assert privileged, "the update was not tested at all"
+        created = {f"/users/{i}" for i in api.users if i != 4}
+        assert {path for _, path, _ in privileged} <= created
+
+    async def test_destructive_mode_updates_the_example_object(self) -> None:
+        api = _BindingUsers()
+        put, spec = _put_users()
+        findings = await run_active(
+            MassAssignmentCheck(),
+            target=FakeTarget(handler=api, config=DESTRUCTIVE),
+            endpoint=put,
+            base_request=spec,
+            point=None,
+            profile=profile("mass-assignment"),
+            surface=ApiSurface(endpoints=[CREATE, put, ITEM]),
+        )
+        assert [f.rule_id for f in findings] == ["mass_assignment.persisted"]
+        assert not [w for w in api.writes if w[0] == "POST"]  # no create needed

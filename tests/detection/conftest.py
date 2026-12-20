@@ -121,6 +121,7 @@ async def _make_ctx(
     surface: ApiSurface | None,
     identities: Sequence[str],
     intensity: str,
+    notes: list[str] | None = None,
 ) -> tuple[CheckContext, HttpExecutor]:
     executor = HttpExecutor(target.config, transport=target.transport())
     await executor.__aenter__()
@@ -131,6 +132,7 @@ async def _make_ctx(
         intensity=intensity,  # type: ignore[arg-type]
         identities=tuple(identities),
         send_burst=executor.send_burst,
+        note_hook=notes.append if notes is not None else None,
     )
     ctx.baselines[endpoint.key] = await executor.send(base_request)
     return ctx, executor
@@ -147,8 +149,12 @@ async def run_active(
     surface: ApiSurface | None = None,
     identities: Sequence[str] = ("default",),
     intensity: str = "medium",
+    notes: list[str] | None = None,
 ) -> list[Finding]:
-    """Run one active check against ``target`` and return its findings."""
+    """Run one active check against ``target`` and return its findings.
+
+    ``notes`` collects the coverage notes the check records (``ctx.note``).
+    """
     ctx, executor = await _make_ctx(
         target,
         endpoint=endpoint,
@@ -156,6 +162,7 @@ async def run_active(
         surface=surface,
         identities=identities,
         intensity=intensity,
+        notes=notes,
     )
     try:
         case = AttackCase(
