@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -149,7 +150,8 @@ def test_write_launcher_is_private_and_escaped(tmp_path: Path) -> None:
     url = 'http://127.0.0.1:8484/#token=x"><script>alert(1)</script>'
     launcher = write_launcher(url, directory=tmp_path)
     assert launcher.parent.parent == tmp_path
-    assert launcher.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX permission bits
+        assert launcher.stat().st_mode & 0o777 == 0o600
     assert launcher.parent.stat().st_mode & 0o777 == 0o700
     page = launcher.read_text(encoding="utf-8")
     assert "alert(1)" in page  # the URL is there, but never as markup

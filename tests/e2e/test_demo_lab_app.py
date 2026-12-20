@@ -1737,9 +1737,11 @@ class TestExampleShim:
         # `python examples/demo_api/app.py` from a plain checkout (no install):
         # the shim falls back to the repository root on sys.path.
         script = (
-            "import runpy, sys\n"
+            "import os, runpy, sys\n"
             "sys.argv = ['app.py']\n"
-            "sys.path[:] = [p for p in sys.path if 'site-packages' in p or 'lib/python' in p]\n"
+            f"repo = os.path.normcase({str(REPO_ROOT)!r})\n"
+            "sys.path[:] = [p for p in sys.path\n"
+            "               if p and os.path.normcase(os.path.abspath(p)) != repo]\n"
             f"mod = runpy.run_path({str(APP_FILE)!r}, run_name='kitten_shim')\n"
             "print(mod['create_app'].__module__)\n"
         )

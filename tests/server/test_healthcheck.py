@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -208,7 +209,9 @@ def test_module_only_uses_the_standard_library() -> None:
 
 def test_runs_as_a_module(server: tuple[ThreadingHTTPServer, type[_Handler]]) -> None:
     httpd, _handler = server
-    env = {"CHAOS_KITTEN_PORT": str(_port(httpd)), "PATH": "/usr/bin:/bin"}
+    env = {"CHAOS_KITTEN_PORT": str(_port(httpd)), "PATH": os.defpath}
+    if sys.platform == "win32":  # the interpreter cannot start without SYSTEMROOT
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     result = subprocess.run(
         [sys.executable, "-m", "chaos_kitten.server.healthcheck"],
         capture_output=True,

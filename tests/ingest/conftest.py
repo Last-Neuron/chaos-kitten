@@ -20,15 +20,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
-def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail loudly if any code under test opens a network connection."""
+def _no_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail loudly if code under test resolves a host name.
+
+    The suite-wide guard in ``tests/conftest.py`` already fails connections to
+    non-loopback addresses (loopback stays allowed: asyncio's self-pipe on
+    Windows is a loopback socket pair). Ingest must not even look names up.
+    """
 
     def blocked(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("network access attempted during an ingest test")
+        raise AssertionError("DNS lookup attempted during an ingest test")
 
-    monkeypatch.setattr(socket.socket, "connect", blocked)
-    monkeypatch.setattr(socket.socket, "connect_ex", blocked)
-    monkeypatch.setattr(socket, "create_connection", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -19,6 +20,14 @@ from chaos_kitten.llm.openai import (
 )
 from chaos_kitten.llm.prompts import TRIAGE_SCHEMA
 from chaos_kitten.models.common import Confidence
+
+needs_anthropic = pytest.mark.skipif(
+    importlib.util.find_spec("anthropic") is None,
+    reason="needs the 'ai' extra (anthropic)",
+)
+needs_openai = pytest.mark.skipif(
+    importlib.util.find_spec("openai") is None, reason="needs the 'ai' extra (openai)"
+)
 
 TRIAGE_JSON = json.dumps(
     {
@@ -109,6 +118,7 @@ def test_parse_json_object_rejects_non_objects(text: str) -> None:
 # --------------------------------------------------------------- anthropic
 
 
+@needs_anthropic
 async def test_anthropic_request_shape() -> None:
     client = FakeAnthropicClient(claude_message(TRIAGE_JSON))
     provider = AnthropicProvider(client=client)  # type: ignore[arg-type]
@@ -130,6 +140,7 @@ async def test_anthropic_request_shape() -> None:
         assert banned not in kwargs
 
 
+@needs_anthropic
 async def test_anthropic_without_fallbacks_uses_plain_messages() -> None:
     client = FakeAnthropicClient(claude_message('{"ok": true}'))
     client.beta = SimpleNamespace(messages=None)  # must not be used
@@ -142,6 +153,7 @@ async def test_anthropic_without_fallbacks_uses_plain_messages() -> None:
     assert "effort" not in kwargs["output_config"]  # older model: no effort
 
 
+@needs_anthropic
 @pytest.mark.parametrize(
     ("message", "fragment"),
     [
@@ -194,6 +206,7 @@ async def test_anthropic_error_mapping() -> None:
         assert "sk-" not in str(info.value)
 
 
+@needs_anthropic
 async def test_assistant_over_anthropic_provider_end_to_end(finding) -> None:
     client = FakeAnthropicClient(claude_message(TRIAGE_JSON))
     assistant = Assistant(AnthropicProvider(client=client), LLMConfig(max_calls=5))  # type: ignore[arg-type]
@@ -208,6 +221,7 @@ async def test_assistant_over_anthropic_provider_end_to_end(finding) -> None:
 # ------------------------------------------------------------------ openai
 
 
+@needs_openai
 async def test_openai_reasoning_model_request_shape() -> None:
     client = FakeOpenAIClient(chat_completion(TRIAGE_JSON))
     provider = OpenAIProvider(client=client, temperature=0.7)  # type: ignore[arg-type]
@@ -234,6 +248,7 @@ async def test_openai_reasoning_model_request_shape() -> None:
     assert kwargs["max_completion_tokens"] > 0
 
 
+@needs_openai
 async def test_openai_classic_model_gets_temperature() -> None:
     client = FakeOpenAIClient(chat_completion('{"x": 1}'))
     provider = OpenAIProvider(client=client, model="gpt-4.1", temperature=0.3)  # type: ignore[arg-type]
@@ -242,6 +257,7 @@ async def test_openai_classic_model_gets_temperature() -> None:
     assert kwargs["temperature"] == 0.3 and "reasoning_effort" not in kwargs
 
 
+@needs_openai
 async def test_ollama_flavor_uses_json_mode_and_schema_in_prompt() -> None:
     client = FakeOpenAIClient(chat_completion('```json\n{"x": 1}\n```'))
     provider = OpenAIProvider(
@@ -291,6 +307,7 @@ def test_is_reasoning_model(model: str, reasoning: bool) -> None:
     assert is_reasoning_model(model) is reasoning
 
 
+@needs_openai
 @pytest.mark.parametrize(
     ("completion", "fragment"),
     [

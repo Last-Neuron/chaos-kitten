@@ -134,6 +134,7 @@ def test_risky_options_are_announced(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
     monkeypatch.chdir(tmp_path)
     result = cli("mcp", "--allow-target", "*", "--allow-destructive")
     assert result.exit_code == 0, result.stderr

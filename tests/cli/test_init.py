@@ -110,7 +110,7 @@ def test_custom_path(cli: Cli) -> None:
     )
     assert result.exit_code == 0
     assert Path("configs/ci.yaml").is_file()
-    assert "-c configs/ci.yaml" in result.stdout
+    assert f"-c {Path('configs/ci.yaml')}" in result.stdout
 
 
 def test_invalid_inputs(cli: Cli) -> None:

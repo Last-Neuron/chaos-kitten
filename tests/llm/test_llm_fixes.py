@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import time
 
 import pytest
@@ -31,6 +32,11 @@ OPAQUE_KEY = "3f9a2c71d5e84b06a1c2d3e4f5a6b7c8"  # 32 hex chars, an opaque API k
 CONFIGURED = "ck-test-configured-secret-0001"
 
 # ------------------------------------------------------------------ guards
+
+needs_openai = pytest.mark.skipif(
+    importlib.util.find_spec("openai") is None,
+    reason="Ollama goes through the 'ai' extra (openai)",
+)
 
 
 @pytest.mark.parametrize(
@@ -280,6 +286,7 @@ async def test_configured_secrets_never_reach_the_provider(
 # ------------------------------------------------------------- Ollama URL
 
 
+@needs_openai
 def test_ollama_reads_env_when_base_url_unset() -> None:
     env = {OLLAMA_BASE_URL_VAR: "http://gpu-box:11434"}
     resolution = resolve_llm(LLMConfig(provider="ollama"), env=env)
@@ -289,6 +296,7 @@ def test_ollama_reads_env_when_base_url_unset() -> None:
     )
 
 
+@needs_openai
 def test_ollama_config_base_url_wins_over_env() -> None:
     env = {OLLAMA_BASE_URL_VAR: "http://gpu-box:11434"}
     resolution = resolve_llm(
