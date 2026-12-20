@@ -203,8 +203,8 @@ What came back.
 | `reason` | string | no | Reason phrase. |
 | `http_version` | string | no | For example `HTTP/1.1`. |
 | `headers` | list of list of any | no | List of `[name, value]` pairs. |
-| `body` | string | no | Decoded body, capped at `executor.max_response_bytes`. |
-| `body_truncated` | boolean | no | Whether the body was cut. |
+| `body` | string | no | Decoded body, capped at `executor.max_response_bytes`. In finding evidence at most 262,144 characters are kept: the head plus windows around the payload and matched text, each cut marked `… [N characters not stored] …`. |
+| `body_truncated` | boolean | no | Whether the body was cut (when received or when stored). |
 | `body_size` | integer | no | Size of the full body in bytes. |
 | `final_url` | string | no | URL after redirects. |
 | `redirect_chain` | list of string | no | URLs of followed redirects. |

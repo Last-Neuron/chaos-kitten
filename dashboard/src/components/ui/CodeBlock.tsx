@@ -1,13 +1,16 @@
-import { TextWrap } from "lucide-react";
+import { ChevronsDown, TextWrap } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
-import { splitHighlights } from "../../lib/highlight";
+import { countMatches, LARGE_TEXT_CHARS, MAX_HIGHLIGHTS, previewText, splitHighlights } from "../../lib/highlight";
 import { CopyButton } from "./CopyButton";
 
 /**
  * Monospace viewer for untrusted text (HTTP messages, payloads, PoCs).
- * Content is rendered as text nodes only — never as HTML.
+ * Content is rendered as text nodes only — never as HTML. At most
+ * `MAX_HIGHLIGHTS` matches are marked, and a text longer than `collapseAbove`
+ * characters shows a preview (head + first match) behind a "Show full body"
+ * action, so a hostile multi-megabyte response cannot freeze the page.
  */
 export function CodeBlock({
   code,
@@ -18,6 +21,7 @@ export function CodeBlock({
   actions,
   className,
   copyLabel = "Copy",
+  collapseAbove = LARGE_TEXT_CHARS,
 }: {
   code: string;
   label?: ReactNode;
@@ -27,17 +31,23 @@ export function CodeBlock({
   actions?: ReactNode;
   className?: string;
   copyLabel?: string;
+  collapseAbove?: number;
 }) {
   const [wrap, setWrap] = useState(wrapDefault);
-  const segments = useMemo(() => splitHighlights(code, highlight), [code, highlight]);
-  const matches = segments.filter((s) => s.match).length;
+  const [expanded, setExpanded] = useState(false);
+  const preview = useMemo(
+    () => (expanded ? { text: code, omitted: 0 } : previewText(code, highlight, collapseAbove)),
+    [code, highlight, collapseAbove, expanded],
+  );
+  const segments = useMemo(() => splitHighlights(preview.text, highlight), [preview.text, highlight]);
+  const matches = useMemo(() => countMatches(code, highlight, MAX_HIGHLIGHTS + 1), [code, highlight]);
   return (
     <div className={cn("overflow-hidden rounded-xl border border-line bg-code", className)}>
       <div className="flex items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-1.5">
         <div className="min-w-0 flex-1 truncate text-xs font-medium text-muted">{label}</div>
         {matches > 0 ? (
           <span className="rounded-full bg-sev-medium/15 px-2 py-px text-[11px] font-medium text-fg ring-1 ring-sev-medium/40 ring-inset">
-            {matches} match{matches === 1 ? "" : "es"}
+            {matches > MAX_HIGHLIGHTS ? `${MAX_HIGHLIGHTS}+ matches` : `${matches} match${matches === 1 ? "" : "es"}`}
           </span>
         ) : null}
         {actions}
@@ -78,6 +88,23 @@ export function CodeBlock({
           )}
         </code>
       </pre>
+      {preview.omitted > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-2/60 px-3 py-1.5 text-xs text-muted">
+          <span>
+            Showing a preview: {preview.omitted.toLocaleString("en-US")} of {code.length.toLocaleString("en-US")} characters hidden.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setExpanded(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-brand-strong hover:bg-surface-3"
+          >
+            <ChevronsDown className="size-3.5" aria-hidden />
+            Show full body
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

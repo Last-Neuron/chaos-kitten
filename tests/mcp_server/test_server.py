@@ -25,6 +25,7 @@ pytest.importorskip("mcp.server.mcpserver", reason="needs the 'mcp' extra")
 
 from mcp import Client  # noqa: E402
 
+from chaos_kitten.engine.findings import MAX_STORED_BODY_CHARS
 from chaos_kitten.engine.store import RunStore  # noqa: E402
 from chaos_kitten.mcp_server import require_mcp  # noqa: E402
 from chaos_kitten.mcp_server.sanitize import (  # noqa: E402
@@ -350,7 +351,9 @@ async def test_scan_api_end_to_end(
         exchanges = finding[UNTRUSTED_KEY]["evidence"]["exchanges"]
         assert exchanges
         body = exchanges[0]["response"]["body"]
-        assert body["length"] > 1024 * 1024 and body["truncated"] is True
+        # The stored body is bounded (the target sent over 1 MiB) ...
+        assert 200 * 1024 < body["length"] <= MAX_STORED_BODY_CHARS
+        assert body["truncated"] is True  # ... and the MCP excerpt is capped
         assert len(body["text"]) <= BODY_EXCERPT_LIMIT
         assert INSTRUCTION in body["text"]
         for inside, text in untrusted_strings(detail):

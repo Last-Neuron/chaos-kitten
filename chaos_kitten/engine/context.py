@@ -444,8 +444,7 @@ class EngineContext:
 
     async def replace_finding(self, finding: Finding) -> None:
         """Replace the stored finding with the same id (e.g. after LLM triage)."""
-        self.findings.replace(finding)
-        await self._persist(finding)
+        await self._persist(self.findings.replace(finding))
 
     async def _persist(self, finding: Finding) -> None:
         if self.store is None:

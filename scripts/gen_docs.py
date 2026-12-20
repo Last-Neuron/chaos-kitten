@@ -1938,8 +1938,13 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "reason": "Reason phrase.",
             "http_version": "For example `HTTP/1.1`.",
             "headers": "List of `[name, value]` pairs.",
-            "body": "Decoded body, capped at `executor.max_response_bytes`.",
-            "body_truncated": "Whether the body was cut.",
+            "body": (
+                "Decoded body, capped at `executor.max_response_bytes`. In "
+                "finding evidence at most 262,144 characters are kept: the "
+                "head plus windows around the payload and matched text, each "
+                "cut marked `… [N characters not stored] …`."
+            ),
+            "body_truncated": "Whether the body was cut (when received or when stored).",
             "body_size": "Size of the full body in bytes.",
             "final_url": "URL after redirects.",
             "redirect_chain": "URLs of followed redirects.",
