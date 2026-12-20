@@ -182,7 +182,7 @@ agent still cannot point the scanner at systems you did not allow.
 | `--max-concurrent-scans N` | 2 | Scans that may run at once. More are refused, not queued. |
 | `--data-dir DIR` | `$CHAOS_KITTEN_HOME`, else the platform user-data directory | Scan history, shared with the CLI and the dashboard. |
 | `--workspace DIR` | the current directory | The directory spec and config files are read from. |
-| `-c, --config FILE` | none | A `chaos-kitten.yaml` used as defaults for every scan, for example headers, rate limits and identities whose secrets come from `${ENV}` variables. Its `safety` and `llm` sections and any proxy are replaced by the options above. |
+| `-c, --config FILE` | none | A `chaos-kitten.yaml` used as defaults for every scan, for example headers, rate limits and identities whose secrets come from `${ENV}` variables. Its `safety` and `llm` sections and any proxy are replaced by the options above. Its credentials go only to its own `target.base_url` (see [Credentials](#credentials)). |
 
 ### Which targets may be scanned
 
@@ -212,7 +212,10 @@ workspace. Paths that leave it, including through symbolic links, are refused,
 and the answer does not reveal whether a file outside the workspace exists.
 Files in hidden files or directories (`.env`, `.git`, `.ssh`) are never read,
 and only spec and config file types are accepted (`.json`, `.yaml`, `.yml`,
-and for specs `.graphql`, `.graphqls`, `.gql`, `.sdl`).
+and for specs `.graphql`, `.graphqls`, `.gql`, `.sdl`). A `$ref` inside a spec
+follows the same rules: it is followed only to `.json`, `.yaml` and `.yml`
+files in the spec's directory, never into a hidden file or directory, even
+through a symbolic link.
 
 When the workspace is your home directory or the filesystem root,
 `chaos-kitten mcp` prints a warning. Start it in your project directory or
@@ -224,10 +227,29 @@ pass `--workspace`.
   need both `--allow-destructive` from you and `destructive=true` from the
   agent.
 - **No LLM.** Scans started through MCP never use the optional LLM assistant.
-- **Credentials.** The agent can pass test identities to `scan_api` (at most
-  four). Their token URLs must pass the same target checks. Use test accounts
-  only; for real secrets, prefer a `--config` file with `${ENV}` references,
-  so the secrets never pass through the agent.
+
+### Credentials
+
+The agent can pass test identities to `scan_api` (at most four). Use test
+accounts only. Their requests follow the scan's rules:
+
+- token URLs must pass the same target checks;
+- a login request must use `GET` or `POST`. Like every request, it is never
+  sent to a path in `safety.exclude_paths` and, in safe mode, never carries a
+  method override to `DELETE` or `PURGE` or an MCP `tools/call`. A refused
+  login fails the scan with an authentication error;
+- in safe mode, a credential may not be named like a method override
+  (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`, `_method`
+  and the like), because it would turn every request into another method.
+
+For real secrets, prefer a `--config` file with `${ENV}` references, so the
+secrets never pass through the agent. Its credentials (`auth.identities`,
+`target.headers` and `target.postman_environment`) belong to the API that
+file describes: they are sent only when the scan's target has the same origin
+(scheme, host and port) as the file's `target.base_url`. A scan of any other
+target, such as a listener the agent started, runs without them, and the
+scan's `notes` say so. Without `target.base_url` in the file, they are never
+used. Other settings, such as rate limits, apply to every scan.
 
 ## Text from the scanned application
 
@@ -315,6 +337,7 @@ the options.
 | `target refused: ... is not a loopback or private address` | Scan a local or private deployment, or start the server with `--allow-target <host>` if you are allowed to test that host. |
 | `... resolves to <address>, which is not a loopback or private address` | The name points at a public address. Use the local address, or allow the name with `--allow-target`. |
 | `the spec file must be inside the workspace` | Start the server in the project directory or pass `--workspace`. A spec URL on the target also works. |
+| `Credentials from the server's --config file ... were not used for this target` | The scan ran without your `--config` credentials because its target is not the file's `target.base_url`. Scan that address, or set `target.base_url` to the address the agent scans. |
 | `N scan(s) already running` | Wait with `get_scan(scan_id, wait_seconds=45)`, stop one with `cancel_scan`, or raise `--max-concurrent-scans`. |
 | The client reports a timeout | Lower `wait_seconds`; the scan keeps running and `get_scan` follows it. |
 | `the MCP server requires an optional dependency` | `pip install 'chaos-kitten[mcp]'`. |

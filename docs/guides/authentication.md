@@ -97,7 +97,10 @@ For APIs where you post a username and password and get a token back:
 ```
 
 - The body is sent as JSON to `path`, which is relative to `target.base_url`
-  and must be in scope.
+  and must be in scope. The login request follows the scan's
+  [safety rules](scope-and-safety.md): it is never sent to a path in
+  `safety.exclude_paths` and, in non-destructive mode, never as `DELETE` or
+  `PURGE`. A refused login fails the scan.
 - `token_path` is a dot path into the JSON response. A leading `$.` and list
   indexes (`items.0.token`) are allowed.
 - Session cookies set by the login response are kept too, so cookie-based

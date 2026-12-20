@@ -75,6 +75,9 @@ safety:
 - The path is also checked after percent-decoding and after removing `../`
   segments, so `/api/../LOG%4fUT` still matches `/logout`.
 - Redirect targets are checked too.
+- Login and OAuth2 token requests are checked too. A login to an excluded
+  path is not sent: the identity fails to log in and the scan stops with an
+  authentication error.
 
 To skip endpoints for testing reasons rather than safety reasons, use
 `scan.exclude_endpoints` (`"GET /health"`) instead.
@@ -88,7 +91,16 @@ With `safety.destructive_mode: false` (the default), Chaos Kitten blocks:
 - Method overrides to `DELETE` or `PURGE`, in any carrier: the
   `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` headers,
   and a `_method`, `_HttpMethod` or `X-HTTP-Method-Override` parameter in the
-  query, a form or multipart field, or a JSON or GraphQL body.
+  query, a form or multipart field, or a JSON or GraphQL body. The headers and
+  query are checked again on the request as sent, after `target.headers` and
+  the identity's credentials are added. A config whose credential (an
+  `api_key`, a cookie or a login `header_name`) is named like an override, or
+  whose `target.headers` override the method to `DELETE` or `PURGE`, is
+  rejected when it is loaded.
+- Login and token requests that break these rules: a `DELETE` or `PURGE`
+  login, a method override to them, or a login body that is an MCP
+  `tools/call` (no tool is known to be read-only before the scan starts). The
+  identity fails to log in and the scan stops with an authentication error.
 - Operations that look destructive, even with a harmless body (see the list
   below). They get no request at all, not even the benign baseline, and the
   coverage table shows why.

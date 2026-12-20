@@ -54,7 +54,9 @@ wrong, set `spec_format` explicitly.
 - Local references (`#/components/...`) always resolve.
 - File references (`./schemas/user.yaml#/User`) resolve only inside the spec's
   directory (symlinks are followed and checked), and only for `.json`,
-  `.yaml` and `.yml` files.
+  `.yaml` and `.yml` files. Hidden files and directories below it
+  (`.secrets/`, `.github/`, `.env.json`) are never read, also not through a
+  symlink.
 - References to other hosts are **off** by default because fetching them is a
   server-side request on your behalf. Turn them on with
   `target.allow_remote_refs: true`; they are fetched through the same scope

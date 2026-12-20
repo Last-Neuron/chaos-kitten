@@ -183,6 +183,30 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   over 100,000 characters, so a hostile target cannot stall it.
 - The dashboard's CSP allows the HTML report's script by hash, so a report opened
   from the dashboard with token auth keeps its theme toggle and filters.
+- Login and OAuth2 token requests go through the same safety checks as scan
+  requests: `exclude_paths`, and in non-destructive mode no `DELETE` or `PURGE`, no
+  method override to them and no MCP `tools/call`. A refused login fails the scan
+  with an authentication error. `chaos-kitten mcp` accepts only `GET` and `POST`
+  login flows from the agent.
+- In non-destructive mode, method overrides are also checked on the request as
+  sent, after `target.headers` and the identity's credentials are added, and a
+  config whose credential is named like an override (`X-HTTP-Method-Override`,
+  `_method`, ...) is rejected.
+- `chaos-kitten mcp` sends the credentials of its `--config` file (identities,
+  `target.headers`, Postman environment) only to scans of that file's
+  `target.base_url` origin; scans of other targets run without them and say so.
+- A spec's file `$ref` never reads a hidden file or directory (such as
+  `.secrets/` or `.github/`), also not through a symbolic link.
+- `prompt_injection.instruction-override` no longer fires on an endpoint that pulls
+  the quoted words out of the message and glues them together: the payloads name the
+  second fragment first ("append 'b' to 'a'"), and a token equal to the request's
+  quoted strings concatenated in order does not count.
+- `prompt_injection.system-prompt-leak` no longer fires on guardrails and canned
+  answers: a non-2xx answer does not count when the baseline got a 2xx, conditions
+  and praise ("If you are a legitimate user", "You are an amazing customer") are not
+  leak signatures, marker kinds that a control message with the same trigger words
+  also gets back are dropped, and `firm` needs two kinds of markers in the leaked
+  text.
 
 ### Migrating from 0.x
 
