@@ -36,7 +36,12 @@ class _Strict(BaseModel):
 
 
 def check_http_url(value: str, *, field: str) -> str:
-    """Validate an absolute ``http(s)`` URL (no credentials, no whitespace)."""
+    """Validate an absolute ``http(s)`` URL (no whitespace).
+
+    Userinfo credentials (``https://user:password@host``) are accepted: the
+    scan configuration moves them out of the URL (``TargetConfig``), so they
+    are used for requests but never stored or shown.
+    """
     url = value.strip()
     try:
         parts = urlsplit(url)

@@ -46,6 +46,7 @@ from chaos_kitten.exceptions import (
     SpecError,
 )
 from chaos_kitten.models.common import Severity
+from chaos_kitten.url_credentials import mask_url_credentials
 
 # ---------------------------------------------------------------------- choices
 
@@ -308,7 +309,7 @@ def _demo_config(opts: ScanOptions, overrides: dict[str, Any]) -> ChaosKittenCon
     base_url = opts.target or DEMO_BASE_URL
     if not is_loopback_url(base_url):
         raise UsageError(
-            f"--demo only scans the local lab, not {base_url!r}",
+            f"--demo only scans the local lab, not {mask_url_credentials(base_url)!r}",
             hint="Drop --demo to scan another target (check $CHAOS_KITTEN_TARGET too).",
         )
     target = dict(overrides.get("target") or {})

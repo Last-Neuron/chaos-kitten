@@ -49,6 +49,7 @@ from chaos_kitten.models.scan import EndpointCoverage
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 from chaos_kitten.planning.planner import select_endpoints
 from chaos_kitten.planning.requests import mcp_may_change_state
+from chaos_kitten.url_credentials import mask_url_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +181,7 @@ class DiscoveryPhase:
         target = config.target
         if target.spec:
             surface = await self._load_spec(ctx, target.spec)
-            ctx.result.spec_source = target.spec
+            ctx.result.spec_source = mask_url_credentials(target.spec)
             if target.graphql_endpoint and surface.spec_format != "graphql":
                 await self._merge_graphql(ctx, surface, target.graphql_endpoint)
             await self._merge_mcp(ctx, surface)
@@ -192,7 +193,9 @@ class DiscoveryPhase:
             return surface
         if target.mcp_endpoints:
             surface = await self._mcp_only(ctx)
-            ctx.result.spec_source = "mcp:" + ",".join(target.mcp_endpoints)
+            ctx.result.spec_source = mask_url_credentials(
+                "mcp:" + ",".join(target.mcp_endpoints)
+            )
             return surface
         return await self._probe(ctx)
 
@@ -261,7 +264,7 @@ class DiscoveryPhase:
                     "spec at %s has no endpoints; trying the next location", url
                 )
                 continue
-            ctx.result.spec_source = url
+            ctx.result.spec_source = mask_url_credentials(url)
             ctx.log("info", f"found an API specification at {url}")
             return surface
         silent = (

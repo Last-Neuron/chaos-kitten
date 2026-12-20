@@ -1,6 +1,7 @@
 import { Lock, TriangleAlert } from "lucide-react";
 
 import type { SpecPreview, SpecPreviewEndpoint } from "../../api/types";
+import { maskUrlCredentials } from "../../lib/format";
 import { Badge } from "../ui/Badge";
 import { EndpointLabel } from "../ui/McpBadge";
 
@@ -56,7 +57,7 @@ export function SpecPreviewPanel({ preview }: { preview: SpecPreview }) {
         ) : null}
         {preview.source ? (
           <p className="w-full truncate text-xs text-subtle">
-            Read from <span className="font-mono text-muted">{preview.source}</span>
+            Read from <span className="font-mono text-muted">{maskUrlCredentials(preview.source)}</span>
           </p>
         ) : null}
       </div>

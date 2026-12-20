@@ -73,6 +73,7 @@ from chaos_kitten.models.surface import ApiSurface
 from chaos_kitten.profiles import load_profiles
 from chaos_kitten.reporting.poc import finding_poc
 from chaos_kitten.reporting.summary import filter_findings, sort_findings
+from chaos_kitten.url_credentials import mask_url_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -426,9 +427,13 @@ class ScanEngine:
         await ctx.emit(
             "scan.started",
             {
-                "target": self.config.target.base_url,
+                "target": mask_url_credentials(self.config.target.base_url),
                 "name": self.name,
-                "spec": self.config.target.spec,
+                "spec": (
+                    mask_url_credentials(self.config.target.spec)
+                    if self.config.target.spec
+                    else None
+                ),
                 "endpoints": 0,
                 "profiles": ctx.result.profiles,
                 "dry_run": self.config.safety.dry_run,

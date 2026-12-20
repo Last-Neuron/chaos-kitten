@@ -180,8 +180,11 @@ def prepare_result(
     * ``poc`` is filled from the evidence when ``include_poc`` (else cleared);
     * evidence exchanges are dropped unless ``include_exchanges``;
     * ``stats.findings`` / ``stats.by_severity`` are made consistent with the
-      findings that remain.
+      findings that remain;
+    * credentials in URLs (``target``, ``spec_source``, messages) are masked
+      (``https://user:***@host``).
     """
+    result = result.with_masked_urls()
     kept = sort_findings(filter_findings(result.findings, min_confidence))
     findings = [
         _prepare_finding(

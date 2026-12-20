@@ -26,6 +26,7 @@ from chaos_kitten.cli.state import CliState, get_state
 from chaos_kitten.config.loader import DEFAULT_CONFIG_FILE, format_validation_error
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.exceptions import ChaosKittenError, ConfigError
+from chaos_kitten.url_credentials import mask_url_credentials
 
 _ENV_NAME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
@@ -43,7 +44,8 @@ def check_target(url: str) -> str:
         ChaosKittenConfig.model_validate({"target": {"base_url": value}})
     except ValidationError as exc:
         raise ConfigError(
-            f"invalid target URL {value!r}: {format_validation_error(exc)}"
+            f"invalid target URL {mask_url_credentials(value)!r}: "
+            f"{format_validation_error(exc)}"
         ) from exc
     return value
 

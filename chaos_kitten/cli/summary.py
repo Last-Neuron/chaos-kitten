@@ -37,6 +37,7 @@ from chaos_kitten.cli.ui import (
 )
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.scan import ScanResult, ScanStatus
+from chaos_kitten.url_credentials import mask_url_credentials
 
 #: Keys every ``--json-output`` document has (also when the scan never started).
 SUMMARY_KEYS: tuple[str, ...] = (
@@ -94,7 +95,7 @@ def error_summary(
     return {
         "scan_id": None,
         "status": "error",
-        "target": target,
+        "target": mask_url_credentials(target) if target else target,
         "api_title": None,
         "duration_s": 0.0,
         "stats": {},

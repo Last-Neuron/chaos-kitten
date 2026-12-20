@@ -2,11 +2,18 @@
 
 :class:`SpecFetcher` downloads a spec URL the user typed, with strict limits:
 
-* ``http``/``https`` only; cloud metadata endpoints are refused;
+* ``http``/``https`` only; cloud metadata and link-local addresses are
+  refused, whether named literally or reached through a host name that
+  resolves to one: every connection (each redirect hop included) is pinned to
+  an address vetted at connect time (:mod:`chaos_kitten.http.pinning`), so DNS
+  rebinding cannot slip past the check. Loopback and private addresses stay
+  allowed (local APIs);
 * redirects are followed by hand (at most 5) and only to the **same host**
   (and never from ``https`` down to ``http``);
 * a total timeout and a hard size cap (10 MiB), enforced while streaming;
-* no cookies, no proxy/``.netrc`` environment, no credentials.
+* no cookies, no proxy/``.netrc`` environment. Credentials in the URL's
+  userinfo (``https://user:password@host/openapi.json``) are sent as HTTP
+  Basic credentials to that origin only, and never shown in a message.
 
 :func:`preview_spec` turns spec text or a URL into the
 :class:`~chaos_kitten.server.schemas.SpecPreview` the form shows, through the
@@ -34,7 +41,8 @@ from chaos_kitten.engine.phases.discovery import (
     candidate_spec_urls,
 )
 from chaos_kitten.exceptions import ChaosKittenError, SpecError
-from chaos_kitten.http.scope import is_metadata_host
+from chaos_kitten.http.pinning import PinnedTransport, Resolver, blocked_reason
+from chaos_kitten.http.scope import is_metadata_host, same_origin
 from chaos_kitten.ingest import load_api_surface
 from chaos_kitten.ingest.loader import DEFAULT_MAX_BYTES, decode_document
 from chaos_kitten.ingest.sniff import SpecKind, sniff_document
@@ -49,6 +57,7 @@ from chaos_kitten.server.schemas import (
     SpecFormatName,
     SpecPreview,
 )
+from chaos_kitten.url_credentials import mask_url_credentials
 
 MAX_REDIRECTS: Final = 5
 _REDIRECT_STATUSES: Final = frozenset({301, 302, 303, 307, 308})
@@ -64,7 +73,8 @@ class SpecFetcher:
     Args:
         timeout: seconds for the whole download (all redirects included).
         max_bytes: largest accepted body.
-        transport: custom ``httpx`` transport (tests).
+        transport: custom ``httpx`` transport (tests; replaces the pinned one).
+        resolver: name resolution of the pinned transport (tests).
     """
 
     def __init__(
@@ -73,25 +83,25 @@ class SpecFetcher:
         timeout: float = 10.0,
         max_bytes: int = DEFAULT_MAX_BYTES,
         transport: httpx.AsyncBaseTransport | None = None,
+        resolver: Resolver | None = None,
     ) -> None:
         self.timeout = timeout
         self.max_bytes = max_bytes
         self._transport = transport
+        self._resolver = resolver
 
     @staticmethod
     def _check_url(url: str) -> httpx.URL:
+        shown = mask_url_credentials(url)
         try:
             parsed = httpx.URL(url)
         except (httpx.InvalidURL, ValueError) as exc:
-            raise SpecError(f"invalid spec URL {url!r}: {exc}") from exc
+            raise SpecError(
+                mask_url_credentials(f"invalid spec URL {shown!r}: {exc}")
+            ) from exc
         if parsed.scheme not in ("http", "https") or not parsed.host:
             raise SpecError(
-                f"the spec URL must be an absolute http(s) URL, got {url!r}"
-            )
-        if parsed.userinfo:
-            raise SpecError(
-                "the spec URL must not contain credentials",
-                hint="Download the spec yourself and paste or upload it instead.",
+                f"the spec URL must be an absolute http(s) URL, got {shown!r}"
             )
         if is_metadata_host(parsed.host):
             raise SpecError(
@@ -110,15 +120,21 @@ class SpecFetcher:
             return await asyncio.wait_for(self._fetch(url), timeout=self.timeout)
         except asyncio.TimeoutError as exc:
             raise SpecError(
-                f"downloading the spec from {url} took longer than {self.timeout:g} s"
+                f"downloading the spec from {mask_url_credentials(url)} took longer "
+                f"than {self.timeout:g} s"
             ) from exc
+
+    def _client_transport(self) -> httpx.AsyncBaseTransport:
+        if self._transport is not None:
+            return self._transport
+        return PinnedTransport(resolver=self._resolver)
 
     async def _fetch(self, url: str) -> str:
         current = self._check_url(url)
-        origin_host = current.host
+        first = current
         timeout = httpx.Timeout(self.timeout, connect=min(5.0, self.timeout))
         async with httpx.AsyncClient(
-            transport=self._transport,
+            transport=self._client_transport(),
             follow_redirects=False,
             timeout=timeout,
             trust_env=False,
@@ -128,9 +144,7 @@ class SpecFetcher:
                 try:
                     async with client.stream("GET", current) as response:
                         if response.status_code in _REDIRECT_STATUSES:
-                            current = self._redirect_target(
-                                current, response, origin_host
-                            )
+                            current = self._redirect_target(current, response, first)
                             continue
                         if not 200 <= response.status_code < 300:
                             raise SpecError(
@@ -139,23 +153,32 @@ class SpecFetcher:
                             )
                         data = await self._read_capped(response)
                 except httpx.HTTPError as exc:
+                    blocked = blocked_reason(exc)
+                    if blocked is not None:
+                        raise SpecError(blocked) from exc
                     raise SpecError(
-                        f"could not download the spec from {current}: "
-                        f"{type(exc).__name__}: {exc}"
+                        mask_url_credentials(
+                            f"could not download the spec from {current}: "
+                            f"{type(exc).__name__}: {exc}"
+                        )
                     ) from exc
                 return decode_document(data, max_bytes=self.max_bytes)
-        raise SpecError(f"too many redirects while downloading the spec from {url}")
+        raise SpecError(
+            "too many redirects while downloading the spec from "
+            f"{mask_url_credentials(url)}"
+        )
 
     def _redirect_target(
-        self, current: httpx.URL, response: httpx.Response, origin_host: str
+        self, current: httpx.URL, response: httpx.Response, first: httpx.URL
     ) -> httpx.URL:
         location = response.headers.get("location")
         if not location:
             raise SpecError(
-                f"the spec URL answered a redirect without a Location ({current})"
+                "the spec URL answered a redirect without a Location "
+                f"({mask_url_credentials(str(current))})"
             )
         target = self._check_url(urljoin(str(current), location))
-        if target.host != origin_host:
+        if target.host != first.host:
             raise SpecError(
                 f"the spec URL redirects to another host ({target.host}); refusing to follow",
                 hint="Use the final URL of the spec directly.",
@@ -164,6 +187,11 @@ class SpecFetcher:
             raise SpecError(
                 "the spec URL redirects from https to http; refusing to follow"
             )
+        if not same_origin(target, first):
+            if target.userinfo:  # credentials only ever go to the URL's origin
+                target = target.copy_with(userinfo=b"")
+        elif first.userinfo and not target.userinfo:
+            target = target.copy_with(userinfo=first.userinfo)
         return target
 
     async def _read_capped(self, response: httpx.Response) -> bytes:
@@ -328,14 +356,18 @@ async def discover_spec(
         found = await asyncio.wait_for(probe(), timeout=budget)
     except asyncio.TimeoutError as exc:
         raise SpecError(
-            f"looking for a spec on {base_url} took longer than {budget:g} s "
-            f"(last tried {tried[-1] if tried else base_url})",
+            mask_url_credentials(
+                f"looking for a spec on {base_url} took longer than {budget:g} s "
+                f"(last tried {tried[-1] if tried else base_url})"
+            ),
             hint="Enter the spec URL, or upload or paste the spec.",
         ) from exc
     if found is None:
         places = ", ".join(WELL_KNOWN_SPEC_PATHS)
         raise SpecError(
-            f"no API specification found on {base_url} (tried {places})",
+            mask_url_credentials(
+                f"no API specification found on {base_url} (tried {places})"
+            ),
             hint="Enter the spec URL, or upload or paste the spec.",
         )
     return found
@@ -386,7 +418,7 @@ async def preview_spec(
     if mcp is not None:
         await mcp.merge_into(surface)
     preview = build_preview(surface)
-    preview.source = source
+    preview.source = mask_url_credentials(source) if source else source
     return preview
 
 

@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.engine.paths import data_dir, is_valid_scan_id
@@ -65,6 +65,7 @@ from chaos_kitten.models.common import Confidence, json_safe
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStats, ScanStatus
 from chaos_kitten.reporting.summary import filter_findings, sort_findings
+from chaos_kitten.url_credentials import mask_url_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,12 @@ class ScanSummary(BaseModel):
     stats: ScanStats = Field(default_factory=ScanStats)
     max_severity: str | None = None
 
+    @field_validator("target", "spec_source")
+    @classmethod
+    def _mask_url(cls, value: str | None) -> str | None:
+        """Credentials in a URL's userinfo are never stored or shown."""
+        return mask_url_credentials(value) if value else value
+
     @classmethod
     def from_result(cls, result: ScanResult) -> ScanSummary:
         top = result.max_severity()
@@ -158,6 +165,7 @@ def _mask_url_credentials(url: str) -> str:
 
 
 def _mask_keys(value: Any) -> Any:
+    """Mask secret-named keys, and URL credentials in every other string."""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for key, item in value.items():
@@ -168,6 +176,8 @@ def _mask_keys(value: Any) -> Any:
         return out
     if isinstance(value, list):
         return [_mask_keys(v) for v in value]
+    if isinstance(value, str):
+        return mask_url_credentials(value)
     return value
 
 
@@ -176,8 +186,9 @@ def redact_config(config: ChaosKittenConfig) -> dict[str, Any]:
 
     Masks ``SecretStr`` fields, sensitive target headers (``Authorization``,
     ``X-API-Key`` ...), secret-named keys anywhere (e.g. a login body's
-    ``password``), credentials embedded in the proxy URL, and any configured
-    secret value wherever else it appears.
+    ``password``), credentials embedded in the proxy URL and in any other URL
+    (``target.base_url``, ``target.spec``, MCP endpoints: ``user:***@host``),
+    and any configured secret value wherever else it appears.
     """
     data: dict[str, Any] = config.redacted_dict()
     target = data.get("target")
@@ -466,7 +477,7 @@ class RunStore:
         """Atomically (re)write ``scan.json`` and ``summary.json``."""
         directory = self.path(result.id)
         self._mkdir(directory)
-        result = json_safe(result)
+        result = json_safe(result.with_masked_urls())
         body = result.model_dump_json(indent=None).encode("utf-8")
         summary = ScanSummary.from_result(result).model_dump_json().encode("utf-8")
         with self._lock:

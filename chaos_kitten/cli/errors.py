@@ -29,6 +29,7 @@ from chaos_kitten.cli._text import clean
 from chaos_kitten.cli.exit_codes import ExitCode
 from chaos_kitten.cli.state import CliState, get_state
 from chaos_kitten.exceptions import ChaosKittenError
+from chaos_kitten.url_credentials import mask_url_credentials
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -42,9 +43,11 @@ class UsageError(ChaosKittenError):
 
 def error_panel(exc: ChaosKittenError, *, title: str = "Chaos Kitten hissed") -> Panel:
     """A red panel with the error message and, when present, its hint."""
-    body: list[Text] = [Text(clean(exc.message or type(exc).__name__))]
+    message = mask_url_credentials(exc.message or type(exc).__name__)
+    body: list[Text] = [Text(clean(message))]
     if exc.hint:
-        body.append(Text.assemble(("hint: ", "bold"), clean(exc.hint)))
+        hint = mask_url_credentials(exc.hint)
+        body.append(Text.assemble(("hint: ", "bold"), clean(hint)))
     return Panel(
         Group(*body),
         title=Text(title, style="bold red"),

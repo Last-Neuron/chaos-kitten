@@ -85,7 +85,12 @@ from chaos_kitten.http.redaction import (
 )
 from chaos_kitten.http.retry import RetryDecision, RetryPolicy
 from chaos_kitten.http.safety import SafetyPolicy
-from chaos_kitten.http.scope import ScopePolicy, is_metadata_host, same_origin
+from chaos_kitten.http.scope import (
+    ScopePolicy,
+    is_metadata_host,
+    origin_of,
+    same_origin,
+)
 from chaos_kitten.http.stats import ExecutorStats, StatsRecorder
 from chaos_kitten.http.urls import (
     BuiltUrl,
@@ -111,6 +116,12 @@ from chaos_kitten.models.http import (
     RequestRecord,
     RequestSpec,
     ResponseRecord,
+)
+from chaos_kitten.url_credentials import (
+    basic_authorization,
+    basic_token,
+    mask_url_credentials,
+    strip_url_credentials,
 )
 
 logger = logging.getLogger(__name__)
@@ -291,6 +302,24 @@ class HttpExecutor:
         self._rng = rng or random.Random()
         self._scan_id = scan_id
         self._base_url = config.target.base_url
+        #: ``Authorization: Basic`` per origin, for credentials that were in a
+        #: URL's userinfo (``https://user:password@host``, see
+        #: ``TargetConfig.url_credentials``). Sent like a configured
+        #: ``Authorization`` header (default identity only, never with
+        #: ``identity=None`` or across origins) and only to that origin; an
+        #: explicit ``Authorization`` (target header, identity) wins.
+        self._url_basic: dict[str, str] = {}
+        #: The same per URL, for :meth:`fetch_text` (a spec URL's own
+        #: credentials win over the target's on a shared origin).
+        self._url_basic_exact: dict[str, str] = {}
+        for url, username, password in config.target.url_credentials:
+            value = f"Basic {basic_token(username, password)}"
+            self._url_basic_exact.setdefault(url, value)
+            try:
+                origin = origin_of(httpx.URL(url))
+            except (httpx.InvalidURL, ValueError):  # pragma: no cover - validated
+                continue
+            self._url_basic.setdefault(origin, value)
         self._base_path = (
             httpx.URL(self._base_url)
             .raw_path.decode("ascii")
@@ -457,13 +486,19 @@ class HttpExecutor:
 
         Raises :class:`ScopeError` if the URL (or a redirect) leaves the scope
         and :class:`SpecError` for any other failure. Credentials are only
-        sent when the URL is on the target's origin. Works in dry-run mode.
+        sent when the URL is on the target's origin. Credentials in the URL's
+        userinfo (``https://user:password@host/openapi.json``) are sent as
+        ``Authorization: Basic`` to that URL (never across origins on a
+        redirect) and masked in every message. Works in dry-run mode.
         """
         self._require_client()
+        shown = mask_url_credentials(url)
         try:
             built = build_url(self._base_url, url)
         except UrlBuildError as exc:
-            raise SpecError(f"invalid URL {url!r}: {exc}") from exc
+            raise SpecError(
+                mask_url_credentials(f"invalid URL {url!r}: {exc}")
+            ) from exc
         decision = self.scope.check(built.url)
         if not decision.allowed:
             raise ScopeError(
@@ -473,13 +508,25 @@ class HttpExecutor:
         identity = (
             "default" if same_origin(built.origin_url, self.scope.target_url) else None
         )
+        headers = {
+            "Accept": "application/json, application/yaml;q=0.9, text/plain;q=0.8, */*;q=0.5"
+        }
+        # Credentials for this URL: its own userinfo, else those configured
+        # for its origin (a spec on another allowed host is fetched without
+        # the target's identity, but with the credentials of its own URL).
+        basic = (
+            basic_authorization(url)
+            or self._url_basic_exact.get(url)
+            or self._url_basic.get(built.origin)
+        )
+        if basic is not None:
+            self.redactor.add_secret(basic.split(" ", 1)[1])
+            headers["Authorization"] = basic
         spec = RequestSpec(
             method="GET",
-            path=url,
+            path=strip_url_credentials(url),
             identity=identity,
-            headers={
-                "Accept": "application/json, application/yaml;q=0.9, text/plain;q=0.8, */*;q=0.5"
-            },
+            headers=headers,
         )
         options = _Options(
             intercept=False,
@@ -489,16 +536,21 @@ class HttpExecutor:
         )
         exchange = await self._send(spec, options)
         if exchange.error_kind == ErrorKind.SCOPE_BLOCKED:
-            raise ScopeError(f"fetching {url} was blocked: {exchange.error}")
+            raise ScopeError(
+                mask_url_credentials(f"fetching {shown} was blocked: {exchange.error}")
+            )
         response = exchange.response
         if response is None or exchange.error_kind != ErrorKind.NONE:
             raise SpecError(
-                f"could not fetch {url}: {exchange.error or exchange.error_kind.value}"
+                mask_url_credentials(
+                    f"could not fetch {shown}: "
+                    f"{exchange.error or exchange.error_kind.value}"
+                )
             )
         if not response.ok:
-            raise SpecError(f"could not fetch {url}: HTTP {response.status}")
+            raise SpecError(f"could not fetch {shown}: HTTP {response.status}")
         if response.body_truncated:
-            raise SpecError(f"{url} is larger than {FETCH_MAX_BYTES} bytes")
+            raise SpecError(f"{shown} is larger than {FETCH_MAX_BYTES} bytes")
         return response.body
 
     # ------------------------------------------------------------ lifecycle
@@ -1041,6 +1093,14 @@ class HttpExecutor:
                 target_cookies.extend(parse_cookie_header(value))
                 continue
             put(name, value, sensitive)
+        url_basic = self._url_basic.get(url.origin)
+        if (
+            url_basic is not None
+            and not no_creds
+            and not other_user
+            and "authorization" not in entries
+        ):
+            put("Authorization", url_basic, True)
         for name, value in creds.headers:
             put(name, value, True)
         if body.content_type:

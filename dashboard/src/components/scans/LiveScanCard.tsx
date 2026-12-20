@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { ScanSummary } from "../../api/types";
 import { useNow } from "../../hooks/useNow";
 import { useScanLive } from "../../hooks/useScanLive";
-import { formatDuration, formatNumber } from "../../lib/format";
+import { formatDuration, formatNumber, maskUrlCredentials } from "../../lib/format";
 import { currentPhaseState, overallProgress, PHASE_HINTS, phaseLabel } from "../../lib/progress";
 import { scanDuration, scanTitle } from "../../lib/scans";
 import { totalFindings } from "../../lib/severity";
@@ -33,7 +33,7 @@ export function LiveScanCard({ scan }: { scan: ScanSummary }) {
                 Scan in progress
               </div>
               <h2 className="mt-1.5 truncate text-lg font-semibold tracking-tight">{scanTitle(scan)}</h2>
-              <p className="truncate font-mono text-xs text-subtle">{scan.target}</p>
+              <p className="truncate font-mono text-xs text-subtle">{maskUrlCredentials(scan.target)}</p>
             </div>
             <Link
               to={`/scans/${encodeURIComponent(scan.id)}`}

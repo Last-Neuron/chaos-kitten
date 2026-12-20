@@ -78,11 +78,32 @@ export function elapsedSeconds(start: string, end: string | null, now: number = 
   return Number.isNaN(s) || Number.isNaN(e) ? 0 : Math.max(0, (e - s) / 1000);
 }
 
+/**
+ * `scheme://userinfo@` anywhere in a text; the userinfo runs to the last `@`
+ * of the authority. Mirrors `chaos_kitten/url_credentials.py`.
+ */
+const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/)([^/?#\s@]*(?:@[^/?#\s@]*)*)@/g;
+
+/**
+ * Mask the credentials of every URL in `text`: `http://alice:s3cret@api.test` →
+ * `http://alice:***@api.test`, `https://TOKEN@host` → `https://***@host`.
+ * The server already masks them; this keeps the dashboard safe on its own.
+ */
+export function maskUrlCredentials(text: string): string;
+export function maskUrlCredentials(text: string | null | undefined): string | null | undefined;
+export function maskUrlCredentials(text: string | null | undefined): string | null | undefined {
+  if (!text || !text.includes("@") || !text.includes("://")) return text;
+  return text.replace(URL_USERINFO, (_match, scheme: string, userinfo: string) => {
+    const colon = userinfo.indexOf(":");
+    return `${scheme}${colon >= 0 ? `${userinfo.slice(0, colon)}:***` : "***"}@`;
+  });
+}
+
 export function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
-    return url;
+    return maskUrlCredentials(url);
   }
 }
 

@@ -29,6 +29,7 @@ from chaos_kitten.cli.runner import RunOptions, run_scan
 from chaos_kitten.cli.state import get_state
 from chaos_kitten.cli.ui import severity_text
 from chaos_kitten.models.common import Severity
+from chaos_kitten.url_credentials import mask_url_credentials, strip_url_credentials
 
 if TYPE_CHECKING:
     from chaos_kitten.ingest import SurfaceDiff
@@ -97,9 +98,9 @@ def render_diff(console: Any, diff: SurfaceDiff, *, old: str, new: str) -> None:
     console.print(
         Text.assemble(
             ("Spec diff ", "bold"),
-            clean(old, 120, single_line=True),
+            clean(mask_url_credentials(old), 120, single_line=True),
             " -> ",
-            clean(new, 120, single_line=True),
+            clean(mask_url_credentials(new), 120, single_line=True),
         )
     )
     changes = _sorted_changes(diff)
@@ -376,7 +377,8 @@ def diff(
     config_for_delta = resolve_scan_config(opts)
     state.err.print(
         Text(
-            f"Scanning {len(delta)} new or changed endpoint(s) of {clean(new, 120, single_line=True)}.",
+            f"Scanning {len(delta)} new or changed endpoint(s) of "
+            f"{clean(mask_url_credentials(new), 120, single_line=True)}.",
             style="cyan",
         )
     )
@@ -388,7 +390,10 @@ def diff(
             json_output=as_json,
             print_json=False,
             data_dir=data_dir,
-            name=f"diff {Path(old).name} -> {Path(new).name}"[:120],
+            name=(
+                f"diff {Path(strip_url_credentials(old)).name} -> "
+                f"{Path(strip_url_credentials(new)).name}"
+            )[:120],
             notes=tuple(notes),
         ),
     )

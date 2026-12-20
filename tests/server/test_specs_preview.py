@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -245,7 +246,6 @@ async def test_url_failures_are_422(
         "ftp://specs.test/openapi.json",
         "http://169.254.169.254/latest/meta-data/",
         "http://metadata.google.internal/computeMetadata/v1/",
-        "http://user:secret@specs.test/openapi.json",
         "not a url",
         "/etc/passwd",
     ],
@@ -259,6 +259,32 @@ async def test_refused_urls_never_hit_the_network(
     assert response.status_code == 422, response.text
     assert _loc(response) == ["body", "spec_url"]
     assert recorder.requests == []
+
+
+async def test_url_credentials_are_used_but_never_shown(
+    make_harness: HarnessFactory,
+) -> None:
+    """``https://user:password@host/spec``: Basic credentials go to that origin
+    (also on a same-origin redirect); the response only shows ``user:***``."""
+    recorder = Recorder(_serve_spec)
+    harness = await make_harness(fetch_transport=recorder.transport)
+    url = "https://alice:PLACEHOLDER-PASS-1@specs.test/moved"
+    response = await _preview(harness, spec_url=url)
+    assert response.status_code == 200, response.text
+    assert "PLACEHOLDER-PASS-1" not in response.text
+    assert response.json()["source"] == "https://alice:***@specs.test/moved"
+    expected = "Basic " + base64.b64encode(b"alice:PLACEHOLDER-PASS-1").decode()
+    assert [
+        (r.url.path, r.headers.get("authorization")) for r in recorder.requests
+    ] == [
+        ("/moved", expected),
+        ("/openapi.json", expected),
+    ]
+    failed = await _preview(
+        harness, spec_url="https://alice:PLACEHOLDER-PASS-1@specs.test/missing"
+    )
+    assert failed.status_code == 422
+    assert "PLACEHOLDER-PASS-1" not in failed.text
 
 
 async def test_remote_refs_are_not_followed_for_a_preview(

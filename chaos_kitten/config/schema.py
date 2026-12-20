@@ -14,12 +14,18 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     SecretStr,
     field_validator,
     model_validator,
 )
 
 from chaos_kitten.models.common import ParamLocation, Severity
+from chaos_kitten.url_credentials import (
+    mask_url_credentials,
+    strip_url_credentials,
+    url_credentials,
+)
 
 
 class _Section(BaseModel):
@@ -52,8 +58,8 @@ def _check_mcp_endpoint(raw: str) -> str:
         ch in _MCP_FORBIDDEN_CHARS for ch in value
     ):
         raise ValueError(
-            f"MCP endpoint {value!r} contains whitespace, control characters, "
-            "braces, backslashes or a fragment"
+            f"MCP endpoint {mask_url_credentials(value)!r} contains whitespace, "
+            "control characters, braces, backslashes or a fragment"
         )
     if value.startswith("/"):
         if value.startswith("//"):
@@ -65,7 +71,8 @@ def _check_mcp_endpoint(raw: str) -> str:
     if parts.scheme in ("http", "https") and parts.hostname:
         return value
     raise ValueError(
-        f"MCP endpoint {value!r} must be a path like /mcp or an absolute http(s) URL"
+        f"MCP endpoint {mask_url_credentials(value)!r} must be a path like /mcp "
+        "or an absolute http(s) URL"
     )
 
 
@@ -102,7 +109,10 @@ class TargetConfig(_Section):
         v = v.strip()
         parts = urlsplit(v)
         if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError(f"base_url must be an absolute http(s) URL, got {v!r}")
+            raise ValueError(
+                "base_url must be an absolute http(s) URL, "
+                f"got {mask_url_credentials(v)!r}"
+            )
         return v.rstrip("/")
 
     @field_validator("mcp_endpoints")
@@ -116,6 +126,43 @@ class TargetConfig(_Section):
         if len(out) > MAX_MCP_ENDPOINTS:
             raise ValueError(f"at most {MAX_MCP_ENDPOINTS} MCP endpoints are allowed")
         return out
+
+    #: Credentials that were in the userinfo of ``base_url``, ``spec`` or an
+    #: absolute MCP endpoint, as ``(URL without them, username, password)``.
+    _url_credentials: list[tuple[str, str, str]] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="after")
+    def _move_url_credentials(self) -> TargetConfig:
+        """Take credentials out of the URLs (``https://user:password@host``).
+
+        The URLs keep no credentials, so none reach results, events, logs,
+        reports or ``config.json``. The credentials are kept privately
+        (:attr:`url_credentials`, never dumped) and sent by the executor as
+        HTTP Basic credentials to that URL's origin.
+        """
+        found: list[tuple[str, str, str]] = []
+
+        def take(url: str) -> str:
+            creds = url_credentials(url)
+            if creds is None:
+                return url
+            bare = strip_url_credentials(url)
+            found.append((bare, creds[0], creds[1] or ""))
+            return bare
+
+        self.base_url = take(self.base_url)
+        if self.spec and "://" in self.spec:
+            self.spec = take(self.spec.strip())
+        if any("@" in e for e in self.mcp_endpoints):
+            stripped = [e if e.startswith("/") else take(e) for e in self.mcp_endpoints]
+            self.mcp_endpoints = list(dict.fromkeys(stripped))
+        self._url_credentials = found
+        return self
+
+    @property
+    def url_credentials(self) -> list[tuple[str, str, str]]:
+        """``(URL, username, password)`` taken from URL userinfo (see above)."""
+        return list(self._url_credentials)
 
     @property
     def host(self) -> str:

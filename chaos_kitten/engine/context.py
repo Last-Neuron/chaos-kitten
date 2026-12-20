@@ -35,6 +35,7 @@ from chaos_kitten.models.http import ErrorKind, Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.scan import EndpointCoverage, EventType, ScanEvent, ScanResult
 from chaos_kitten.models.surface import ApiSurface, Endpoint
+from chaos_kitten.url_credentials import mask_url_credentials
 
 if TYPE_CHECKING:
     from chaos_kitten.engine.store import RunStore
@@ -237,12 +238,14 @@ class EngineContext:
             return None
 
     def log(self, level: LogLevel, message: str) -> None:
-        """Log ``message`` and emit it as a ``log`` event."""
+        """Log ``message`` and emit it as a ``log`` event (URL credentials masked)."""
+        message = mask_url_credentials(message)
         logger.log(getattr(logging, level.upper()), "[%s] %s", self.scan_id, message)
         self.emit_nowait("log", {"level": level, "message": message})
 
     def warn(self, message: str) -> None:
         """Add a warning to the result (de-duplicated, capped) and log it."""
+        message = mask_url_credentials(message)
         if message in self.result.warnings:
             return
         if len(self.result.warnings) >= MAX_MESSAGES:
@@ -264,6 +267,7 @@ class EngineContext:
 
     def error(self, message: str) -> None:
         """Add an error to the result and log it (does not change the status)."""
+        message = mask_url_credentials(message)
         if message not in self.result.errors:
             self.result.errors.append(message)
         self.log("error", message)

@@ -7,7 +7,7 @@ import type { ScanResult } from "../../api/types";
 import { isTerminalStatus } from "../../api/types";
 import { useNow } from "../../hooks/useNow";
 import { cn } from "../../lib/cn";
-import { formatDateTime, formatDuration, formatNumber } from "../../lib/format";
+import { formatDateTime, formatDuration, formatNumber, maskUrlCredentials } from "../../lib/format";
 import { coverageMcp, mcpSpecSource } from "../../lib/mcp";
 import { currentPhaseState, overallProgress, PHASE_HINTS, phaseLabel, type LiveState } from "../../lib/progress";
 import { scanDuration, scanProblem, scanTitle } from "../../lib/scans";
@@ -86,16 +86,16 @@ export function ScanHeader({
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] text-muted">
               <MetaItem icon={<Globe className="size-3.5" />} label="Target">
-                <span className="truncate font-mono text-fg/90">{scan.target}</span>
+                <span className="truncate font-mono text-fg/90">{maskUrlCredentials(scan.target)}</span>
               </MetaItem>
               {scan.spec_source && !mcpOnly ? (
                 <MetaItem icon={<FileCode2 className="size-3.5" />} label="Spec">
-                  <span className="max-w-[22rem] truncate font-mono">{scan.spec_source}</span>
+                  <span className="max-w-[22rem] truncate font-mono">{maskUrlCredentials(scan.spec_source)}</span>
                 </MetaItem>
               ) : null}
               {mcpServers.length ? (
                 <MetaItem icon={<Plug className="size-3.5" />} label="MCP servers">
-                  <span className="max-w-[22rem] truncate font-mono">{mcpServers.join(", ")}</span>
+                  <span className="max-w-[22rem] truncate font-mono">{maskUrlCredentials(mcpServers.join(", "))}</span>
                 </MetaItem>
               ) : null}
               <MetaItem icon={<Clock className="size-3.5" />} label="Started">

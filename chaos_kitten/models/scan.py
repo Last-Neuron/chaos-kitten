@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.finding import Finding
+from chaos_kitten.url_credentials import mask_url_credentials
 
 
 def _utcnow() -> datetime:
@@ -102,6 +103,40 @@ class ScanResult(BaseModel):
     #: Structured reason of a ``FAILED`` scan (``None`` otherwise, and in
     #: results stored by versions that did not record it).
     failure: FailureKind | None = None
+
+    @field_validator("target", "spec_source")
+    @classmethod
+    def _mask_url(cls, value: str | None) -> str | None:
+        """Credentials in a URL's userinfo are never stored or shown."""
+        return mask_url_credentials(value) if value else value
+
+    @field_validator("errors", "warnings")
+    @classmethod
+    def _mask_messages(cls, value: list[str]) -> list[str]:
+        return [mask_url_credentials(message) for message in value]
+
+    def with_masked_urls(self) -> ScanResult:
+        """This result with URL credentials masked in ``target``,
+        ``spec_source``, ``errors`` and ``warnings`` (``self`` if none).
+
+        The validators mask them when a result is built or loaded; this
+        covers values assigned afterwards (the engine updates its result in
+        place), for the store and the report renderers.
+        """
+        update: dict[str, Any] = {}
+        target = mask_url_credentials(self.target)
+        if target != self.target:
+            update["target"] = target
+        if self.spec_source:
+            spec = mask_url_credentials(self.spec_source)
+            if spec != self.spec_source:
+                update["spec_source"] = spec
+        for name in ("errors", "warnings"):
+            messages: list[str] = getattr(self, name)
+            masked = [mask_url_credentials(m) for m in messages]
+            if masked != messages:
+                update[name] = masked
+        return self.model_copy(update=update) if update else self
 
     def counts(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}

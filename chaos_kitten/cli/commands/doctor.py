@@ -29,6 +29,7 @@ from chaos_kitten.cli._text import clean
 from chaos_kitten.cli.errors import handle_errors
 from chaos_kitten.cli.exit_codes import ExitCode
 from chaos_kitten.cli.state import get_state
+from chaos_kitten.url_credentials import mask_url_credentials
 
 Status = Literal["ok", "info", "warn", "fail", "skip"]
 
@@ -265,9 +266,11 @@ def check_dashboard() -> Check:
 
 def check_target(target: str, *, insecure: bool = False) -> Check:
     result = net.PROBE(target, timeout=5.0, verify=not insecure)
+    shown = mask_url_credentials(target)
+    detail = mask_url_credentials(result.describe())
     if result.ok:
-        return Check("network", "target", "ok", f"{target}: {result.describe()}")
-    return Check("network", "target", "warn", f"{target}: {result.describe()}")
+        return Check("network", "target", "ok", f"{shown}: {detail}")
+    return Check("network", "target", "warn", f"{shown}: {detail}")
 
 
 def check_demo_lab() -> Check:

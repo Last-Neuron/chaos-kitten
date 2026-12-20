@@ -8,7 +8,9 @@ field must survive, while the configured password must not.
 
 * *values it knows are secret* — every secret from the configuration
   (tokens, passwords, API keys, cookies, client secrets, TOTP seeds, sensitive
-  ``target.headers``) and every token obtained during the scan (OAuth2, login).
+  ``target.headers``, passwords in the userinfo of ``target.base_url`` /
+  ``target.spec`` / MCP endpoint URLs) and every token obtained during the
+  scan (OAuth2, login).
   Secrets of 8+ characters are replaced wherever they occur (also
   percent-encoded); shorter ones only when they are a whole value, to avoid
   mangling unrelated text;
@@ -45,6 +47,11 @@ from chaos_kitten.models.http import (
     RequestRecord,
     RequestSpec,
     ResponseRecord,
+)
+from chaos_kitten.url_credentials import (
+    credential_secrets,
+    mask_url_credentials,
+    url_secrets,
 )
 
 if TYPE_CHECKING:
@@ -433,8 +440,22 @@ class Redactor:
 
 
 def config_secrets(config: ChaosKittenConfig) -> list[str]:
-    """Every secret value present in the configuration."""
+    """Every secret value present in the configuration.
+
+    Includes credentials that were embedded in URLs (``target.base_url``,
+    ``target.spec``, absolute ``target.mcp_endpoints``; see
+    :attr:`TargetConfig.url_credentials <chaos_kitten.config.schema.TargetConfig.url_credentials>`):
+    the password and the ``Basic`` token built from it.
+    """
     out: list[str] = []
+    for _url, username, password in config.target.url_credentials:
+        out.extend(credential_secrets(username, password))
+    for url in (
+        config.target.base_url,
+        config.target.spec,
+        *config.target.mcp_endpoints,
+    ):
+        out.extend(url_secrets(url))  # none after validation; cheap belt and braces
     for name, value in config.target.headers.items():
         if is_sensitive_header(name):
             out.append(value)
@@ -510,5 +531,6 @@ __all__ = [
     "config_secrets",
     "is_sensitive_header",
     "is_sensitive_key",
+    "mask_url_credentials",
     "normalize_key",
 ]
