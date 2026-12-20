@@ -28,9 +28,9 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Fake credentials used as test vectors in unit tests"
+description = "Fake credentials used as test vectors in unit tests and their _helper modules"
 paths = [
-  '''^tests/(?:[^/]+/)*(?:test_[^/]*|conftest|samples|factories)\.py$''',
+  '''^tests/(?:[^/]+/)*(?:test_[^/]*|_[^/]*|conftest|samples|factories)\.py$''',
   '''^dashboard/src/.*\.test\.tsx?$''',
 ]
 

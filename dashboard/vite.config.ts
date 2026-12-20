@@ -21,8 +21,8 @@ function keepGitkeep(dir: string): Plugin {
     name: "chaos-kitten:keep-gitkeep",
     apply: "build",
     closeBundle() {
-      const file = path.join(dir, ".gitkeep");
-      if (existsSync(dir) && !existsSync(file)) writeFileSync(file, "");
+      // Append mode creates the file if missing and never truncates it.
+      if (existsSync(dir)) writeFileSync(path.join(dir, ".gitkeep"), "", { flag: "a" });
     },
   };
 }

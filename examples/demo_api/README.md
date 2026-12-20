@@ -269,7 +269,7 @@ from chaos_kitten.demo import demo_config
 from chaos_kitten.demo.lab import start_lab_server
 
 with start_lab_server(data_dir=tmp_path / "lab") as server:
-    run_scan(demo_config(server.url))    # e.g. http://127.0.0.1:54321
+    run_scan(demo_config(server.url))  # e.g. http://127.0.0.1:54321
 ```
 
 `tests/e2e/test_demo_lab_app.py` checks that every vulnerability and every safe

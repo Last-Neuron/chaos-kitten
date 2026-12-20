@@ -97,7 +97,7 @@ export function plainText(markdown: string) {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, "")
-    .replace(/[`*_~]/g, "")
+    .replace(/[<>`*_~]/g, "")
     .replace(/\p{Extended_Pictographic}️?/gu, "")
     .replace(/\s+/g, " ")
     .trim();

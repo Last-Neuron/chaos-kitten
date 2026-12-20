@@ -939,12 +939,21 @@ def _graphql_root(query: str) -> tuple[Any, str | None]:
     return None, None
 
 
+def _is_postman_schema_url(schema: str) -> bool:
+    """Whether ``schema`` is a schema URL on ``getpostman.com`` (or a subdomain)."""
+    try:
+        host = (urlsplit(schema.strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "getpostman.com" or host.endswith(".getpostman.com")
+
+
 def is_postman_collection(doc: Mapping[str, Any]) -> bool:
     """Heuristic sniffing of a Postman collection document."""
     info = doc.get("info")
     if isinstance(info, dict):
         schema = info.get("schema")
-        if isinstance(schema, str) and "getpostman.com" in schema:
+        if isinstance(schema, str) and _is_postman_schema_url(schema):
             return True
         if "_postman_id" in info and isinstance(doc.get("item"), list):
             return True
@@ -980,7 +989,7 @@ def parse_postman(
             "Postman collection v1 is not supported",
             hint="Export the collection as 'Collection v2.1' from Postman.",
         )
-    if schema and "getpostman.com" in schema and "/v2." not in schema:
+    if schema and _is_postman_schema_url(schema) and "/v2." not in schema:
         raise SpecError(f"unsupported Postman collection schema {schema[:120]!r}")
     return _PostmanParser(doc, environment, base_url).parse()
 

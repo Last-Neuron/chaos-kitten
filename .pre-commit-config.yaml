@@ -2,7 +2,7 @@
 # every commit. `pre-commit run --all-files` checks the whole tree;
 # `pre-commit autoupdate` bumps the pinned revisions.
 default_install_hook_types: [pre-commit]
-exclude: ^(toys/|website/\.next/|chaos_kitten/server/static/)
+exclude: ^(website/\.next/|chaos_kitten/server/static/)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -25,8 +25,7 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-      # Enable together with the `ruff format --check` CI step once the tree is formatted.
-      # - id: ruff-format
+      - id: ruff-format
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1

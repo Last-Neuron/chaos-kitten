@@ -4,10 +4,17 @@ name: Chaos Kitten CodeQL config
 queries:
   - uses: security-extended
 
+query-filters:
+  # The sanitizers deliberately match ranges of control, bidi and invisible
+  # characters (e.g. \x0e-\x1f, \u202a-\u202e); this query flags every such range.
+  - exclude:
+      id: py/overly-large-range
+
 paths-ignore:
   # Intentionally vulnerable demo lab: its SQL injection, XSS, path traversal,
   # open redirect, ... are the benchmark, not bugs.
   - examples/demo_api
+  - chaos_kitten/demo
   # Tests and fixtures deliberately contain payloads, fake secrets and hostile input.
   - tests
   # Generated / third-party output.

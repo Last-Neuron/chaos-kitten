@@ -724,6 +724,24 @@ class TestHelpers:
         assert is_postman_collection({"info": {"_postman_id": "x"}, "item": []})
         assert not is_postman_collection({"openapi": "3.0.0"})
 
+    @pytest.mark.parametrize(
+        ("schema", "expected"),
+        [
+            (
+                "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                True,
+            ),
+            ("https://getpostman.com/json/collection/v2.0.0/", True),
+            ("https://example.test/getpostman.com/v2.1.0/", False),
+            ("https://getpostman.com.example.test/v2.1.0/", False),
+            ("not a url getpostman.com", False),
+        ],
+    )
+    def test_schema_sniffing_matches_the_host(
+        self, schema: str, expected: bool
+    ) -> None:
+        assert is_postman_collection({"info": {"schema": schema}}) is expected
+
     def test_iter_postman_requests(self) -> None:
         names = [
             i["name"]
