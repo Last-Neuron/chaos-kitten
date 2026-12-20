@@ -229,7 +229,11 @@ class _DocumentStore:
             raise _RefFailure("file references to other hosts are refused")
         real = os.path.realpath(url2pathname(parts.path))
         root = str(self.root_dir)
-        if os.path.commonpath([root, real]) != root:
+        try:
+            inside = os.path.commonpath([root, real]) == root
+        except ValueError:  # Windows: another drive, or mixed absolute/relative
+            inside = False
+        if not inside:
             raise _RefFailure(
                 "file reference points outside the spec directory; refused"
             )

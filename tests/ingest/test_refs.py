@@ -411,6 +411,27 @@ class TestRemoteRefs:
         assert fetch.calls == []
         assert documents == {}
 
+    async def test_file_ref_on_another_drive_is_refused_not_raised(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Windows: os.path.commonpath raises ValueError for paths on different
+        # drives (C:\\ vs D:\\); the containment check must refuse, not crash.
+        def different_drives(paths: object) -> str:
+            raise ValueError("Paths don't have the same drive")
+
+        monkeypatch.setattr(
+            "chaos_kitten.ingest.refs.os.path.commonpath", different_drives
+        )
+        doc = {"a": {"$ref": "other.json"}}
+        (tmp_path / "other.json").write_text("{}")
+        documents, _ = await fetch_remote_documents(
+            doc,
+            fetch=FakeFetch(),
+            source_dir=tmp_path,
+            source_url=(tmp_path / "api.json").as_uri(),
+        )
+        assert documents == {}
+
     async def test_fetch_failures_become_warnings(self) -> None:
         fetch = FakeFetch({"https://a.example/bad.json": "{not json"})
         doc = {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -127,6 +128,7 @@ class TestLocalSources:
         monkeypatch.chdir(tmp_path)
         assert (await load_api_surface("spec.json")).endpoints
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # "~" on Windows
         assert (await load_api_surface("~/spec.json")).endpoints
 
     async def test_missing_file(self, tmp_path: Path) -> None:
@@ -209,6 +211,9 @@ class TestRemoteSources:
         assert fetch.calls == ["https://specs.example/api/openapi.json"]
         assert [e.key for e in surface.endpoints] == ["GET /ping"]
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason='"http:" is not a valid Windows file name'
+    )
     async def test_url_is_never_read_from_disk(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
