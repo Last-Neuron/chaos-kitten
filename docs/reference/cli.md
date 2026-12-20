@@ -373,3 +373,4 @@ chaos-kitten scans delete [OPTIONS] SCAN_IDS...
 | --- | --- | --- | --- |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
 | `--yes`, `-y` | flag |   | Do not ask for confirmation. |
+| `--force` | flag |   | Delete even scans that look like they are still running (for example one left behind by a container that was killed). |

@@ -18,9 +18,10 @@ it controls); only the operator's ``scan_defaults`` are.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,7 +40,12 @@ from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.engine.events import EventBus
 from chaos_kitten.engine.paths import new_scan_id
 from chaos_kitten.engine.scanner import ExecutorFactory, ScanEngine
-from chaos_kitten.engine.store import RunStore, ScanNotFoundError, ScanSummary
+from chaos_kitten.engine.store import (
+    HEARTBEAT_INTERVAL,
+    RunStore,
+    ScanNotFoundError,
+    ScanSummary,
+)
 from chaos_kitten.exceptions import ChaosKittenError
 from chaos_kitten.http.scope import ScopePolicy
 from chaos_kitten.llm.base import LLMAssistant
@@ -298,6 +304,8 @@ class ScanManager:
         self._slots = asyncio.Semaphore(max_concurrent)
         self._scans: dict[str, ManagedScan] = {}
         self._closing = False
+        #: Seconds between two heartbeats of a managed scan's owner file.
+        self.heartbeat_interval = HEARTBEAT_INTERVAL
 
     @staticmethod
     def _prepare_defaults(raw: dict[str, Any]) -> dict[str, Any]:
@@ -449,7 +457,7 @@ class ScanManager:
                     self._unstarted_reason(),
                 )
                 return
-            async with self._slots:
+            async with self._heartbeat(managed.scan_id), self._slots:
                 if managed.cancel_requested:
                     await self._finish_unstarted(
                         managed, ScanStatus.CANCELLED, self._unstarted_reason()
@@ -492,6 +500,30 @@ class ScanManager:
             managed.done.set()
             if self._scans.get(managed.scan_id) is managed:
                 del self._scans[managed.scan_id]
+
+    @contextlib.asynccontextmanager
+    async def _heartbeat(self, scan_id: str) -> AsyncIterator[None]:
+        """Refresh a managed scan's owner file while it is queued or running.
+
+        A scan can wait for a free slot longer than
+        :data:`~chaos_kitten.engine.store.STALE_AFTER`; without heartbeats,
+        another process sharing the data directory would settle it as
+        ``incomplete`` (the engine heartbeats on its own once it runs).
+        """
+
+        async def beat() -> None:
+            while True:
+                await asyncio.sleep(self.heartbeat_interval)
+                try:
+                    await asyncio.to_thread(self.store.heartbeat, scan_id)
+                except Exception as exc:  # a missed heartbeat is harmless
+                    logger.debug("scan %s: heartbeat failed: %s", scan_id, exc)
+
+        task = asyncio.ensure_future(beat())
+        try:
+            yield
+        finally:
+            task.cancel()
 
     async def _reconcile(self, managed: ManagedScan, result: ScanResult) -> None:
         """Make sure the run directory holds the engine's final result and events.

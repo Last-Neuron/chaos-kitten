@@ -187,8 +187,21 @@ def delete_scan(
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")
     ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Delete even scans that look like they are still running "
+            "(for example one left behind by a container that was killed).",
+        ),
+    ] = False,
 ) -> None:
-    """Delete stored scans (their evidence, events and reports)."""
+    """Delete stored scans (their evidence, events and reports).
+
+    A scan whose process still runs is refused unless --force is given. A scan
+    whose process died is settled automatically once its heartbeat is older
+    than ten minutes.
+    """
     state = get_state(ctx)
     store = _store(data_dir)
     from chaos_kitten.engine.store import ScanNotFoundError
@@ -196,10 +209,11 @@ def delete_scan(
     for scan_id in scan_ids:
         if not store.exists(scan_id):
             raise ScanNotFoundError(f"no scan with id {scan_id!r} in {store.root}")
-        if store.is_live(scan_id):
+        if not force and store.is_live(scan_id):
             raise UsageError(
                 f"scan {scan_id} is still running",
-                hint="Wait for it to finish or cancel it first.",
+                hint="Wait for it to finish or cancel it first, or pass --force "
+                "if its process is gone.",
             )
     if not yes:
         from chaos_kitten.cli.runner import stdin_is_interactive

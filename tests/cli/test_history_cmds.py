@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,8 +15,9 @@ from chaos_kitten.cli import runner as runner_module
 from chaos_kitten.cli.commands import scans as scans_module
 from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.engine import RunStore
+from chaos_kitten.engine.store import OWNER_FILE, STALE_AFTER
 from chaos_kitten.models.common import Severity
-from chaos_kitten.models.scan import ScanResult
+from chaos_kitten.models.scan import ScanResult, ScanStatus
 from tests.cli._support import TARGET, make_finding, make_result
 
 Cli = Callable[..., Result]
@@ -194,6 +197,48 @@ def test_scans_delete_refuses_live_scan(cli: Cli, home: Path) -> None:
     assert result.exit_code == 2
     assert "still running" in result.stderr
     assert (home / "scans" / SCAN_ID).is_dir()
+
+
+def _leftover(home: Path, **owner: object) -> Path:
+    """A RUNNING scan whose owner file was left behind, patched with ``owner``."""
+    store = RunStore(home)
+    store.create(
+        SCAN_ID,
+        ChaosKittenConfig.model_validate({"target": {"base_url": TARGET}}),
+        result=make_result(status=ScanStatus.RUNNING),
+    )
+    owner_file = home / "scans" / SCAN_ID / OWNER_FILE
+    data = json.loads(owner_file.read_text(encoding="utf-8"))
+    data.update(owner)
+    owner_file.write_text(json.dumps(data), encoding="utf-8")
+    return owner_file
+
+
+def test_scans_delete_force_deletes_a_live_scan(cli: Cli, home: Path) -> None:
+    _leftover(home)
+    assert cli("scans", "delete", SCAN_ID, "--yes").exit_code == 2
+    result = cli("scans", "delete", SCAN_ID, "--yes", "--force")
+    assert result.exit_code == 0, result.stderr
+    assert not (home / "scans" / SCAN_ID).exists()
+
+
+def test_scan_of_a_killed_container_is_not_live(cli: Cli, home: Path) -> None:
+    """docker kill: the owner file names another host and its heartbeat stopped."""
+    owner_file = _leftover(home, host="dead-container")
+    assert "running" in cli("scans", "list").stdout
+    old = time.time() - STALE_AFTER - 60
+    os.utime(owner_file, (old, old))
+    listed = cli("scans", "list").stdout
+    assert "incomplete" in listed and "running" not in listed
+    assert cli("scans", "delete", SCAN_ID, "--yes").exit_code == 0
+
+
+def test_scan_of_a_restarted_container_is_not_live(cli: Cli, home: Path) -> None:
+    """docker restart: PID 1 exists again, but it is another process."""
+    _leftover(home, started="another-boot:1")
+    if RunStore(home)._process_start(os.getpid()) is None:
+        pytest.skip("process start times are only known on Linux")
+    assert cli("scans", "delete", SCAN_ID, "--yes").exit_code == 0
 
 
 def test_scan_then_list(cli: Cli, fake_engine: Callable[..., object]) -> None:

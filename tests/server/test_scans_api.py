@@ -527,6 +527,31 @@ async def test_cancel_a_queued_scan(make_harness: HarnessFactory) -> None:
     ] == "completed"
 
 
+async def test_queued_scan_keeps_a_heartbeat(make_harness: HarnessFactory) -> None:
+    """A scan waiting for a slot must not look abandoned to other processes."""
+    gate = asyncio.Event()
+    harness = await make_harness(
+        engines=FakeEngineFactory(script=Script(gate=gate)), max_concurrent_scans=1
+    )
+    harness.manager.heartbeat_interval = 0.02
+    first = await harness.submit(name="first")
+    await harness.wait_started()
+    second = await harness.submit(name="second")
+    owner_file = harness.store.path(second["id"]) / OWNER_FILE
+    os.utime(owner_file, (1.0, 1.0))  # as if the heartbeat had stopped long ago
+    other_host = RunStore(harness.store.root, hostname="another-replica")
+    assert not other_host.is_live(second["id"])
+    for _ in range(200):
+        if owner_file.stat().st_mtime > 1.0:
+            break
+        await asyncio.sleep(0.01)
+    assert other_host.is_live(second["id"])
+    gate.set()
+    await harness.wait_done(first["id"])
+    await harness.wait_done(second["id"])
+    assert not owner_file.exists()
+
+
 async def test_cancel_a_finished_scan_is_a_conflict(harness: Harness) -> None:
     scan_id = await _finished_scan(harness)
     response = await harness.client.post(f"/api/v1/scans/{scan_id}/cancel")

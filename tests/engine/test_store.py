@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from chaos_kitten.engine.store import (
     CONFIG_FILE,
     OWNER_FILE,
     SCAN_FILE,
+    STALE_AFTER,
     SUMMARY_FILE,
     RunStore,
     ScanNotFoundError,
@@ -28,7 +30,13 @@ from chaos_kitten.engine.store import (
 )
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Evidence, Finding
-from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStatus
+from chaos_kitten.models.scan import (
+    EndpointCoverage,
+    ScanEvent,
+    ScanResult,
+    ScanStats,
+    ScanStatus,
+)
 from tests.engine._support import make_config
 
 SECRET = "s3cr3t-token-value-123"
@@ -315,3 +323,168 @@ def test_lone_surrogates_never_stop_the_store(tmp_path: Path) -> None:
     assert loaded.api_title == "T\\udc00"
     assert store.load_findings("s1")[0].payload == "x\\ud800y"
     assert store.load_events("s1")[0].data == {"msg": "m\\ud801"}
+
+
+# ------------------------------------------------- stale scans: findings log
+
+
+def test_stale_scan_keeps_findings_logged_after_the_last_checkpoint(
+    tmp_path: Path,
+) -> None:
+    """scan.json is a phase-boundary checkpoint; findings.jsonl is the truth.
+
+    A scan killed mid-phase must not lose the findings logged since the last
+    checkpoint, and its counts must match the merged list.
+    """
+    writer = _store(tmp_path)
+    writer.create(
+        "s1",
+        make_config(reporting={"min_confidence": "firm"}),
+        result=_result("s1", status=ScanStatus.RUNNING),
+    )
+    early = _finding("early")
+    checkpoint = _result("s1", status=ScanStatus.RUNNING).model_copy(
+        update={
+            "findings": [early],
+            "stats": ScanStats(findings=1, by_severity={"high": 1}, requests_sent=40),
+            "coverage": [
+                EndpointCoverage(key="GET /a", method="GET", path="/a", findings=1)
+            ],
+        }
+    )
+    writer.save_result(checkpoint)
+    # Later, mid-phase: the early finding is confirmed, two new ones appear
+    # (one below reporting.min_confidence), then the process is killed.
+    confirmed = early.model_copy(update={"confidence": Confidence.CERTAIN})
+    late = _finding("late").model_copy(
+        update={"severity": Severity.CRITICAL, "method": "GET", "path": "/a"}
+    )
+    weak = _finding("weak", Confidence.TENTATIVE)
+    for finding in (early, confirmed, late, weak):
+        writer.append_finding("s1", finding)
+
+    reader = _store(tmp_path, alive=False)  # the owning process died
+    result = reader.load_result("s1")
+    assert result.status is ScanStatus.INCOMPLETE
+    assert [f.title for f in result.findings] == ["late", "early"]
+    assert result.findings[1].confidence is Confidence.CERTAIN  # later entry wins
+    assert result.stats.findings == 2
+    assert result.stats.by_severity["critical"] == 1
+    assert result.stats.by_severity["high"] == 1
+    assert result.stats.requests_sent == 40  # other counters are kept
+    assert result.coverage[0].findings == 1
+    # persisted: scan.json and summary.json carry the merged state
+    on_disk = json.loads((reader.path("s1") / SCAN_FILE).read_text())
+    assert on_disk["status"] == "incomplete"
+    assert [f["title"] for f in on_disk["findings"]] == ["late", "early"]
+    assert reader.load_summary("s1").stats.findings == 2
+    assert _store(tmp_path, alive=False).load_result("s1").stats.findings == 2
+
+
+def test_live_scan_is_read_with_its_logged_findings(tmp_path: Path) -> None:
+    writer = _store(tmp_path)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    writer.append_finding("s1", _finding("late"))
+    result = writer.load_result("s1")
+    assert result.status is ScanStatus.RUNNING
+    assert sorted(f.title for f in result.findings) == ["a", "late"]
+    # reading a live scan never rewrites it
+    assert len(json.loads((writer.path("s1") / SCAN_FILE).read_text())["findings"]) == 1
+
+
+def test_finished_scan_ignores_the_findings_log(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.create("s1", make_config(), result=_result("s1"))
+    store.append_finding("s1", _finding("dropped-by-the-engine"))
+    assert [f.title for f in store.load_result("s1").findings] == ["a"]
+
+
+# ----------------------------------------------------------- owner liveness
+
+
+def _reader(
+    tmp_path: Path,
+    *,
+    alive: bool = True,
+    started: str | None = "boot:100",
+    host: str = "here",
+    now: float | None = None,
+) -> RunStore:
+    return RunStore(
+        tmp_path / "home",
+        pid_alive=lambda pid: alive,
+        hostname=host,
+        process_start=lambda pid: started,
+        now=(lambda: now) if now is not None else time.time,
+    )
+
+
+def _running(tmp_path: Path, *, host: str = "here") -> RunStore:
+    writer = _reader(tmp_path, host=host)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    owner = json.loads((writer.path("s1") / OWNER_FILE).read_text())
+    assert owner["pid"] == os.getpid()
+    assert owner["host"] == host
+    assert owner["started"] == "boot:100"
+    assert len(owner["token"]) == 32
+    return writer
+
+
+def test_the_creating_store_always_sees_its_scan_as_live(tmp_path: Path) -> None:
+    writer = _running(tmp_path)
+    # even if its own pid looks dead or reused (PID 1 in a container)
+    writer._pid_alive = lambda pid: False
+    assert writer.is_live("s1")
+    writer.release("s1")
+    assert not writer.is_live("s1")
+
+
+def test_reused_pid_on_the_same_host_is_not_the_owner(tmp_path: Path) -> None:
+    """Docker restart: PID 1 is alive again, but it is another process."""
+    _running(tmp_path)
+    assert _reader(tmp_path, started="boot:100").is_live("s1")
+    assert not _reader(tmp_path, started="boot:999").is_live("s1")
+    assert _reader(tmp_path, started=None).is_live("s1")  # start time unknown
+    result = _reader(tmp_path, started="boot:999").load_result("s1")
+    assert result.status is ScanStatus.INCOMPLETE
+
+
+def test_owner_without_heartbeat_is_dead_on_any_host(tmp_path: Path) -> None:
+    """A container that was killed (SIGKILL, OOM) leaves its owner file behind."""
+    writer = _running(tmp_path, host="container-1")
+    beat = (writer.path("s1") / OWNER_FILE).stat().st_mtime
+    fresh = beat + STALE_AFTER - 1
+    stale = beat + STALE_AFTER + 1
+    assert _reader(tmp_path, host="container-2", now=fresh).is_live("s1")
+    assert not _reader(tmp_path, host="container-2", now=stale).is_live("s1")
+    assert not _reader(tmp_path, now=stale).is_live("s1")  # same host, pid alive
+    assert writer.is_live("s1")  # the owner itself is never fooled by its clock
+    settled = _reader(tmp_path, host="container-2", now=stale).load_result("s1")
+    assert settled.status is ScanStatus.INCOMPLETE
+    assert not (writer.path("s1") / OWNER_FILE).exists()
+
+
+def test_heartbeat_refreshes_and_restores_the_owner_file(tmp_path: Path) -> None:
+    writer = _running(tmp_path, host="container-1")
+    owner_file = writer.path("s1") / OWNER_FILE
+    os.utime(owner_file, (1.0, 1.0))
+    assert not _reader(tmp_path, host="container-2").is_live("s1")
+    writer.heartbeat("s1")
+    assert _reader(tmp_path, host="container-2").is_live("s1")
+    # another process settled the scan while this one was suspended
+    owner_file.unlink()
+    writer.heartbeat("s1")
+    assert _reader(tmp_path, host="container-2").is_live("s1")
+    # released and deleted scans are left alone
+    writer.release("s1")
+    writer.heartbeat("s1")
+    assert not owner_file.exists()
+    writer.delete("s1")
+    writer.heartbeat("s1")
+    assert not writer.path("s1").exists()
+    # a store that did not create the scan never writes an owner file
+    other = _running(tmp_path / "other")
+    stranger = RunStore(other.root, pid_alive=lambda pid: True, hostname="here")
+    (other.path("s1") / OWNER_FILE).unlink()
+    stranger.heartbeat("s1")
+    assert not (other.path("s1") / OWNER_FILE).exists()

@@ -53,7 +53,7 @@ from chaos_kitten.engine.phases import (
     is_critical,
     sends_requests,
 )
-from chaos_kitten.engine.store import RunStore, redact_config
+from chaos_kitten.engine.store import HEARTBEAT_INTERVAL, RunStore, redact_config
 from chaos_kitten.exceptions import AuthError, ChaosKittenError, ScanError, SpecError
 from chaos_kitten.http.audit import AuditSink, JsonlAuditSink
 from chaos_kitten.http.executor import HttpExecutor, Interceptor
@@ -240,12 +240,19 @@ class ScanEngine:
         self._task: asyncio.Task[ScanResult] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._started = False
+        #: ``True`` once the pipeline task runs inside its ``try`` block: a
+        #: ``Task.cancel()`` before that would skip every handler.
+        self._pipeline_entered = False
         self._cancel_requested = False
         self._finalizing = False
         self._failed = False
         self._result: ScanResult | None = None
         self._started_at = 0.0
         self._created = False
+        self._unsubscribe_persist: Unsubscribe | None = None
+        self._heartbeat_task: asyncio.Future[None] | None = None
+        #: Seconds between two heartbeats of the run directory's owner file.
+        self.heartbeat_interval = HEARTBEAT_INTERVAL
 
     # ---------------------------------------------------------------- public
 
@@ -267,8 +274,10 @@ class ScanEngine:
         """Run the scan to the end and return its result.
 
         Never raises for scan-level problems (they end in a ``FAILED`` /
-        ``INCOMPLETE`` result). If the *calling task* is cancelled, the partial
-        result is still saved before :class:`asyncio.CancelledError` propagates.
+        ``INCOMPLETE`` result), nor for :meth:`cancel`, however early it is
+        called: the result is then ``CANCELLED``. If the *calling task* is
+        cancelled, the partial result is still saved before
+        :class:`asyncio.CancelledError` propagates.
 
         Raises:
             RuntimeError: if called more than once.
@@ -309,7 +318,15 @@ class ScanEngine:
         if self._ctx is not None:
             self._ctx.cancel_event.set()
         task = self._task
-        if task is not None and not task.done() and not self._finalizing:
+        # A task cancelled before its first step never enters the pipeline's
+        # ``try`` and would raise CancelledError out of run() with nothing
+        # saved; the pipeline checks ``_cancel_requested`` after setup instead.
+        if (
+            task is not None
+            and self._pipeline_entered
+            and not task.done()
+            and not self._finalizing
+        ):
             task.cancel()
 
     # -------------------------------------------------------------- pipeline
@@ -340,9 +357,11 @@ class ScanEngine:
     async def _pipeline(self) -> ScanResult:
         self._started_at = self._clock()
         ctx = self._ctx = self._new_context()
-        unsubscribe: Unsubscribe | None = None
+        # No await between here and the ``try``: from now on a cancel lands in
+        # the handlers below.
+        self._pipeline_entered = True
         try:
-            unsubscribe = await self._setup(ctx)
+            await self._setup(ctx)
             if self._cancel_requested:
                 ctx.cancel_event.set()
             else:
@@ -351,7 +370,7 @@ class ScanEngine:
             ctx.cancel_event.set()
             if not self._cancel_requested:  # the caller's task was cancelled
                 self._cancel_requested = True
-                await self._finalize(ctx, unsubscribe)
+                await self._finalize(ctx)
                 raise
             task = asyncio.current_task()
             uncancel = getattr(task, "uncancel", None)
@@ -362,7 +381,7 @@ class ScanEngine:
         except Exception as exc:  # a bug: report it instead of crashing the caller
             logger.exception("scan %s failed with an internal error", self.scan_id)
             self._fail(ctx, ScanError(f"internal error: {type(exc).__name__}: {exc}"))
-        return await self._finalize(ctx, unsubscribe)
+        return await self._finalize(ctx)
 
     def _fail(self, ctx: EngineContext, exc: ChaosKittenError) -> None:
         self._failed = True
@@ -373,8 +392,7 @@ class ScanEngine:
         ctx.result.failure = failure_kind(exc)
         ctx.error(message)
 
-    async def _setup(self, ctx: EngineContext) -> Unsubscribe | None:
-        unsubscribe: Unsubscribe | None = None
+    async def _setup(self, ctx: EngineContext) -> None:
         store = self.store
         if store is not None:
             creating = asyncio.ensure_future(
@@ -388,21 +406,18 @@ class ScanEngine:
                 # A cancel arrived while the worker thread was creating the run
                 # directory. The thread finishes regardless, so wait for it and
                 # record whether the directory exists: _finalize must still save
-                # the CANCELLED result and release the owner file.
+                # the CANCELLED result, persist its events and release the
+                # owner file.
                 await asyncio.wait({creating})
                 self._created = not creating.cancelled() and (
                     creating.exception() is None
                 )
+                if self._created:
+                    self._persist_events(store)
                 raise
             self._created = True
-
-            async def persist(event: ScanEvent) -> None:
-                try:
-                    await asyncio.to_thread(store.append_event, event)
-                except Exception as exc:  # never let persistence break the scan
-                    logger.warning("could not persist event %s: %s", event.seq, exc)
-
-            unsubscribe = self.events.subscribe(persist)
+            self._persist_events(store)
+            self._heartbeat_task = asyncio.ensure_future(self._heartbeat(store))
         profiles = self._profiles
         if profiles is None:
             profiles = await asyncio.to_thread(load_scan_profiles, self.config)
@@ -425,7 +440,33 @@ class ScanEngine:
             )
         if self.config.scan.goal and self.llm is None:
             ctx.log("info", "scan.goal is ignored: no LLM assistant is configured")
-        return unsubscribe
+
+    def _persist_events(self, store: RunStore) -> None:
+        """Append every event of this scan to its ``events.jsonl``."""
+
+        async def persist(event: ScanEvent) -> None:
+            try:
+                await asyncio.to_thread(store.append_event, event)
+            except Exception as exc:  # never let persistence break the scan
+                logger.warning("could not persist event %s: %s", event.seq, exc)
+
+        self._unsubscribe_persist = self.events.subscribe(persist)
+
+    async def _heartbeat(self, store: RunStore) -> None:
+        """Refresh the owner file while the scan runs (see :meth:`RunStore.is_live`)."""
+        while True:
+            await asyncio.sleep(self.heartbeat_interval)
+            try:
+                await asyncio.to_thread(store.heartbeat, self.scan_id)
+            except Exception as exc:  # a missed heartbeat must not stop the scan
+                logger.debug("scan %s: heartbeat failed: %s", self.scan_id, exc)
+
+    async def _stop_heartbeat(self) -> None:
+        task, self._heartbeat_task = self._heartbeat_task, None
+        if task is None:
+            return
+        task.cancel()
+        await asyncio.wait({task})
 
     def _make_executor(self) -> HttpExecutor:
         audit: AuditSink | None = None
@@ -593,10 +634,9 @@ class ScanEngine:
         except Exception as exc:  # persistence problems must not stop the scan
             ctx.warn(f"could not save the scan state: {exc}")
 
-    async def _finalize(
-        self, ctx: EngineContext, unsubscribe: Unsubscribe | None
-    ) -> ScanResult:
+    async def _finalize(self, ctx: EngineContext) -> ScanResult:
         self._finalizing = True
+        await self._stop_heartbeat()
         status = self._status(ctx)
         if status is ScanStatus.CANCELLED:
             ctx.log("warning", "the scan was cancelled; the result is partial")
@@ -622,6 +662,7 @@ class ScanEngine:
             logger.warning(
                 "event subscribers did not catch up within %ss", DRAIN_TIMEOUT
             )
+        unsubscribe, self._unsubscribe_persist = self._unsubscribe_persist, None
         if unsubscribe is not None:
             unsubscribe()
         if self.store is not None and self._created:

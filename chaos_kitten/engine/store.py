@@ -10,13 +10,22 @@ Layout (``<data_dir>/scans/<scan_id>/``)::
     audit.jsonl      the HTTP audit trail (written by the executor's audit sink)
     config.json      the scan configuration with every secret redacted
     reports/         rendered reports (written by the CLI / server)
-    .owner.json      {"pid", "host"} of the process running the scan (removed at the end)
+    .owner.json      the process running the scan (removed at the end): pid, host,
+                     a random run token and the process start time; its mtime
+                     is the heartbeat the engine refreshes while the scan runs
 
 Every write is either an atomic replace (temp file + ``os.replace``) or an
 append of one complete line, so a crash leaves readable files: a scan whose
-process died while ``RUNNING`` is reported as ``INCOMPLETE`` on load, and a
-torn last line in a ``.jsonl`` file is skipped. Directories are created
-``0700`` and files ``0600`` (scan data contains vulnerability evidence).
+process died while ``RUNNING`` is reported as ``INCOMPLETE`` on load (with
+every finding of ``findings.jsonl``, also those found after the last
+checkpoint), and a torn last line in a ``.jsonl`` file is skipped.
+Directories are created ``0700`` and files ``0600`` (scan data contains
+vulnerability evidence).
+
+Liveness (:meth:`RunStore.is_live`): the owner of a ``RUNNING`` scan is dead
+when its heartbeat is older than :data:`STALE_AFTER` (on any host), or when
+it ran on this host and its process is gone or was replaced (same pid, other
+start time: pid reuse, or PID 1 of a restarted container).
 
 The API is synchronous (small local file operations). Async callers should
 wrap calls in :func:`asyncio.to_thread`, as :class:`~chaos_kitten.engine.ScanEngine`
@@ -28,11 +37,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import shutil
 import socket
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,9 +61,10 @@ from chaos_kitten.http.redaction import (
     is_sensitive_header,
     is_sensitive_key,
 )
-from chaos_kitten.models.common import json_safe
+from chaos_kitten.models.common import Confidence, json_safe
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanEvent, ScanResult, ScanStats, ScanStatus
+from chaos_kitten.reporting.summary import filter_findings, sort_findings
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +77,16 @@ CONFIG_FILE: Final = "config.json"
 REPORTS_DIR: Final = "reports"
 OWNER_FILE: Final = ".owner.json"
 
+#: Seconds between two heartbeats (owner file mtime refreshes) of a running scan.
+HEARTBEAT_INTERVAL: Final = 30.0
+#: A scan whose owner file has not been refreshed for this long is not running.
+STALE_AFTER: Final = 600.0
+
 _LIVE_STATUSES: Final = frozenset({ScanStatus.PENDING, ScanStatus.RUNNING})
 _STALE_MESSAGE: Final = (
     "the scan was interrupted: the process running it exited before it finished"
 )
+_CONFIDENCES: Final = frozenset(c.value for c in Confidence)
 
 
 class StoreError(ChaosKittenError):
@@ -244,6 +262,29 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _process_start(pid: int) -> str | None:
+    """An identity for the start of process ``pid`` (``None`` where unknown).
+
+    Linux only: the boot id plus the start time in clock ticks since boot
+    (``/proc/<pid>/stat`` field 22), so a reused pid — PID 1 of a restarted
+    container, or after a reboot — gets another value.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+        # The command name (field 2) is parenthesised and may contain spaces.
+        fields = stat[stat.rindex(")") + 2 :].split()
+        ticks = fields[19]  # field 22 counted from 1, minus pid and comm
+    except (OSError, ValueError, IndexError):
+        return None
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot = ""
+    return f"{boot}:{ticks}"
+
+
 def _pid_alive_windows(pid: int) -> bool:  # pragma: no cover - Windows only
     # os.kill(pid, 0) would send CTRL_C_EVENT on Windows; query the process instead.
     try:
@@ -274,8 +315,13 @@ class RunStore:
         root: data directory; defaults to :func:`~chaos_kitten.engine.paths.data_dir`.
         pid_alive: liveness test for the owner process of a ``RUNNING`` scan
             (injectable for tests).
-        hostname: this machine's name (owner files from other hosts are
-            never declared stale).
+        hostname: this machine's name (the processes of owner files from
+            other hosts cannot be checked: only their heartbeat counts).
+        process_start: start identity of a local process (see
+            :func:`_process_start`; injectable for tests).
+        stale_after: seconds without a heartbeat after which a scan's owner
+            is considered dead.
+        now: wall clock compared with the owner file's mtime (tests).
     """
 
     def __init__(
@@ -284,11 +330,19 @@ class RunStore:
         *,
         pid_alive: Callable[[int], bool] = _pid_alive,
         hostname: str | None = None,
+        process_start: Callable[[int], str | None] = _process_start,
+        stale_after: float = STALE_AFTER,
+        now: Callable[[], float] = time.time,
     ) -> None:
         self.root = data_dir(root)
         self._pid_alive = pid_alive
         self._hostname = hostname if hostname is not None else socket.gethostname()
+        self._process_start = process_start
+        self.stale_after = stale_after
+        self._now = now
         self._lock = threading.Lock()
+        #: Run tokens of the scans this store created (scan id → token).
+        self._tokens: dict[str, str] = {}
 
     def __repr__(self) -> str:
         return f"RunStore(root={str(self.root)!r})"
@@ -361,15 +415,45 @@ class RunStore:
             redact_config(config), indent=2, sort_keys=True, default=str
         )
         _atomic_write(directory / CONFIG_FILE, payload.encode("utf-8"))
-        owner = {
-            "pid": os.getpid(),
-            "host": self._hostname,
-            "created_at": _utcnow().isoformat(),
-        }
-        _atomic_write(directory / OWNER_FILE, json.dumps(owner).encode("utf-8"))
+        token = secrets.token_hex(16)
+        self._write_owner(scan_id, token)
+        with self._lock:
+            self._tokens[scan_id] = token
         if result is not None:
             self.save_result(result)
         return directory
+
+    def _write_owner(self, scan_id: str, token: str) -> None:
+        pid = os.getpid()
+        owner = {
+            "pid": pid,
+            "host": self._hostname,
+            "token": token,
+            "started": self._process_start(pid),
+            "created_at": _utcnow().isoformat(),
+        }
+        _atomic_write(
+            self.path(scan_id) / OWNER_FILE, json.dumps(owner).encode("utf-8")
+        )
+
+    def heartbeat(self, scan_id: str) -> None:
+        """Mark a scan this store created as still running (refreshes ``.owner.json``).
+
+        The engine calls it every :data:`HEARTBEAT_INTERVAL` seconds. The owner
+        file is rewritten if another process removed it meanwhile (it settled
+        the scan while this one was suspended, for example). A scan that was
+        released or deleted is left alone.
+        """
+        with self._lock:
+            token = self._tokens.get(scan_id)
+        if token is None:
+            return
+        owner_file = self.path(scan_id) / OWNER_FILE
+        try:
+            os.utime(owner_file)
+        except FileNotFoundError:
+            if owner_file.parent.is_dir():
+                self._write_owner(scan_id, token)
 
     def save_result(self, result: ScanResult) -> None:
         """Atomically (re)write ``scan.json`` and ``summary.json``."""
@@ -400,6 +484,8 @@ class RunStore:
 
     def release(self, scan_id: str) -> None:
         """Mark the scan as no longer owned by a live process (removes ``.owner.json``)."""
+        with self._lock:
+            self._tokens.pop(scan_id, None)
         try:
             (self.path(scan_id) / OWNER_FILE).unlink(missing_ok=True)
         except OSError as exc:  # pragma: no cover - permissions
@@ -415,25 +501,48 @@ class RunStore:
             return False
         if not directory.is_dir():
             return False
+        with self._lock:
+            self._tokens.pop(scan_id, None)
         shutil.rmtree(directory)
         return True
 
     # ------------------------------------------------------------------ reads
 
     def is_live(self, scan_id: str) -> bool:
-        """Whether a process on this host may still be running the scan."""
+        """Whether a process may still be running the scan.
+
+        ``True`` for a scan this store created and has not released. Otherwise
+        the owner file must have a fresh heartbeat (mtime within
+        :attr:`stale_after`), and an owner on this host must still exist with
+        the same process start time (a reused pid is not the owner).
+        """
         owner_file = self.path(scan_id) / OWNER_FILE
         try:
             owner = _read_json(owner_file)
+            beat = owner_file.stat().st_mtime
         except (OSError, ValueError):
             return False
         if not isinstance(owner, dict):
             return False
+        token = owner.get("token")
+        with self._lock:
+            mine = self._tokens.get(scan_id)
+        if mine is not None and token == mine:
+            return True  # this process runs it
+        if self._now() - beat > self.stale_after:
+            return False  # no heartbeat: the owner died (any host)
         host = owner.get("host")
         if host and host != self._hostname:
             return True  # cannot check another machine's processes
         pid = owner.get("pid")
-        return isinstance(pid, int) and self._pid_alive(pid)
+        if not isinstance(pid, int) or not self._pid_alive(pid):
+            return False
+        started = owner.get("started")
+        if isinstance(started, str) and started:
+            current = self._process_start(pid)
+            if current is not None and current != started:
+                return False  # the pid now belongs to another process
+        return True
 
     def load_result(self, scan_id: str) -> ScanResult:
         """Load a scan's result.
@@ -564,11 +673,59 @@ class RunStore:
             }
         )
 
-    def _settle(self, result: ScanResult) -> ScanResult:
-        """Turn a stale RUNNING/PENDING result into INCOMPLETE (persisted best-effort)."""
-        if result.status not in _LIVE_STATUSES or self.is_live(result.id):
+    def _with_logged_findings(self, result: ScanResult) -> ScanResult:
+        """``result`` with the findings of ``findings.jsonl`` merged in.
+
+        ``scan.json`` of a running scan is only checkpointed at phase
+        boundaries; ``findings.jsonl`` has every finding as it was found (and
+        every later update of it). The union by id prefers the log's (later)
+        entry, keeps ``reporting.min_confidence`` and recomputes the counts.
+        """
+        logged = self.load_findings(result.id)
+        if not logged:
             return result
-        settled = result.model_copy(
+        by_id = {f.id: f for f in result.findings}
+        for finding in logged:
+            by_id[finding.id] = finding
+        config = self.load_config(result.id) or {}
+        reporting = config.get("reporting")
+        threshold = (
+            reporting.get("min_confidence") if isinstance(reporting, dict) else None
+        )
+        if threshold not in _CONFIDENCES:
+            threshold = None
+        findings = sort_findings(filter_findings(by_id.values(), threshold))
+        stats = result.stats.model_copy(deep=True)
+        stats.findings = len(findings)
+        stats.by_severity = dict.fromkeys(stats.by_severity, 0)
+        for finding in findings:
+            level = finding.severity.value
+            stats.by_severity[level] = stats.by_severity.get(level, 0) + 1
+        per_endpoint: dict[str, int] = {}
+        for finding in findings:
+            if finding.method and finding.path:
+                key = f"{finding.method.upper()} {finding.path}"
+                per_endpoint[key] = per_endpoint.get(key, 0) + 1
+        coverage = [
+            record.model_copy(update={"findings": per_endpoint.get(record.key, 0)})
+            for record in result.coverage
+        ]
+        return result.model_copy(
+            update={"findings": findings, "stats": stats, "coverage": coverage}
+        )
+
+    def _settle(self, result: ScanResult) -> ScanResult:
+        """Bring a RUNNING/PENDING result up to date with ``findings.jsonl``.
+
+        A stale one (its owner is gone) becomes ``INCOMPLETE`` and is persisted
+        (best-effort); a live one is only returned with the logged findings.
+        """
+        if result.status not in _LIVE_STATUSES:
+            return result
+        merged = self._with_logged_findings(result)
+        if self.is_live(result.id):
+            return merged
+        settled = merged.model_copy(
             update={
                 "status": ScanStatus.INCOMPLETE,
                 "finished_at": result.finished_at or _utcnow(),
@@ -590,9 +747,11 @@ __all__ = [
     "CONFIG_FILE",
     "EVENTS_FILE",
     "FINDINGS_FILE",
+    "HEARTBEAT_INTERVAL",
     "OWNER_FILE",
     "REPORTS_DIR",
     "SCAN_FILE",
+    "STALE_AFTER",
     "SUMMARY_FILE",
     "RunStore",
     "ScanNotFoundError",

@@ -563,6 +563,33 @@ async def test_cancel_before_run_ends_immediately(tmp_path: Path) -> None:
     assert api.requests == []
 
 
+@pytest.mark.parametrize("steps", [1, 2])
+async def test_cancel_before_the_pipeline_starts_still_finalizes(
+    tmp_path: Path, steps: int
+) -> None:
+    """Regression: cancel() between run() and the pipeline's first step.
+
+    The pipeline task was cancelled before entering its ``try``: run() raised
+    CancelledError, nothing was saved and the result stayed ``None``.
+    """
+    api = FakeApi()
+    engine, store = _engine(tmp_path, api)
+    task = asyncio.ensure_future(engine.run())
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    engine.cancel()
+    result = await asyncio.wait_for(task, timeout=30)
+    assert result.status is ScanStatus.CANCELLED
+    assert engine.result is result
+    assert api.requests == []
+    stored = store.load_result(result.id)
+    assert stored.status is ScanStatus.CANCELLED
+    assert not (store.path(result.id) / OWNER_FILE).exists()
+    events = store.load_events(result.id)
+    assert events[-1].type == "scan.finished"
+    assert events[-1].data["status"] == "cancelled"
+
+
 async def test_cancel_from_another_thread(tmp_path: Path) -> None:
     api = FakeApi(delay=0.02)
     bus = EventBus()
@@ -613,6 +640,22 @@ class _InjectFindings:
     async def run(self, ctx: EngineContext) -> None:
         for finding in self.findings:
             await ctx.add_finding(finding)
+
+
+class _Sleep:
+    """A phase that only waits (lets the heartbeat tick)."""
+
+    name = "sleep"
+    sends_requests = False
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+
+    def enabled(self, config: Any) -> bool:
+        return True
+
+    async def run(self, ctx: EngineContext) -> None:
+        await asyncio.sleep(self.seconds)
 
 
 class _Broken:
@@ -1005,3 +1048,34 @@ async def test_jwt_check_sees_the_live_token_of_a_login_identity(
     assert result.status is ScanStatus.COMPLETED, result.errors
     rules = {(f.rule_id, f.path) for f in result.findings}
     assert ("jwt.alg_none", "/me") in rules
+
+
+# -------------------------------------------------------------- heartbeat
+
+
+async def test_heartbeat_runs_only_while_the_scan_runs(tmp_path: Path) -> None:
+    beats: list[str] = []
+
+    class CountingStore(RunStore):
+        def heartbeat(self, scan_id: str) -> None:
+            beats.append(scan_id)
+            super().heartbeat(scan_id)
+
+    store = CountingStore(tmp_path / "data")
+    engine, _ = _engine(
+        tmp_path, FakeApi(), store=store, phases=[DiscoveryPhase(), _Sleep(0.3)]
+    )
+    engine.heartbeat_interval = 0.02
+    result = await asyncio.wait_for(engine.run(), timeout=30)
+    assert result.status is ScanStatus.COMPLETED
+    assert beats and set(beats) == {result.id}
+    count = len(beats)
+    await asyncio.sleep(0.1)
+    assert len(beats) == count  # stopped with the scan
+    assert not (store.path(result.id) / OWNER_FILE).exists()
+    leftovers = [
+        t
+        for t in asyncio.all_tasks()
+        if t is not asyncio.current_task() and "_heartbeat" in repr(t.get_coro())
+    ]
+    assert leftovers == []
