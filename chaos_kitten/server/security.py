@@ -29,19 +29,27 @@ import logging
 import re
 from collections.abc import MutableMapping
 from typing import Any, Final
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from chaos_kitten.reporting.html import report_script_digest
 from chaos_kitten.server.errors import error_response
 from chaos_kitten.server.settings import ServerSettings
 
 logger = logging.getLogger(__name__)
 
 #: Content-Security-Policy for the dashboard SPA and every API response.
+#:
+#: ``script-src`` also allows exactly the HTML report's inline script (by
+#: hash): the dashboard opens a report in an ``about:blank`` pop-up whose
+#: sandboxed ``srcdoc`` frame inherits this policy, on top of the report's own
+#: ``<meta>`` policy. Any other inline script stays blocked.
 CONTENT_SECURITY_POLICY: Final = (
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; "
+    f"script-src 'self' 'sha256-{report_script_digest()}'; "
+    "img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
     "form-action 'self'; object-src 'none'"
 )
@@ -314,19 +322,35 @@ class GuardMiddleware:
         if tokens_match(bearer_token(headers), expected):
             return True
         if SSE_PATH_RE.match(path):
-            query = scope.get("query_string", b"").decode("latin-1")
-            for name, value in parse_qsl(query, keep_blank_values=True):
-                if name == "token":
-                    ok = tokens_match(value, expected)
-                    if ok and not self._warned_query_token:
-                        self._warned_query_token = True
-                        logger.warning(
-                            "a client sent the API token as ?token= (deprecated; tokens "
-                            "in URLs leak into history and logs): send "
-                            "'Authorization: Bearer <token>' instead"
-                        )
-                    return ok
+            value = query_token(scope.get("query_string", b""))
+            if value is not None:
+                ok = tokens_match(value, expected)
+                if ok and not self._warned_query_token:
+                    self._warned_query_token = True
+                    logger.warning(
+                        "a client sent the API token as ?token= (deprecated; tokens "
+                        "in URLs leak into history and logs): send "
+                        "'Authorization: Bearer <token>' instead"
+                    )
+                return ok
         return False
+
+
+def query_token(query_string: bytes) -> str | None:
+    """The value of the first ``token`` query parameter, or ``None``.
+
+    The parameter *name* must be spelled literally (``token``): a
+    percent-encoded name such as ``%74oken`` is not accepted, so every query
+    that can authenticate is one the access-log filter
+    (:func:`chaos_kitten.server.runner.mask_query_token`) recognises. The
+    value is percent-decoded.
+    """
+    query = query_string.decode("latin-1")
+    for part in query.split("&"):
+        name, sep, value = part.partition("=")
+        if name == "token" and sep:
+            return unquote_plus(value)
+    return None
 
 
 def _replay(body: bytes, receive: Receive) -> Receive:
@@ -352,6 +376,7 @@ __all__ = [
     "SecurityHeadersMiddleware",
     "bearer_token",
     "is_api_path",
+    "query_token",
     "split_host_header",
     "tokens_match",
 ]

@@ -60,7 +60,7 @@ from chaos_kitten.reporting.taxonomy import (
     owasp_ref,
 )
 
-__all__ = ["render_html"]
+__all__ = ["render_html", "report_script_digest"]
 
 _KNOWN_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
 _STATUS_CLASS = {
@@ -491,11 +491,25 @@ def _asset(name: str) -> str:
     )
 
 
+def _digest(script: str) -> str:
+    return base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
+
+
+def report_script_digest() -> str:
+    """Base64 SHA-256 of the report's single inline script (a CSP hash source).
+
+    The report allows exactly this script in its own ``<meta>`` policy. The
+    dashboard allows it too (``script-src 'sha256-<digest>'``), because a
+    report it opens in a pop-up / sandboxed ``srcdoc`` frame inherits the
+    dashboard's policy as well. Only the trusted packaged script matches.
+    """
+    return _digest(_asset("report.js"))
+
+
 def _csp(script: str) -> str:
-    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
     return (
         "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
-        f"script-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'"
+        f"script-src 'sha256-{_digest(script)}'; base-uri 'none'; form-action 'none'"
     )
 
 

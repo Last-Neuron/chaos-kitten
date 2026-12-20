@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -12,6 +15,7 @@ from starlette.datastructures import Headers
 from chaos_kitten.server.security import (
     CONTENT_SECURITY_POLICY,
     bearer_token,
+    query_token,
     split_host_header,
     tokens_match,
 )
@@ -27,6 +31,33 @@ def assert_security_headers(headers: Any) -> None:
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["referrer-policy"] == "no-referrer"
     assert headers["x-frame-options"] == "DENY"
+
+
+def test_dashboard_csp_allows_exactly_the_report_script() -> None:
+    """A report opened from the dashboard (pop-up + sandboxed srcdoc frame)
+    inherits this policy, so it must allow the report's one inline script by
+    hash, and nothing else inline."""
+    from chaos_kitten.reporting import render_html
+    from chaos_kitten.reporting.html import report_script_digest
+    from tests.reporting.samples import sample_result
+
+    directives = dict(
+        part.strip().split(" ", 1)
+        for part in CONTENT_SECURITY_POLICY.split(";")
+        if part.strip()
+    )
+    digest = report_script_digest()
+    assert directives["script-src"] == f"'self' 'sha256-{digest}'"
+    assert directives["default-src"] == "'self'"
+    assert "'unsafe-inline'" not in directives["script-src"]
+    assert "'unsafe-eval'" not in CONTENT_SECURITY_POLICY
+    # the digest is the one of the script the rendered report really contains
+    html = render_html(sample_result())
+    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+    assert len(scripts) == 1
+    actual = base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode()
+    assert actual == digest
+    assert f"sha256-{digest}" in html  # and its own <meta> policy allows it
 
 
 @pytest.fixture
@@ -124,6 +155,28 @@ async def test_query_token_only_works_for_the_event_stream(secured: Harness) -> 
         "/api/v1/scans/a/events/extra", params={"token": TOKEN}
     )
     assert nested.status_code == 401
+
+
+@pytest.mark.parametrize("name", ["%74oken", "tok%65n", "TOKEN", "%54OKEN"])
+async def test_query_token_name_must_be_literal(secured: Harness, name: str) -> None:
+    """Only the literal ``token`` name authenticates: an encoded spelling is refused.
+
+    (The access-log filter masks the literal name; an encoded one must not
+    authenticate and then be logged with the token in clear.)
+    """
+    url = f"/api/v1/scans/unknown/events?{name}={TOKEN}"
+    response = await secured.client.get(url)
+    assert response.status_code == 401
+    literal = await secured.client.get(f"/api/v1/scans/unknown/events?token={TOKEN}")
+    assert literal.status_code == 404  # authorized, then the scan is unknown
+
+
+def test_query_token_parsing() -> None:
+    assert query_token(b"after=3&token=a%2Bb+c") == "a+b c"
+    assert query_token(b"%74oken=x") is None
+    assert query_token(b"token") is None
+    assert query_token(b"") is None
+    assert query_token(b"token=first&token=second") == "first"
 
 
 async def test_query_token_is_deprecated_and_logged_once(

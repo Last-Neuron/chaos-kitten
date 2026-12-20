@@ -27,7 +27,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
-from urllib.parse import quote
+from urllib.parse import quote, unquote_plus
 
 from pydantic import SecretStr
 
@@ -35,15 +35,30 @@ from chaos_kitten.server.settings import TOKEN_ENV, ServerSettings
 
 logger = logging.getLogger(__name__)
 
-_TOKEN_IN_QUERY: Final = re.compile(r"([?&]token=)[^&\s\"]*", re.IGNORECASE)
+#: ``?name=value`` / ``&name=value`` in a logged request line.
+_QUERY_PARAM: Final = re.compile(r"([?&])([^=&?#\s\"]{1,256})=([^&\s\"]*)")
 _LOG_LEVELS: Final = frozenset(
     {"critical", "error", "warning", "info", "debug", "trace"}
 )
 
 
 def mask_query_token(text: str) -> str:
-    """Replace ``token=<value>`` query parameters in ``text`` with ``token=***``."""
-    return _TOKEN_IN_QUERY.sub(r"\1***", text)
+    """Replace the value of ``token`` query parameters in ``text`` with ``***``.
+
+    The parameter name is compared case-insensitively *after*
+    percent-decoding, so ``?%74oken=<value>`` is masked too (the server only
+    accepts the literal ``token`` name, but a log must not keep the value of
+    any spelling).
+    """
+    if "=" not in text:
+        return text
+    return _QUERY_PARAM.sub(_mask_token_param, text)
+
+
+def _mask_token_param(match: re.Match[str]) -> str:
+    if unquote_plus(match.group(2)).strip().lower() != "token":
+        return match.group(0)
+    return f"{match.group(1)}{match.group(2)}=***"
 
 
 class TokenRedactingFilter(logging.Filter):
@@ -55,7 +70,7 @@ class TokenRedactingFilter(logging.Filter):
                 mask_query_token(arg) if isinstance(arg, str) else arg
                 for arg in record.args
             )
-        if isinstance(record.msg, str) and "token=" in record.msg:
+        if isinstance(record.msg, str) and "=" in record.msg:
             record.msg = mask_query_token(record.msg)
         return True
 

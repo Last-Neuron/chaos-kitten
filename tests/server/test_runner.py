@@ -215,6 +215,11 @@ def test_open_when_started_survives_a_missing_browser() -> None:
         ("/e?after=3&token=abc&x=1", "/e?after=3&token=***&x=1"),
         ("/e?TOKEN=abc", "/e?TOKEN=***"),
         ("/e?mytoken=abc", "/e?mytoken=abc"),
+        # percent-encoded names are decoded before comparing
+        ("/e?%74oken=abc HTTP/1.1", "/e?%74oken=*** HTTP/1.1"),
+        ("/e?x=1&tok%65n=abc&y=2", "/e?x=1&tok%65n=***&y=2"),
+        ("/e?%54OKEN=abc", "/e?%54OKEN=***"),
+        ("/e?tokens=abc", "/e?tokens=abc"),
         ("no query", "no query"),
     ],
 )
