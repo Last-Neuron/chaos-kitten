@@ -1,0 +1,10 @@
+{
+  "id": "env-1",
+  "name": "Staging",
+  "values": [
+    {"key": "base_url", "value": "https://staging.kitten.example/v2", "enabled": true},
+    {"key": "user_id", "value": "7", "enabled": true},
+    {"key": "unknown_segment", "value": "settings", "enabled": false},
+    {"key": "access_token", "value": "STAGING-SECRET", "type": "secret", "enabled": true}
+  ]
+}

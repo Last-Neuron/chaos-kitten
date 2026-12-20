@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+/* Dark-first: `.dark` on <html> (set by public/theme-init.js before paint). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Semantic colour tokens. Components use these (bg-surface, text-muted,
+ * border-line, ...) so light/dark is a variable swap, not a class swap.
+ * Severity colours were validated for colour-vision deficiency separation
+ * (dataviz validator) and are always paired with a text label + icon.
+ */
+:root {
+  --bg: #f7f6fb;
+  --surface: #ffffff;
+  --surface-2: #f3f1f9;
+  --surface-3: #ebe8f4;
+  --line: #e4e1ee;
+  --line-strong: #d3cfe1;
+  --fg: #17141f;
+  --muted: #5b5670;
+  --subtle: #8a85a0;
+  --brand: #9333ea;
+  --brand-strong: #7e22ce;
+  --brand-soft: #f3e8ff;
+  --ring: #a855f7;
+  --code-bg: #f6f4fb;
+  --sev-critical: #e11d48;
+  --sev-high: #f97316;
+  --sev-medium: #b45309;
+  --sev-low: #2563eb;
+  --sev-info: #78716c;
+  --ok: #059669;
+  --warn: #b45309;
+  --danger: #dc2626;
+  --shadow: 0 1px 2px rgb(23 20 31 / 0.06), 0 4px 16px -4px rgb(23 20 31 / 0.08);
+}
+
+.dark {
+  --bg: #0c0a12;
+  --surface: #14121c;
+  --surface-2: #1b1825;
+  --surface-3: #242030;
+  --line: #262233;
+  --line-strong: #353046;
+  --fg: #ece9f5;
+  --muted: #a39db8;
+  --subtle: #746e8a;
+  --brand: #a855f7;
+  --brand-strong: #c084fc;
+  --brand-soft: #2a1a40;
+  --ring: #c084fc;
+  --code-bg: #0f0d16;
+  --sev-critical: #f43f6e;
+  --sev-high: #f7801e;
+  --sev-medium: #f5c518;
+  --sev-low: #3b82f6;
+  --sev-info: #8b8b96;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.5);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-ring: var(--ring);
+  --color-code: var(--code-bg);
+  --color-sev-critical: var(--sev-critical);
+  --color-sev-high: var(--sev-high);
+  --color-sev-medium: var(--sev-medium);
+  --color-sev-low: var(--sev-low);
+  --color-sev-info: var(--sev-info);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --shadow-card: var(--shadow);
+}
+
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(24px);
+      opacity: 0;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      transform: translateY(6px) scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--brand) 35%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  /* Scrollbars that do not shout in dark mode. */
+  * {
+    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-width: thin;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-card;
+  }
+  .field-input {
+    @apply w-full rounded-lg border border-line-strong bg-surface-2 px-3 py-2 text-sm text-fg placeholder:text-subtle transition-colors outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-danger;
+  }
+  .brand-gradient {
+    background-image: linear-gradient(135deg, #a855f7 0%, #d946ef 55%, #f97316 130%);
+  }
+  .brand-text {
+    background-image: linear-gradient(110deg, #c084fc 0%, #e879f9 50%, #fb923c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--surface-2) 0%,
+      var(--surface-3) 50%,
+      var(--surface-2) 100%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-md;
+  }
+  .glow {
+    background:
+      radial-gradient(60% 120% at 0% 0%, rgb(168 85 247 / 0.18), transparent 60%),
+      radial-gradient(50% 120% at 100% 0%, rgb(249 115 22 / 0.1), transparent 60%);
+  }
+}
+
+/* Respect reduced motion everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Windows high contrast / forced colours: keep severity segments visible. */
+@media (forced-colors: active) {
+  .sev-seg {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+}

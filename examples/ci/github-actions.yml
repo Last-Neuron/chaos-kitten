@@ -1,0 +1,64 @@
+# Chaos Kitten in GitHub Actions: scan a staging API on every push to main, on
+# pull requests and nightly; findings appear under Security > Code scanning.
+#
+# Copy to .github/workflows/api-security.yml and adjust `target` / `spec`.
+# Store the API token as a repository secret (Settings > Secrets > Actions).
+# Only scan APIs you own or are authorised to test -- never production by default.
+name: API security scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"   # nightly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chaos-kitten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Scan the staging API
+        id: scan
+        uses: Last-Neuron/chaos-kitten@v1
+        with:
+          target: https://staging.example.com
+          spec: openapi.yaml                       # or a URL, a Postman collection, a GraphQL SDL
+          token: ${{ secrets.STAGING_API_TOKEN }}  # bearer token; masked in logs
+          fail-on: high                            # fail the job on high/critical findings
+          min-confidence: firm
+          intensity: medium
+          # config: chaos-kitten.yaml              # full configuration (identities, scope, ...)
+          # profiles: sqli,xss,auth                # subset of attack profiles
+          # headers: |
+          #   X-Tenant-Id: acme
+          # llm-provider: anthropic                # optional AI assistant
+        # env:
+        #   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Use the outputs
+        if: ${{ always() }}
+        env:
+          STATUS: ${{ steps.scan.outputs.status }}
+          FINDINGS: ${{ steps.scan.outputs.findings }}
+          MAX_SEVERITY: ${{ steps.scan.outputs.max-severity }}
+        run: echo "status=$STATUS findings=$FINDINGS max=$MAX_SEVERITY"
+
+# Fork pull requests get a read-only token, so the SARIF upload is skipped there
+# (the action never fails because of it); the HTML/JSON reports are still uploaded
+# as the "chaos-kitten-report" artifact and the summary is on the job page.

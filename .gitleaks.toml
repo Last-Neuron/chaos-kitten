@@ -1,12 +1,40 @@
-# Gitleaks configuration for chaos-kitten
-# https://github.com/gitleaks/gitleaks
+# Gitleaks configuration for Chaos Kitten (https://github.com/gitleaks/gitleaks).
+#
+#   gitleaks dir . --config .gitleaks.toml          # working tree
+#   gitleaks git . --config .gitleaks.toml          # history
+#
+# Runs in CI (ci.yml, job "secrets") and as a pre-commit hook.
+#
+# A security scanner necessarily contains *fake* secrets: JWT attack payloads,
+# the intentionally vulnerable demo lab, redaction test vectors and dashboard
+# mock data. They are allow-listed by path below. Everything else is scanned
+# with gitleaks' full default rule set.
 
-title = "chaos-kitten gitleaks config"
+title = "Chaos Kitten gitleaks config"
 
-# Allowlist for JWT attack payloads in toys/
-# These are intentional test payloads, not real secrets
-[allowlist]
-description = "JWT attack profile test payloads"
+[extend]
+# Without this a custom config replaces the default rules and detects nothing.
+useDefault = true
+
+[[allowlists]]
+description = "Intentional fake secrets: attack payloads, the vulnerable demo lab, fixtures"
 paths = [
-  '''toys/jwt_attacks\.yaml'''
+  '''^chaos_kitten/profiles/builtin/jwt[^/]*\.ya?ml$''',
+  '''^chaos_kitten/demo/''',
+  '''^examples/demo_api/''',
+  '''^tests/fixtures/''',
+  '''^tests/(?:[^/]+/)*fixtures/''',
+  '''^dashboard/src/api/mock/''',
 ]
+
+[[allowlists]]
+description = "Fake credentials used as test vectors in unit tests and their _helper modules"
+paths = [
+  '''^tests/(?:[^/]+/)*(?:test_[^/]*|_[^/]*|conftest|samples|factories)\.py$''',
+  '''^dashboard/src/.*\.test\.tsx?$''',
+]
+
+[[allowlists]]
+description = "OWASP API Top 10 anchors such as 0xaa-unsafe-consumption-of-apis look like hex keys"
+targetRules = ["generic-api-key"]
+regexes = ['''^0xa[0-9a]-[a-z0-9-]+$''']

@@ -1,0 +1,1 @@
+Chaos Kitten, the open-source security scanner for the agentic era: REST and GraphQL APIs, MCP servers and LLM endpoints, shown next to its HTML report of the bundled lab.

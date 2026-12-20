@@ -1,0 +1,44 @@
+schema_version: 2
+id: rate-limit
+name: Missing Rate Limiting
+category: resource-consumption
+check: rate_limit
+severity: low
+confidence: tentative
+description: >-
+  Detects a lack of rate limiting on sensitive endpoints (typically
+  authentication). Only at high intensity, the rate_limit check sends a short
+  burst of requests to an auth endpoint and reports tentatively if none are
+  throttled (no 429 / 503 and no Retry-After). The burst is small and counts
+  against the request budget so it cannot itself become abusive.
+cwe:
+  - CWE-307
+  - CWE-770
+owasp:
+  - "API4:2023 Unrestricted Resource Consumption"
+  - "A04:2021 Insecure Design"
+targets:
+  locations: [path]
+  paths:
+    - "*login*"
+    - "*signin*"
+    - "*sign-in*"
+    - "*auth*"
+    - "*token*"
+    - "*otp*"
+    - "*verify*"
+    - "*password*"
+    - "*reset*"
+options:
+  burst: 12
+remediation: >-
+  Apply rate limiting and account-lockout / backoff to authentication and other
+  sensitive endpoints, keyed on the authenticated principal and the real client
+  IP (from the trusted connection, not client-supplied headers). Return 429 with
+  Retry-After when a limit is exceeded, and add CAPTCHA or step-up challenges for
+  repeated failures.
+references:
+  - "https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html"
+  - "https://cwe.mitre.org/data/definitions/307.html"
+tags: [resource-consumption, rate-limit, owasp-api4]

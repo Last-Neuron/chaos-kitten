@@ -1,0 +1,428 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+# Least privilege: every job only reads the repository unless it says otherwise.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_COLOR: "1"
+  PYTHONUTF8: "1"
+  UV_SYSTEM_PYTHON: "1"   # `uv pip install` targets the setup-python interpreter
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+# Actions are pinned to release tags and kept current by Dependabot.
+# TODO(maintainers): pin them to full commit SHAs (e.g. with `pinact run`) and keep
+# the tag as a trailing comment; then tighten .github/zizmor.yml to hash-pin.
+
+jobs:
+  # ------------------------------------------------------------------ lint / types
+  lint:
+    name: Lint & type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv pip install -e ".[dev,ai,mfa,mcp]"
+      - name: ruff check
+        run: ruff check --output-format=github .
+      - name: ruff format
+        run: ruff format --check .
+      - name: mypy (strict)
+        run: mypy
+      - name: Config JSON schema is up to date
+        run: python scripts/gen_schema.py --check
+      - name: Generated reference docs are up to date
+        run: python scripts/gen_docs.py --check
+      - name: Dashboard mock profiles match the built-in profiles
+        run: python scripts/gen_dashboard_profiles.py --check
+      - name: Benchmark scorer self-test
+        run: python scripts/check_benchmark.py --self-test
+      - name: Built-in attack profiles are valid
+        run: chaos-kitten profiles validate chaos_kitten/profiles/builtin
+      - name: Repository links use the canonical owner
+        run: |
+          # Every <owner>/chaos-kitten GitHub link (repo, raw files, badges) must
+          # point at Last-Neuron/chaos-kitten.
+          if git grep -nIoE '(github\.com/|githubusercontent\.com/|github/stars/|repo=)[A-Za-z0-9_.-]+/chaos-kitten' -- . ':!CHANGELOG.md' \
+              | grep -vE '[/=]Last-Neuron/chaos-kitten'; then
+            echo "::error::replace old repository URLs with Last-Neuron/chaos-kitten"
+            exit 1
+          fi
+
+  # ------------------------------------------------------------------------- tests
+  test:
+    name: Tests (py${{ matrix.python }}, ${{ matrix.os }}${{ matrix.extras == 'dev' && ', no extras' || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+        extras: ["dev,ai,mfa,mcp"]
+        include:
+          - { os: macos-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
+          - { os: windows-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
+          # Core install only: the optional AI/MFA/MCP extras must degrade gracefully.
+          - { os: ubuntu-latest, python: "3.12", extras: "dev" }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install
+        env:
+          EXTRAS: ${{ matrix.extras }}
+        run: uv pip install -e ".[${EXTRAS}]"
+        shell: bash
+      - name: pytest
+        env:
+          # Coverage floor for the full install (measured 90% on Linux, 2026-12). The
+          # core-only job skips the optional-extras tests, so it has no floor.
+          COV_FAIL_UNDER: ${{ matrix.extras == 'dev' && '0' || '85' }}
+        run: python -m pytest -q -p no:cacheprovider --cov=chaos_kitten --cov-report=xml --cov-report=term --cov-fail-under="$COV_FAIL_UNDER"
+        shell: bash
+      - name: Upload coverage
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.extras != 'dev' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 14
+
+  # ------------------------------------------------------- end-to-end benchmark
+  e2e:
+    name: E2E benchmark (demo lab)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv pip install -e ".[dev]"
+      - name: Start the Vulnerable Kitten Lab (127.0.0.1:5000)
+        run: |
+          mkdir -p e2e-reports
+          nohup python examples/demo_api/app.py > e2e-reports/lab.log 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:5000/api/health
+      - name: Scan the lab, score against expected_findings.yaml, validate SARIF
+        env:
+          OUT: e2e-reports
+        run: scripts/e2e_benchmark.sh
+      - name: Action self-test (uses ./)
+        id: action
+        uses: ./  # zizmor: ignore[self-repository] -- the classic local-action form, understood by actionlint
+        with:
+          target: http://127.0.0.1:5000
+          spec: examples/demo_api/openapi.yaml
+          config: examples/demo_api/chaos-kitten.demo.yaml
+          fail-on: none
+          min-confidence: tentative
+          output-dir: action-reports
+          upload-sarif: "false"        # lab findings must not land in this repo's code scanning
+          artifact-name: action-self-test-reports
+          job-summary: "false"
+      - name: Check the action outputs
+        env:
+          STATUS: ${{ steps.action.outputs.status }}
+          EXIT_CODE: ${{ steps.action.outputs.exit-code }}
+          FINDINGS: ${{ steps.action.outputs.findings }}
+          SARIF: ${{ steps.action.outputs.sarif-file }}
+          HTML: ${{ steps.action.outputs.html-report }}
+        run: |
+          echo "status=$STATUS exit=$EXIT_CODE findings=$FINDINGS sarif=$SARIF html=$HTML"
+          test "$STATUS" = completed
+          test "$EXIT_CODE" = 0
+          test "$FINDINGS" -gt 0
+          test -s "$SARIF"
+          test -s "$HTML"
+          python scripts/check_sarif.py "$SARIF"
+      - name: Action self-test, MCP servers only (mcp-endpoints, no spec)
+        id: action-mcp
+        uses: ./  # zizmor: ignore[self-repository] -- the classic local-action form, understood by actionlint
+        with:
+          target: http://127.0.0.1:5000
+          mcp-endpoints: |
+            /mcp
+          intensity: low
+          fail-on: none
+          formats: sarif,json
+          output-dir: action-mcp-reports
+          upload-sarif: "false"
+          upload-artifact: "false"
+          job-summary: "false"
+      - name: Check the MCP scan outputs
+        env:
+          STATUS: ${{ steps.action-mcp.outputs.status }}
+          EXIT_CODE: ${{ steps.action-mcp.outputs.exit-code }}
+          SARIF: ${{ steps.action-mcp.outputs.sarif-file }}
+          REPORT: ${{ steps.action-mcp.outputs.json-report }}
+        run: |
+          echo "status=$STATUS exit=$EXIT_CODE report=$REPORT"
+          test "$STATUS" = completed
+          test "$EXIT_CODE" = 0
+          python scripts/check_sarif.py "$SARIF"
+          python - "$REPORT" <<'PY'
+          import json
+          import sys
+
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert report["spec_source"] == "mcp:/mcp", report["spec_source"]
+          keys = {f["endpoint"] for f in report["findings"] if f["endpoint"]}
+          assert any(k.startswith("POST /mcp#tool.") for k in keys), sorted(keys)
+          print(f"MCP findings on: {', '.join(sorted(keys))}")
+          PY
+      - name: Upload e2e reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports
+          path: e2e-reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # --------------------------------------------------------------- dashboard SPA
+  dashboard:
+    name: Dashboard (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: The bundle landed in the Python package
+        run: test -f ../chaos_kitten/server/static/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-static
+          path: chaos_kitten/server/static/
+          retention-days: 7
+          if-no-files-found: error
+
+  # --------------------------------------------------------------------- website
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      website: ${{ steps.filter.outputs.website }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$BEFORE" ;;
+            *) base="" ;;
+          esac
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "website=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$base" HEAD | grep -qE '^(website/|docs/|\.github/workflows/ci\.yml$)'; then
+            echo "website=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "website=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  website:
+    name: Website (lint, types, build)
+    needs: changes
+    if: ${{ needs.changes.outputs.website == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npx --no-install tsc --noEmit
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  # ------------------------------------------------------------- Python package
+  package:
+    name: Package (sdist + wheel)
+    needs: dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashboard-static
+          path: chaos_kitten/server/static
+      - name: Build
+        run: uv build
+      - name: twine check
+        run: uvx twine check --strict dist/*
+      - name: Check the distribution contents
+        run: |
+          python - <<'PY'
+          import glob, sys, tarfile, zipfile
+
+          wheel = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          sdist = tarfile.open(glob.glob("dist/*.tar.gz")[0]).getnames()
+          problems = []
+
+          def need(names, label, predicate):
+              if not any(predicate(n) for n in names):
+                  problems.append(f"missing {label}")
+
+          need(wheel, "dashboard index.html", lambda n: n == "chaos_kitten/server/static/index.html")
+          need(wheel, "dashboard assets", lambda n: n.startswith("chaos_kitten/server/static/assets/"))
+          need(wheel, "builtin profiles", lambda n: n.startswith("chaos_kitten/profiles/builtin/") and n.endswith(".yaml"))
+          need(wheel, "profile data", lambda n: n.startswith("chaos_kitten/profiles/data/"))
+          need(wheel, "report templates", lambda n: n.startswith("chaos_kitten/reporting/templates/"))
+          need(wheel, "demo lab spec", lambda n: n.startswith("chaos_kitten/demo/"))
+          need(wheel, "py.typed", lambda n: n == "chaos_kitten/py.typed")
+          need(sdist, "sdist dashboard bundle", lambda n: n.endswith("chaos_kitten/server/static/index.html"))
+          for bad in ("__pycache__", ".pyc", "node_modules"):
+              if any(bad in n for n in wheel + sdist):
+                  problems.append(f"unexpected {bad} in a distribution")
+          for top in ("website/", "dashboard/", ".github/", "docs/"):
+              if any(n.split("/", 1)[-1].startswith(top) for n in sdist):
+                  problems.append(f"sdist must not contain {top}")
+          print(f"wheel: {len(wheel)} files, sdist: {len(sdist)} files")
+          for p in problems:
+              print(f"::error::{p}")
+          sys.exit(1 if problems else 0)
+          PY
+      - name: Install the wheel in a fresh virtualenv and run it
+        run: |
+          python -m venv "$RUNNER_TEMP/ck"
+          "$RUNNER_TEMP/ck/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ck/bin/chaos-kitten" version
+          "$RUNNER_TEMP/ck/bin/chaos-kitten" doctor
+          "$RUNNER_TEMP/ck/bin/python" -m chaos_kitten --help > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  # ----------------------------------------------------------------------- Docker
+  docker:
+    name: Docker image (build + smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          provenance: false
+          tags: chaos-kitten:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: SKIP_BUILD=1 scripts/smoke_docker.sh chaos-kitten:ci
+
+  # ------------------------------------------------------- workflows and secrets
+  workflow-lint:
+    name: Workflow lint (actionlint + zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: actionlint (+ shellcheck)
+        run: uvx --from actionlint-py==1.7.12.25 actionlint -color
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --offline --format=github .
+      - name: shellcheck scripts
+        run: shellcheck scripts/*.sh examples/ci/*.sh
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: gitleaks (working tree)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir . --config .gitleaks.toml --redact --no-banner

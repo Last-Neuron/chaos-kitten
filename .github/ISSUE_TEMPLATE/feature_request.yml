@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest an improvement or a new capability.
+title: "[Feature]: "
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work (CLI flags, config keys, report output, dashboard)?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Scanning / detection
+        - Spec ingestion (OpenAPI, Postman, GraphQL)
+        - Authentication
+        - Reports (HTML, SARIF, JUnit, ...)
+        - CLI
+        - Dashboard
+        - GitHub Action / CI
+        - Docker
+        - AI assistant
+        - Documentation
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this.

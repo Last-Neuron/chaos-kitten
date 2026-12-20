@@ -1,0 +1,71 @@
+name: False positive / false negative
+description: A finding that is wrong (false positive) or a vulnerability Chaos Kitten missed.
+title: "[Detection]: "
+labels: [false-positive, detection, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Precise detection is a core goal, so these reports are very welcome.
+
+        **Redact before you paste.** Request/response excerpts often contain tokens, cookies
+        and personal data -- remove them, and replace real hostnames with `api.example.com`.
+        Only include data from systems you are authorised to test.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - False positive (reported, but not a real issue)
+        - False negative (a real issue that was not reported)
+        - Wrong severity or confidence
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Chaos Kitten version
+      description: Output of `chaos-kitten version`.
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id and finding id
+      description: From the report, e.g. `sqli.error` / `3f2a9c0d1e4b5a67`. For a miss, the check you expected.
+    validations:
+      required: true
+  - type: dropdown
+    id: confidence
+    attributes:
+      label: Reported confidence
+      options:
+        - tentative
+        - firm
+        - certain
+        - not applicable (missed finding)
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Request / response excerpt (redacted)
+      description: The relevant part of the evidence shown in the HTML or JSON report.
+      render: http
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is this wrong?
+      description: Why the finding is benign, or how the missed issue can be reproduced safely.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: API context
+      description: Framework, spec format (OpenAPI/Postman/GraphQL), auth type, intensity, anything unusual.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed secrets, internal hostnames and personal data from everything above.
+          required: true

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "chaos-kitten": {
+      "command": "chaos-kitten",
+      "args": ["mcp", "--workspace", "${workspaceFolder}"]
+    }
+  }
+}

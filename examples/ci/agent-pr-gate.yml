@@ -1,0 +1,94 @@
+# Chaos Kitten as a pull request gate for code written by AI coding agents (and
+# by people): every pull request is deployed to a preview environment, the
+# preview's REST API and MCP servers are scanned, and the check fails on a high
+# or critical finding. Findings show up in the pull request through code
+# scanning (SARIF), and the full reports are attached as an artifact.
+#
+# Copy to .github/workflows/agent-pr-gate.yml, then:
+#   1. Set PREVIEW_URL below to where your platform deploys a pull request
+#      (review apps, preview environments, a per-PR namespace, ...).
+#   2. Store a token for the preview environment as the PREVIEW_API_TOKEN
+#      repository secret: a test account, never a production credential.
+#   3. Make "Chaos Kitten (preview)" a required status check on the default
+#      branch (branch protection or a ruleset), so a pull request with a high
+#      finding cannot be merged until it is fixed or triaged.
+#
+# Only scan deployments you own or are authorised to test.
+name: Agent PR gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  chaos-kitten:
+    name: Chaos Kitten (preview)
+    # Branches in this repository only: fork pull requests get no secrets and
+    # usually no preview. Agents that open pull requests from a branch here
+    # (most do) are covered. To gate only agent-authored pull requests, add
+    # for example `&& contains(github.event.pull_request.labels.*.name, 'agent')`.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # upload SARIF to code scanning
+    env:
+      PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}.preview.example.com
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Wait for the preview deployment
+        # If the preview reports the commit it runs (for example on /version),
+        # also wait for "$HEAD_SHA" there, so the scan never sees the previous push.
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 10 -o /dev/null "$PREVIEW_URL/health"; then
+              echo "Preview is up: $PREVIEW_URL"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error title=Agent PR gate::$PREVIEW_URL did not answer within 10 minutes"
+          exit 1
+
+      - name: Scan the preview (REST API and MCP servers)
+        id: scan
+        uses: Last-Neuron/chaos-kitten@v1
+        with:
+          target: ${{ env.PREVIEW_URL }}
+          # The spec from the pull request, so new endpoints are scanned too.
+          spec: openapi.yaml
+          # MCP servers (Streamable HTTP) the agent-facing side of the app
+          # exposes: tool poisoning, unauthenticated servers, dangerous tools,
+          # and injection through every tool argument.
+          mcp-endpoints: |
+            /mcp
+          token: ${{ secrets.PREVIEW_API_TOKEN }}   # masked in logs
+          fail-on: high
+          min-confidence: firm
+          intensity: medium
+          max-requests: "5000"
+          sarif-category: chaos-kitten-preview
+          artifact-name: chaos-kitten-pr-${{ github.event.pull_request.number }}
+          # Inputs only, no `config` from the pull request: a config file on the
+          # branch under review could widen the scan scope (allowed domains) and
+          # send the token elsewhere. Keep one on the default branch if you need it.
+
+      - name: Summary
+        if: ${{ always() }}
+        env:
+          STATUS: ${{ steps.scan.outputs.status }}
+          FINDINGS: ${{ steps.scan.outputs.findings }}
+          MAX_SEVERITY: ${{ steps.scan.outputs.max-severity }}
+        run: echo "commit=$HEAD_SHA status=$STATUS findings=$FINDINGS max=$MAX_SEVERITY"

@@ -1,0 +1,10 @@
+# zizmor (https://docs.zizmor.sh) configuration, used by the workflow-lint job in ci.yml.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Temporary: actions are pinned to release tags (kept current by Dependabot)
+        # because commit SHAs could not be resolved when these workflows were written.
+        # TODO(maintainers): SHA-pin every `uses:` (e.g. `pinact run`), then change
+        # this to `"*": hash-pin`.
+        "*": ref-pin

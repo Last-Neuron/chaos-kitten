@@ -1,24 +1,59 @@
 {
-  "name": "website",
-  "version": "0.1.0",
+  "name": "chaos-kitten-website",
+  "version": "1.0.0",
   "private": true,
+  "description": "Marketing site and documentation for Chaos Kitten, the open-source API security scanner (static Next.js export).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
+    "prepare-content": "node scripts/copy-demo.mjs && node scripts/copy-docs-assets.mjs && node scripts/check-llms-txt.mjs",
+    "predev": "npm run prepare-content",
     "dev": "next dev",
+    "prebuild": "npm run prepare-content",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "build:vercel": "node scripts/copy-demo.mjs --build-dashboard && npm run build",
+    "start": "npx serve@14 out",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run build",
+    "screenshots:report": "node scripts/capture-report.mjs",
+    "screenshots:dashboard": "node scripts/capture-dashboard.mjs",
+    "og-image": "node scripts/og-image.mjs"
   },
   "dependencies": {
-    "next": "16.1.6",
-    "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@shikijs/rehype": "^4.6.1",
+    "hast-util-to-jsx-runtime": "^2.3.7",
+    "hast-util-to-string": "^3.0.1",
+    "image-size": "^2.3.0",
+    "lucide-react": "^1.91.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rehype-autolink-headings": "^7.1.0",
+    "rehype-raw": "^7.0.0",
+    "rehype-sanitize": "^6.0.0",
+    "rehype-slug": "^6.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "shiki": "^4.6.1",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.2.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.1.6",
-    "typescript": "^5"
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/hast": "^3.0.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3"
   }
 }

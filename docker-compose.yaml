@@ -1,48 +1,110 @@
+# Chaos Kitten + the Vulnerable Kitten Lab, locally.
+#
+#   docker compose up -d demo                                  # the lab on http://127.0.0.1:5000
+#   docker compose --profile scan run --rm scan                # scan it -> ./chaos-kitten-reports/
+#   docker compose --profile dashboard up -d dashboard         # dashboard on http://127.0.0.1:8484
+#   docker compose logs dashboard | grep Dashboard             # the sign-in link (.../#token=...)
+#   docker compose --profile scan --profile dashboard down
+#
+# On Linux the scan container must be able to write to this directory: run it as
+# your own user with  CK_UID=$(id -u) CK_GID=$(id -g) docker compose --profile scan run --rm scan
+# (`make compose-scan` does this for you).
+#
+# The dashboard API always needs a token: a random one is generated at every start and
+# printed in that link, unless you set a stable one (CHAOS_KITTEN_SERVER_TOKEN=$(openssl
+# rand -hex 32) docker compose --profile dashboard up -d dashboard).
+#
+# WARNING: the demo lab is intentionally vulnerable. Every port below is published
+# on 127.0.0.1 only -- never change that to 0.0.0.0 or expose the lab to a network.
+
+name: chaos-kitten
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
-  chaos-kitten:
-    build: 
+  demo:
+    build:
       context: .
-      dockerfile: Dockerfile
-    image: chaos-kitten:latest
-    container_name: chaos-kitten
-    volumes:
-      # Mount config file
-      - ./chaos-kitten.yaml:/app/chaos-kitten.yaml
-      # Mount reports directory to persist scan results
-      - ./reports:/app/reports
-      # Mount toys directory if you want to use custom attack profiles
-      - ./toys:/app/toys
+      dockerfile: examples/demo_api/Dockerfile
+    image: chaos-kitten-lab:local
+    <<: *hardening
     environment:
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-    networks:
-      - kitten-net
-    depends_on:
-      - demo-api
-    # By default, don't run a scan, just keep container available/help
-    # Or you can override this with: docker-compose run chaos-kitten scan --demo
-
-  demo-api:
-    build: 
-      context: ./examples/demo_api
-      # Simple inline Dockerfile for the demo API since it doesn't have one
-      dockerfile_inline: |
-        FROM python:3.12-slim
-        WORKDIR /app
-        COPY requirements.txt .
-        RUN pip install --no-cache-dir -r requirements.txt
-        COPY app.py .
-        # Ensure it listens on all interfaces inside the container
-        CMD ["flask", "run", "--host=0.0.0.0"]
-    container_name: demo-api
-    environment:
-      - FLASK_APP=app.py
-      - FLASK_DEBUG=1
-    networks:
-      - kitten-net
+      LAB_HOST: 0.0.0.0     # inside the container only; published on loopback below
+      PORT: "5000"
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
 
-networks:
-  kitten-net:
-    driver: bridge
+  scan:
+    profiles: [scan]
+    build:
+      context: .
+    image: chaos-kitten:local
+    <<: *hardening
+    user: "${CK_UID:-10001}:${CK_GID:-10001}"
+    working_dir: /work
+    environment:
+      # Run data (scan history, audit log) next to the reports, owned by you.
+      CHAOS_KITTEN_HOME: /work/.chaos-kitten
+    volumes:
+      - ./:/work
+    command:
+      - scan
+      - --config
+      - /work/examples/demo_api/chaos-kitten.demo.yaml
+      - --target
+      - http://demo:5000
+      - --spec
+      - /work/examples/demo_api/openapi.yaml
+      - --output
+      - /work/chaos-kitten-reports
+      - --format
+      - html
+      - --format
+      - json
+      - --format
+      - sarif
+    depends_on:
+      demo:
+        condition: service_healthy
+
+  dashboard:
+    profiles: [dashboard]
+    build:
+      context: .
+    image: chaos-kitten:local
+    <<: *hardening
+    # Token auth is always on: `serve` generates a random token unless
+    # CHAOS_KITTEN_SERVER_TOKEN is set (an empty value counts as unset), and it
+    # refuses --no-token on a non-loopback bind such as 0.0.0.0.
+    command: [serve, --host, 0.0.0.0, --port, "8484"]
+    environment:
+      CHAOS_KITTEN_SERVER_TOKEN: ${CHAOS_KITTEN_SERVER_TOKEN:-}
+      # Optional AI assistant keys (image built with EXTRAS=ai).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "127.0.0.1:8484:8484"
+    volumes:
+      - ck-data:/data
+    restart: unless-stopped
+
+volumes:
+  ck-data:

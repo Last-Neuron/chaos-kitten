@@ -1,0 +1,97 @@
+# Dependabot version updates. Security updates are enabled separately in
+# Settings > Code security (Dependabot alerts + security updates).
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
+    labels: [dependencies, python]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /dashboard
+    schedule:
+      interval: weekly
+      day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
+    labels: [dependencies, dashboard]
+    commit-message:
+      prefix: "chore(deps-dashboard)"
+    groups:
+      dashboard-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Framework majors are migrated by hand.
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+      day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
+    labels: [dependencies, website]
+    commit-message:
+      prefix: "chore(deps-website)"
+    groups:
+      website-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint-config-next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Dockerfile base images (digest-pinned) and the demo lab image.
+  - package-ecosystem: docker
+    directories: [/, /examples/demo_api]
+    schedule:
+      interval: weekly
+      day: monday
+    # Let new releases age before proposing them (supply-chain hygiene).
+    cooldown:
+      default-days: 7
+    labels: [dependencies, docker]
+    commit-message:
+      prefix: "chore(deps-docker)"
+    groups:
+      docker-images:
+        patterns: ["*"]

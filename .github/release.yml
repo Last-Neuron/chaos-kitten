@@ -1,0 +1,26 @@
+# Categories for GitHub's generated release notes (`gh release create --generate-notes`
+# or the "Generate release notes" button). The curated notes come from CHANGELOG.md;
+# use these to cross-check that every merged PR is covered.
+changelog:
+  exclude:
+    labels: [skip-changelog]
+    authors: [dependabot, "dependabot[bot]"]
+  categories:
+    - title: Breaking changes
+      labels: [breaking-change]
+    - title: Security
+      labels: [security]
+    - title: New features
+      labels: [enhancement, feature]
+    - title: Detection and attack profiles
+      labels: [detection, profile, false-positive]
+    - title: Bug fixes
+      labels: [bug]
+    - title: Dashboard and reports
+      labels: [dashboard, reports]
+    - title: Documentation
+      labels: [documentation]
+    - title: Dependencies and CI
+      labels: [dependencies, ci]
+    - title: Other changes
+      labels: ["*"]

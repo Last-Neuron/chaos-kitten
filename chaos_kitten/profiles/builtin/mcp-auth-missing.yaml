@@ -1,0 +1,34 @@
+schema_version: 2
+id: mcp-auth-missing
+name: MCP Endpoint Without Authentication
+category: authentication
+check: mcp_auth_missing
+severity: high
+confidence: firm
+description: >-
+  Detects MCP (Model Context Protocol) servers that serve anonymous clients.
+  Once per configured MCP endpoint (target.mcp_endpoints), the check opens a
+  fresh Streamable HTTP session without any credentials (initialize, then
+  tools/list) and grades the result: high when credentials are configured but
+  the server lists the same tools without them (it accepts credentials but does
+  not require them); medium when no credentials are configured, or only some
+  tools are exposed, and the exposed tools are dangerous (shell, file write,
+  URL fetch, SQL, payments, destructive); info otherwise. A refused handshake
+  (HTTP 401/403 or a JSON-RPC error) is not a finding. No tool is called.
+cwe:
+  - CWE-306
+owasp:
+  - "API2:2023 Broken Authentication"
+  - "A07:2021 Identification and Authentication Failures"
+targets:
+  methods: [POST]
+remediation: >-
+  Require authentication on every MCP request (the MCP authorization
+  specification uses OAuth 2.1 bearer tokens), bind sessions to the
+  authenticated user, validate the Origin header, and expose high-impact tools
+  only to the clients that need them.
+references:
+  - "https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization"
+  - "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices"
+  - "https://cwe.mitre.org/data/definitions/306.html"
+tags: [mcp, authentication, owasp-api2]

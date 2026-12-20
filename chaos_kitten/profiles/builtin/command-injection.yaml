@@ -1,0 +1,55 @@
+schema_version: 2
+id: command-injection
+name: OS Command Injection
+category: injection
+check: command_injection
+severity: critical
+confidence: certain
+description: >-
+  Detects OS command injection where user input is passed to a shell. The
+  command_injection check uses output-marker payloads: it asks the target to
+  echo a unique arithmetic marker (for example "ck" + 7*191) and confirms the
+  vulnerability only when the computed marker appears in the response and not
+  in the baseline. It does not rely on timing by default and ships no payloads
+  that write, delete or otherwise alter the host.
+cwe:
+  - CWE-78
+owasp:
+  - "API8:2023 Security Misconfiguration"
+  - "A03:2021 Injection"
+targets:
+  locations: [query, body, path]
+  json_types: [string]
+# Marker-echo payloads only. "ck$((7*191))" evaluates to the marker ck1337 in a
+# POSIX shell; "%MARKER%" is substituted at runtime by the check with a unique
+# token. No file-system or process-control commands (no rm, reboot, shutdown)
+# are shipped.
+payloads:
+  - value: ";echo ck$((7*191))"
+    expect: ck1337
+    description: Semicolon separator, arithmetic echo marker (Unix).
+  - value: "|echo ck$((7*191))"
+    expect: ck1337
+    description: Pipe separator, arithmetic echo marker (Unix).
+  - value: "&&echo ck$((7*191))"
+    expect: ck1337
+    description: AND separator, arithmetic echo marker (Unix).
+  - value: "`echo ck1337`"
+    expect: ck1337
+    description: Backtick command substitution echo marker.
+  - value: "$(echo ck1337)"
+    expect: ck1337
+    description: Dollar-paren command substitution echo marker.
+  - value: "&echo ck1337"
+    expect: ck1337
+    description: Background/AND separator echo marker (Windows cmd).
+remediation: >-
+  Never build shell command lines from user input. Call programs directly with
+  an argument array (for example subprocess with shell=False, execve, or
+  ProcessBuilder) so the OS never re-parses the input, validate inputs against
+  a strict allowlist, and run the service with the least privilege possible.
+references:
+  - "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"
+  - "https://portswigger.net/web-security/os-command-injection"
+  - "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+tags: [injection, command-injection, rce, owasp-api8]

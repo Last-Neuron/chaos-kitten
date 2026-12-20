@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in Chaos Kitten does not work as documented.
+title: "[Bug]: "
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Redact before you paste.** Remove tokens, cookies, API keys, passwords, internal
+        hostnames and personal data from configs, logs and reports. Do not report
+        vulnerabilities in Chaos Kitten here -- use the security advisory link instead.
+        Wrong or missed findings? Use the *False positive / false negative* form.
+  - type: input
+    id: version
+    attributes:
+      label: Chaos Kitten version
+      description: Output of `chaos-kitten version`.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - pip / pipx / uv
+        - Docker image
+        - GitHub Action
+        - From a source checkout
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`chaos-kitten doctor` output"
+      description: Environment, extras and configuration checks.
+      render: text
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command (or workflow step) you ran.
+      render: shell
+      placeholder: chaos-kitten scan -c chaos-kitten.yaml --format sarif
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration (redacted)
+      description: The relevant part of chaos-kitten.yaml. Replace secrets and hostnames.
+      render: yaml
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead, including the exit code.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (redacted)
+      description: Run with `CHAOS_KITTEN_LOG_LEVEL=DEBUG` and paste the relevant part.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets, internal hostnames and personal data from everything above.
+          required: true

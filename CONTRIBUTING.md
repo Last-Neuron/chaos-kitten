@@ -1,259 +1,176 @@
-# Contributing to Chaos Kitten 🐱
+# Contributing to Chaos Kitten
 
-Thank you for your interest in contributing to Chaos Kitten! This project is designed to be beginner-friendly, and we welcome contributions of all sizes.
+Thanks for helping. Chaos Kitten welcomes contributions of every size: a typo
+fix, a false-positive report, a new attack profile, or a new check. This page
+explains how to get set up and what a good pull request looks like.
 
-## 📋 Table of Contents
+Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-- [Code of Conduct](#code-of-conduct)
-- [How Can I Contribute?](#how-can-i-contribute)
-- [Development Setup](#development-setup)
-- [Pull Request Process](#pull-request-process)
-- [Style Guidelines](#style-guidelines)
+> [!IMPORTANT]
+> **Security problems in Chaos Kitten itself** (the scanner, the dashboard,
+> the MCP server, the reports, the GitHub Action or the container image) must be reported
+> privately, as described in [SECURITY.md](SECURITY.md). Never open a public
+> issue or pull request for them.
 
-## 📜 Code of Conduct
+## Ways to contribute
 
-This project follows the [Contributor Covenant](https://www.contributor-covenant.org/) Code of Conduct. By participating, you are expected to uphold this code.
+- **Report a bug** or a **false positive** with the
+  [issue forms](https://github.com/Last-Neuron/chaos-kitten/issues/new/choose).
+  False-positive reports with a minimal response that triggers the finding
+  are some of the most valuable contributions there are.
+- **Propose or write an attack profile**: see
+  [Writing profiles](docs/guides/writing-profiles.md) and the
+  "New attack profile" issue form.
+- **Improve the docs** in [`docs/`](docs/). Every page has front matter and
+  renders on GitHub and on the website.
+- **Pick up an issue** labelled `good first issue` or `help wanted`. Comment
+  on it first so two people do not do the same work.
+- **Ask and answer questions** in
+  [Discussions](https://github.com/Last-Neuron/chaos-kitten/discussions).
 
-## 🎯 How Can I Contribute?
+For anything bigger than a bug fix (a new check, a new config key, a new CLI
+flag, a change to a report format), open an issue first and agree on the
+approach. It saves everyone a rewrite.
 
-### 🐣 First-Timers (No Coding Required!)
+## Development setup
 
-Perfect for your first open-source contribution:
-
-1. **Add Attack Payloads**
-   - Edit `toys/data/naughty_strings.json`
-   - Add SQL injection, XSS, or other payloads
-   - No Python knowledge needed!
-
-2. **Create Password Lists**
-   - Add common passwords to `toys/data/common_passwords.txt`
-   - Research and add regional/language-specific passwords
-
-3. **Improve Documentation**
-   - Fix typos
-   - Add examples
-   - Translate docs
-
-### 🐥 Beginners (Basic Python)
-
-1. **Create Attack Profiles**
-   - Write YAML files in `toys/` folder
-   - Follow existing patterns
-   - Example: Create `toys/xss_reflected.yaml`
-
-2. **Write Unit Tests**
-   - Add tests in `tests/` folder
-   - Use pytest
-
-3. **CLI Improvements**
-   - Add colors to terminal output
-   - Improve help messages
-
-### 🐔 Intermediate
-
-1. **Implement Attack Strategies**
-   - JWT manipulation
-   - GraphQL introspection
-   - WebSocket testing
-
-2. **Browser Automation**
-   - Enhance Playwright integration
-   - Add screenshot capabilities
-
-### 🦅 Advanced
-
-1. **Core Agent Logic**
-   - Improve LangGraph orchestration
-   - Optimize prompt engineering
-   - Multi-step exploit chains
-
-2. **Infrastructure**
-   - Kubernetes Operator
-   - GitHub Actions integration
-
-## 🛠️ Development Setup
-
-### Prerequisites
-
-- Python 3.10+
-- Git
-- (Optional) Docker
-
-### Installation
+You need Python 3.10 or newer, [uv](https://docs.astral.sh/uv/) and git.
 
 ```bash
-# Clone the repo
-git clone https://github.com/mdhaarishussain/chaos-kitten.git
+git clone https://github.com/Last-Neuron/chaos-kitten.git
 cd chaos-kitten
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install in development mode
-pip install -e ".[dev]"
-
-# Run tests
-pytest
+make dev                  # .venv with dev extras and the pre-commit hooks
+source .venv/bin/activate
+make check                # lint + type-check + tests + generated-file checks
 ```
 
-### Environment Variables
+`make help` lists all targets. [docs/development.md](docs/development.md)
+covers the test layout, the lab benchmark, generated files, the dashboard and
+the website in more detail.
 
-Copy `.env.example` to `.env` and fill in:
+## Checks
+
+Before you open a pull request, run:
 
 ```bash
-cp .env.example .env
+make check
 ```
 
-```env
-ANTHROPIC_API_KEY=your_key_here
-OPENAI_API_KEY=your_key_here  # Optional
-```
-
-## 🔄 Pull Request Process
-
-### 1. Fork & Clone
+It runs `ruff check`, `mypy` in strict mode, the test suite, and verifies that
+`schemas/chaos-kitten.schema.json` is up to date. If you changed the config
+schema, the report models, the rules or `action.yml`, also run:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/chaos-kitten.git
-cd chaos-kitten
-git remote add upstream https://github.com/mdhaarishussain/chaos-kitten.git
+python scripts/gen_schema.py
+python scripts/gen_docs.py
 ```
 
-### 2. Create a Branch
+and commit the regenerated files. `python scripts/gen_docs.py --check` must
+pass.
+
+## Tests
+
+Tests live in `tests/<area>/`, next to the code they cover:
+`tests/ingest`, `tests/planning`, `tests/http`, `tests/profiles`,
+`tests/detection`, `tests/reporting`, `tests/llm`, `tests/engine`,
+`tests/cli`, `tests/server` and `tests/e2e`.
 
 ```bash
-git checkout -b feature/your-feature-name
+pytest tests/detection -q               # one area
+pytest -m "not e2e and not slow"        # the fast set
 ```
 
-### 3. Make Changes
+Every change needs tests. For detection changes, add at least one test where
+the check must fire and one where it must not (the safe case is usually the
+more important one).
 
-- Write code
-- Add tests
-- Update docs if needed
+Tests must not use the network: use `httpx.MockTransport` (or `httpx.ASGITransport`),
+and the demo lab on `127.0.0.1` for end-to-end tests. `tests/conftest.py` fails any
+test that connects to a non-loopback address; mark a test `@pytest.mark.network`
+only if it truly needs the network. Use `tmp_path` and never write
+into the repository.
 
-### 4. Commit
+## The lab
 
-Use conventional commits:
+The Vulnerable Kitten Lab is the reference target for detection work:
 
 ```bash
-git commit -m "feat: add XSS detection module"
-git commit -m "fix: handle empty API response"
-git commit -m "docs: update README examples"
+make lab          # http://127.0.0.1:5000, intentionally vulnerable
+make demo         # scan it
+make test-e2e     # scan it and score the result against expected_findings.yaml
 ```
 
-Types:
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation
-- `test`: Adding tests
-- `refactor`: Code refactoring
-- `chore`: Maintenance
+Any change to detection must keep `make test-e2e` passing and must not
+produce findings on the lab's `SAFE` endpoints. If you add a vulnerability to
+the lab, document it in `examples/demo_api/README.md` and
+`expected_findings.yaml` in the same pull request. Never expose the lab to a
+network.
 
-### 5. Push & Create PR
+## Writing a profile
+
+Attack profiles are YAML files in `chaos_kitten/profiles/builtin/`. The
+schema, the matchers and the options of each built-in check are described in
+[Writing profiles](docs/guides/writing-profiles.md). Validate with:
 
 ```bash
-git push origin feature/your-feature-name
+chaos-kitten profiles validate chaos_kitten/profiles/builtin
 ```
 
-Then open a Pull Request on GitHub.
+Payloads must be safe to send to a staging system. Mark anything that writes,
+deletes or could exhaust a server with `destructive: true`, and only reference
+reserved hosts such as `example.com`. The tests in `tests/profiles/` enforce
+this for every built-in profile.
 
-### PR Checklist
+## No real targets, no real secrets
 
-- [ ] Tests pass (`pytest`)
-- [ ] Code is formatted (`black .`)
-- [ ] Linting passes (`ruff .`)
-- [ ] Docs updated (if applicable)
-- [ ] Commit messages follow conventions
+- Never use a real third-party API, website or host in code, tests, fixtures,
+  examples, docs or screenshots. Use `example.com`, `example.org`,
+  `*.invalid`, `localhost` or the demo lab.
+- Never commit real credentials, tokens, keys or personal data, not even
+  expired or revoked ones. Use obvious fakes such as `AKIAIOSFODNN7EXAMPLE`
+  or `test-token`.
+- Never scan a system you are not allowed to test while working on Chaos
+  Kitten. See [Safety and legal](docs/project/safety-and-legal.md).
 
-## 📝 Style Guidelines
+## Commits
 
-### Python
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
+messages and pull request titles:
 
-- Use [Black](https://github.com/psf/black) for formatting
-- Use [Ruff](https://github.com/astral-sh/ruff) for linting
-- Type hints are encouraged
-- Docstrings for public functions
-
-```python
-def execute_attack(
-    endpoint: str,
-    payload: str,
-    timeout: int = 30
-) -> AttackResult:
-    """Execute an attack against the target endpoint.
-    
-    Args:
-        endpoint: The API endpoint URL
-        payload: The attack payload to send
-        timeout: Request timeout in seconds
-        
-    Returns:
-        AttackResult containing response and analysis
-    """
-    ...
+```text
+feat(detection): add an LDAP injection profile
+fix(http): keep the request budget when a retry is refused
+docs: explain BOLA with two identities
+test(ingest): cover Postman environments with nested variables
 ```
 
-### YAML Attack Profiles
+Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`,
+`ci`, `chore`. Mark breaking changes with `!` (`feat(config)!: ...`) and
+explain the migration in the body.
 
-```yaml
-name: "Attack Name"
-category: "injection"  # injection, access-control, xss, etc.
-severity: "critical"   # critical, high, medium, low
-description: "Brief description"
+## Pull requests
 
-payloads:
-  - "payload1"
-  - "payload2"
+Keep each pull request focused on one change. The template asks you to
+confirm:
 
-success_indicators:
-  - "error message"
-  - status_code: 500
+- [ ] `make check` passes (ruff, mypy, pytest, generated files).
+- [ ] Tests were added or updated, without real network access.
+- [ ] Detection changes: `make test-e2e` passes and there are no new findings
+      on the lab's safe endpoints.
+- [ ] New or changed profiles: `chaos-kitten profiles validate <dir>` passes
+      and payloads are non-destructive or marked `destructive: true`.
+- [ ] Docs updated (`docs/`, README, `examples/`) and a `CHANGELOG.md` entry
+      added under the pending release.
+- [ ] Config schema changed: `python scripts/gen_schema.py` was run.
+- [ ] No real third-party targets, credentials, tokens or personal data
+      anywhere in the change.
 
-remediation: |
-  How to fix this vulnerability.
-```
+A maintainer will review your pull request. Small follow-up requests are
+normal; they are about keeping the scanner safe and its findings trustworthy,
+not about you.
 
-### Commit Messages
+## Licensing
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-type(scope): description
-
-[optional body]
-
-[optional footer]
-```
-
-## 🏷️ Issue Labels
-
-| Label | Description |
-|-------|-------------|
-| `good first issue` | Perfect for newcomers |
-| `help wanted` | Looking for contributors |
-| `beginner-friendly` | Suitable for beginners |
-| `enhancement` | New feature |
-| `bug` | Something isn't working |
-| `documentation` | Docs improvements |
-
-## 🎉 Recognition
-
-All contributors will be:
-- Listed in CONTRIBUTORS.md
-- Mentioned in release notes
-- Featured on our website (coming soon!)
-
-## 💬 Getting Help
-
-- **Questions?** Open a [Discussion](https://github.com/mdhaarishussain/chaos-kitten/discussions)
-- **Found a bug?** Open an [Issue](https://github.com/mdhaarishussain/chaos-kitten/issues)
-- **Want to chat?** Join our Discord (coming soon!)
-
----
-
-<p align="center">
-  <i>"Every contribution matters, no matter how small!"</i>
-  <br><br>
-  🐱 Happy Hacking! 🐱
-</p>
+By contributing, you agree that your contributions are licensed under the
+[MIT License](LICENSE) that covers the project.
