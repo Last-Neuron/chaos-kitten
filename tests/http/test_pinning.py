@@ -11,16 +11,25 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+import time
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 
+import anyio
 import httpcore
 import pytest
 
 from chaos_kitten.cli import net
 from chaos_kitten.exceptions import SpecError
-from chaos_kitten.http.pinning import BlockedAddressError, MetadataGuardBackend
+from chaos_kitten.http.pinning import (
+    CONNECTION_ATTEMPT_DELAY,
+    BlockedAddressError,
+    MetadataGuardBackend,
+    PinnedTransport,
+    interleave_families,
+)
 from chaos_kitten.server.specs import SpecFetcher
 
 SPEC = '{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {}}'
@@ -151,6 +160,212 @@ async def test_backend_connects_to_the_vetted_address() -> None:
         stream = await backend.connect_tcp("api.local.test", port, timeout=5)
         await stream.aclose()
         assert inner.connects == ["127.0.0.1"]  # the address checked, not the name
+
+
+# ----------------------------------------------- racing several addresses
+
+
+class FakeStream(httpcore.AsyncNetworkStream):
+    def __init__(self, address: str) -> None:
+        self.address = address
+        self.closed = False
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return b""
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class FakeBackend(httpcore.AsyncNetworkBackend):
+    """Inner backend: per address ``"ok"``, ``"refuse"``, ``"hang"``, a delay
+    before connecting (``0.05``) or ``("late", delay)``: connects after the
+    delay even when cancelled (a connection that completes after the winner).
+    """
+
+    def __init__(self, behaviour: dict[str, Any]) -> None:
+        self.behaviour = behaviour
+        self.started: list[tuple[str, float]] = []
+        self.cancelled: list[str] = []
+        self.streams: dict[str, FakeStream] = {}
+        self.t0 = time.monotonic()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        self.started.append((host, time.monotonic() - self.t0))
+        how = self.behaviour[host]
+        try:
+            if how == "refuse":
+                raise httpcore.ConnectError(f"{host}: connection refused")
+            if how == "hang":
+                await anyio.sleep(3600)
+            elif isinstance(how, tuple):
+                with anyio.CancelScope(shield=True):
+                    await anyio.sleep(how[1])
+            elif isinstance(how, float):
+                await anyio.sleep(how)
+        except anyio.get_cancelled_exc_class():
+            self.cancelled.append(host)
+            raise
+        self.streams[host] = FakeStream(host)
+        return self.streams[host]
+
+    async def sleep(self, seconds: float) -> None:
+        await anyio.sleep(seconds)
+
+    @property
+    def order(self) -> list[str]:
+        return [address for address, _at in self.started]
+
+
+def guard(
+    answers: list[str], behaviour: dict[str, Any]
+) -> tuple[MetadataGuardBackend, FakeBackend]:
+    inner = FakeBackend(behaviour)
+    backend = MetadataGuardBackend(inner, resolver=FakeDns({"api.test": answers}))
+    return backend, inner
+
+
+def test_address_families_are_interleaved() -> None:
+    v6 = ["2001:db8::1", "2001:db8::2", "2001:db8::3"]
+    v4 = ["192.0.2.1", "192.0.2.2"]
+    assert interleave_families([*v6, *v4]) == [
+        "2001:db8::1",
+        "192.0.2.1",
+        "2001:db8::2",
+        "192.0.2.2",
+        "2001:db8::3",
+    ]
+    # the resolver's first family leads
+    assert interleave_families([*v4, *v6]) == [
+        "192.0.2.1",
+        "2001:db8::1",
+        "192.0.2.2",
+        "2001:db8::2",
+        "2001:db8::3",
+    ]
+    assert interleave_families(v4) == v4
+    assert interleave_families([]) == []
+
+
+async def test_a_hanging_address_does_not_hold_up_the_next() -> None:
+    """Blackholed IPv6, working IPv4: connected one attempt delay later, not
+    after the connect timeout; the hanging attempt is cancelled."""
+    backend, inner = guard(
+        ["2001:db8::1", "2001:db8::2", "192.0.2.1"],
+        {"2001:db8::1": "hang", "2001:db8::2": "hang", "192.0.2.1": "ok"},
+    )
+    started = time.monotonic()
+    stream = await backend.connect_tcp("api.test", 443, timeout=5)
+    elapsed = time.monotonic() - started
+    assert stream is inner.streams["192.0.2.1"]
+    assert CONNECTION_ATTEMPT_DELAY * 0.8 <= elapsed < 1.0, elapsed
+    assert inner.order == ["2001:db8::1", "192.0.2.1"]  # interleaved; v6 #2 unused
+    assert inner.cancelled == ["2001:db8::1"]
+
+
+async def test_a_failed_attempt_starts_the_next_at_once() -> None:
+    backend, inner = guard(
+        ["2001:db8::1", "192.0.2.1"],
+        {"2001:db8::1": "refuse", "192.0.2.1": "ok"},
+    )
+    started = time.monotonic()
+    stream = await backend.connect_tcp("api.test", 443, timeout=5)
+    assert time.monotonic() - started < CONNECTION_ATTEMPT_DELAY
+    assert stream is inner.streams["192.0.2.1"]
+
+
+async def test_the_first_connection_wins_and_the_others_are_closed() -> None:
+    """The second attempt connects first; the first one completes late (it
+    ignores cancellation) and is closed, never leaked."""
+    backend, inner = guard(
+        ["192.0.2.1", "192.0.2.2", "192.0.2.3"],
+        {"192.0.2.1": ("late", 0.4), "192.0.2.2": 0.05, "192.0.2.3": "hang"},
+    )
+    stream = await backend.connect_tcp("api.test", 443, timeout=5)
+    assert stream is inner.streams["192.0.2.2"]
+    assert not inner.streams["192.0.2.2"].closed
+    assert inner.streams["192.0.2.1"].closed  # completed after the winner
+    assert inner.order == ["192.0.2.1", "192.0.2.2"]  # won before the third began
+
+
+async def test_all_addresses_failing_raises_the_last_error() -> None:
+    backend, inner = guard(
+        ["2001:db8::1", "192.0.2.1", "192.0.2.2"],
+        {"2001:db8::1": "refuse", "192.0.2.1": "refuse", "192.0.2.2": "refuse"},
+    )
+    with pytest.raises(
+        httpcore.ConnectError, match=r"192\.0\.2\.2: connection refused"
+    ):
+        await backend.connect_tcp("api.test", 443, timeout=5)
+    assert inner.order == ["2001:db8::1", "192.0.2.1", "192.0.2.2"]
+
+
+async def test_the_connect_timeout_bounds_the_whole_race() -> None:
+    backend, inner = guard(
+        ["192.0.2.1", "192.0.2.2", "192.0.2.3"],
+        {"192.0.2.1": "hang", "192.0.2.2": "hang", "192.0.2.3": "hang"},
+    )
+    started = time.monotonic()
+    with pytest.raises(httpcore.ConnectTimeout, match="connecting to api.test"):
+        await backend.connect_tcp("api.test", 443, timeout=0.6)
+    assert time.monotonic() - started < 1.5
+    assert sorted(inner.cancelled) == ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+    assert inner.streams == {}
+
+
+async def test_only_vetted_addresses_are_connected() -> None:
+    """Every answer is vetted before the first attempt: one metadata address
+    refuses the name, even if a good address would answer first."""
+    backend, inner = guard(
+        ["192.0.2.1", "192.0.2.1", "2001:db8::1"],
+        {"192.0.2.1": "refuse", "2001:db8::1": "refuse"},
+    )
+    with pytest.raises(httpcore.ConnectError):
+        await backend.connect_tcp("api.test", 443, timeout=5)
+    assert inner.order == ["192.0.2.1", "2001:db8::1"]  # deduplicated, no name
+    refused, refused_inner = guard(
+        ["192.0.2.1", "169.254.169.254"], {"192.0.2.1": "ok"}
+    )
+    with pytest.raises(BlockedAddressError):
+        await refused.connect_tcp("api.test", 443, timeout=5)
+    assert refused_inner.started == []
+
+
+async def test_spec_fetcher_survives_a_blackholed_ipv6_address() -> None:
+    """End to end: the IPv6 answer never connects, IPv4 serves the spec."""
+
+    class Blackhole(httpcore.AsyncNetworkBackend):
+        def __init__(self) -> None:
+            self.real = httpcore.AnyIOBackend()
+
+        async def connect_tcp(
+            self, host: str, port: int, **kwargs: Any
+        ) -> httpcore.AsyncNetworkStream:
+            if host.startswith("2001:db8:"):
+                await anyio.sleep(3600)  # packets dropped
+            return await self.real.connect_tcp(host, port, **kwargs)
+
+        async def sleep(self, seconds: float) -> None:
+            await anyio.sleep(seconds)
+
+    async with local_server(lambda h, p: (200, {}, SPEC)) as (port, _seen):
+        dns = FakeDns({"dual.local.test": ["2001:db8::1", "127.0.0.1"]})
+        fetcher = SpecFetcher(
+            timeout=10, transport=PinnedTransport(resolver=dns, inner=Blackhole())
+        )
+        started = time.monotonic()
+        assert await fetcher.fetch(f"http://dual.local.test:{port}/x.json") == SPEC
+        assert time.monotonic() - started < 2.0
 
 
 # --------------------------------------------------------------- SpecFetcher

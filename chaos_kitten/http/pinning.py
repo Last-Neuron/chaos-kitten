@@ -11,6 +11,14 @@ redirect hop (and each new connection to the same host) is checked again.
 TLS still verifies the certificate against the host *name*: httpcore takes
 the SNI / hostname from the request's origin, not from the connected address.
 
+A name with several addresses is connected like ``anyio.connect_tcp`` (and
+RFC 8305 "Happy Eyeballs") would: once **all** of them are vetted, the
+attempts race, families interleaved, each started
+:data:`CONNECTION_ATTEMPT_DELAY` after the previous one (at once when that
+one fails), all within the connect timeout. The first connection wins; the
+others are cancelled or closed. An unreachable IPv6 address therefore cannot
+stall a download that IPv4 would serve.
+
 Loopback and private (RFC 1918 / ULA) addresses stay allowed: users scan
 their local and development APIs.
 
@@ -21,10 +29,13 @@ Scans do not use this: their executor applies the scope policy
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import socket
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from typing import Any
+from itertools import chain, zip_longest
+from typing import Any, Final
 
+import anyio
 import httpcore
 import httpx
 
@@ -32,6 +43,10 @@ from chaos_kitten.http.scope import is_metadata_host
 
 #: ``(host, port) -> addresses`` (tests inject a fake resolver).
 Resolver = Callable[[str, int], Awaitable[Sequence[str]]]
+
+#: RFC 8305 "Connection Attempt Delay": seconds between the start of one
+#: connection attempt and the next (unless the previous one fails sooner).
+CONNECTION_ATTEMPT_DELAY: Final = 0.25
 
 
 class BlockedAddressError(httpcore.ConnectError):
@@ -47,6 +62,27 @@ async def system_resolver(host: str, port: int) -> list[str]:
 
 def _unique(values: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(values))
+
+
+def interleave_families(addresses: Sequence[str]) -> list[str]:
+    """``addresses`` with IPv6 and IPv4 alternating (RFC 8305, section 4).
+
+    The family of the first address (the resolver's preference, usually
+    IPv6) leads: first IPv6, first IPv4, second IPv6, second IPv4, and so on;
+    the order within a family is kept.
+    """
+    if not addresses:
+        return []
+    lead = ":" in addresses[0]
+    first = [a for a in addresses if (":" in a) == lead]
+    other = [a for a in addresses if (":" in a) != lead]
+    return [a for a in chain.from_iterable(zip_longest(first, other)) if a]
+
+
+async def _discard(stream: httpcore.AsyncNetworkStream) -> None:
+    """Close a connection nobody will use, even inside a cancelled scope."""
+    with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
+        await stream.aclose()
 
 
 class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
@@ -79,10 +115,27 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
             raise BlockedAddressError(
                 f"refusing to connect to a cloud metadata address ({host})"
             )
+        step = "resolving"
         try:
-            found = await asyncio.wait_for(self._resolve(host, port), timeout)
-        except asyncio.TimeoutError as exc:
-            raise httpcore.ConnectTimeout(f"resolving {host} timed out") from exc
+            with anyio.fail_after(timeout):
+                addresses = await self._vetted_addresses(host, port)
+                step = "connecting to"
+                return await self._race(
+                    interleave_families(addresses),
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=(
+                        list(socket_options) if socket_options is not None else None
+                    ),
+                )
+        except (TimeoutError, asyncio.TimeoutError) as exc:
+            raise httpcore.ConnectTimeout(f"{step} {host} timed out") from exc
+
+    async def _vetted_addresses(self, host: str, port: int) -> list[str]:
+        """Every address of ``host``; refused if **any** of them is a metadata one."""
+        try:
+            found = await self._resolve(host, port)
         except OSError as exc:
             raise httpcore.ConnectError(f"cannot resolve {host}: {exc}") from exc
         addresses = _unique(found)
@@ -94,21 +147,59 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
                 f"refusing to connect to {host}: it resolves to a cloud metadata "
                 f"or link-local address ({blocked[0]})"
             )
-        options = list(socket_options) if socket_options is not None else None
-        error: httpcore.ConnectError | httpcore.ConnectTimeout | None = None
-        for address in addresses:
+        return addresses
+
+    async def _race(
+        self,
+        addresses: Sequence[str],
+        port: int,
+        *,
+        timeout: float | None,
+        local_address: str | None,
+        socket_options: list[Any] | None,
+    ) -> httpcore.AsyncNetworkStream:
+        """Connect to the first of ``addresses`` that answers (RFC 8305 style).
+
+        Raises:
+            Exception: the error of the attempt that failed last, when all fail.
+        """
+        winner: httpcore.AsyncNetworkStream | None = None
+        errors: list[Exception] = []
+
+        async def attempt(address: str, failed: anyio.Event) -> None:
+            nonlocal winner
             try:
-                return await self._inner.connect_tcp(
+                stream = await self._inner.connect_tcp(
                     address,
                     port,
                     timeout=timeout,
                     local_address=local_address,
-                    socket_options=options,
+                    socket_options=socket_options,
                 )
-            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
-                error = exc
-        assert error is not None
-        raise error
+            except Exception as exc:  # this address failed; the others go on
+                errors.append(exc)
+                failed.set()
+                return
+            if winner is None:
+                winner = stream
+                group.cancel_scope.cancel()  # stop the attempts still running
+            else:  # connected after the winner
+                await _discard(stream)
+
+        try:
+            async with anyio.create_task_group() as group:
+                for address in addresses:
+                    failed = anyio.Event()
+                    group.start_soon(attempt, address, failed)
+                    with anyio.move_on_after(CONNECTION_ATTEMPT_DELAY):
+                        await failed.wait()
+        except BaseException:  # timed out or cancelled: keep no connection open
+            if winner is not None:
+                await _discard(winner)
+            raise
+        if winner is not None:
+            return winner
+        raise errors[-1]
 
     async def connect_unix_socket(
         self,
@@ -155,10 +246,12 @@ def blocked_reason(exc: BaseException) -> str | None:
 
 
 __all__ = [
+    "CONNECTION_ATTEMPT_DELAY",
     "BlockedAddressError",
     "MetadataGuardBackend",
     "PinnedTransport",
     "Resolver",
     "blocked_reason",
+    "interleave_families",
     "system_resolver",
 ]
