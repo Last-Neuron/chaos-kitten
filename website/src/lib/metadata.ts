@@ -11,7 +11,7 @@ export const OG_IMAGE = {
   url: "/opengraph-image.png",
   width: 1200,
   height: 630,
-  alt: "Chaos Kitten — find the holes in your API before attackers do. Open-source API security scanner for REST and GraphQL, shown next to its HTML report.",
+  alt: "Chaos Kitten, the open-source security scanner for the agentic era: REST and GraphQL APIs, MCP servers and LLM endpoints, shown next to its HTML report of the bundled lab.",
   type: "image/png",
 };
 

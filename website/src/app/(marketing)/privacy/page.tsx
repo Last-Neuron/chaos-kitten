@@ -6,7 +6,7 @@ import { LINKS } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Privacy",
-  description: "What this website and the Chaos Kitten scanner do — and do not do — with your data.",
+  description: "What this website and the Chaos Kitten scanner do, and do not do, with your data.",
   path: "/privacy/",
 });
 
@@ -44,16 +44,18 @@ export default function PrivacyPage() {
         <h2 id="scanner">The Chaos Kitten scanner</h2>
         <ul>
           <li>
-            The CLI, local dashboard and GitHub Action run on infrastructure you control. Scan results, reports and audit
-            logs are written to your disk.
+            The CLI, the local dashboard, the MCP server for coding agents and the GitHub Action run on infrastructure you
+            control. Scan results, reports and audit logs are written to your disk.
           </li>
           <li>The scanner does not send usage data or scan results to the Chaos Kitten project.</li>
           <li>It only sends requests to the target and the hosts you allow in its scope configuration.</li>
           <li>
-            The optional AI assistant is <strong>opt-in</strong>. When you enable a hosted provider (Anthropic or OpenAI),
-            endpoint descriptions and redacted excerpts are sent to that provider under its own terms, within the call budget
-            you set. With Ollama, the model runs locally. Credentials and configured secrets are redacted before any prompt
-            is built.
+            The optional AI assistant needs the <code>ai</code> extra. With it installed, it turns on when an Anthropic or
+            OpenAI key is in the environment or a local Ollama model is configured; <code>--no-llm</code> or{" "}
+            <code>provider: none</code> keeps it off. When a hosted provider is used, endpoint descriptions and redacted
+            excerpts are sent to it under its own terms, within the call budget you set. Credentials and key-shaped strings
+            are redacted first, but response excerpts can contain business data. With Ollama, the model runs locally. Scans
+            started by coding agents through <code>chaos-kitten mcp</code> never use the assistant.
           </li>
         </ul>
 

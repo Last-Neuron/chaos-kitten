@@ -38,20 +38,28 @@ export default function SecurityPage() {
             can be illegal and can disrupt services.
           </li>
           <li>
-            Prefer staging or a dedicated test environment. The defaults help — scope lock, non-destructive mode, a request
-            budget and rate limiting — but they are not a substitute for permission.
+            Prefer staging or a dedicated test environment. The defaults help (scope lock, non-destructive mode, a request
+            budget and rate limiting), but they are not a substitute for permission.
           </li>
           <li>
             Loosening a guard (for example <code>--allow-destructive</code> or extra <code>allowed_domains</code>) is always
             explicit. Read what it does first.
           </li>
           <li>
+            Scanning an MCP server calls its tools. In the default mode only tools annotated read-only are called, but a tool
+            that misreports its annotations can still change data.
+          </li>
+          <li>
+            When a coding agent runs scans through <code>chaos-kitten mcp</code>, you decide which hosts it may scan with{" "}
+            <code>--allow-target</code>; by default only loopback and private networks.
+          </li>
+          <li>
             The bundled Vulnerable Kitten Lab is <strong>intentionally vulnerable</strong>. It binds to 127.0.0.1; never expose
             it on a network.
           </li>
           <li>
-            Treat reports as sensitive: they contain request/response evidence from your API. Secrets are redacted, but
-            review a report before sharing it.
+            Treat reports as sensitive: they contain request and response evidence from your API. Credentials are
+            redacted, but payloads and response excerpts are kept, so review a report before sharing it.
           </li>
         </ul>
 
@@ -65,9 +73,10 @@ export default function SecurityPage() {
           happened and, if possible, a minimal reproduction.
         </p>
         <p>
-          In scope: the CLI and Python package, the local server and dashboard, generated reports, the GitHub Action and
-          the container image. Out of scope: the intentionally vulnerable demo lab, and vulnerabilities that Chaos Kitten
-          finds in other people&apos;s APIs — report those to the API&apos;s owner.
+          In scope: the CLI and Python package, the local server and dashboard, generated reports, the MCP server for
+          coding agents (<code>chaos-kitten mcp</code>), the GitHub Action and the container image. Out of scope: the
+          intentionally vulnerable demo lab, and vulnerabilities that Chaos Kitten finds in other people&apos;s APIs: report
+          those to the API&apos;s owner.
         </p>
         <p>
           Supported versions, response targets and the full policy are in{" "}
@@ -79,7 +88,7 @@ export default function SecurityPage() {
 
         <h2 id="false-positives">False positives</h2>
         <p>
-          A finding you believe is wrong is not a security issue — please open a regular{" "}
+          A finding you believe is wrong is not a security issue. Please open a regular{" "}
           <a href={LINKS.newIssue} rel="noopener noreferrer">
             issue
           </a>{" "}

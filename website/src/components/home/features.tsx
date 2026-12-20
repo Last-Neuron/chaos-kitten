@@ -4,12 +4,15 @@ import {
   Layers,
   LockKeyholeOpen,
   Network,
-  ShieldAlert,
   SlidersHorizontal,
   Syringe,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
+
+import { DOCS } from "@/lib/site";
 
 import { Section } from "../section";
 
@@ -21,69 +24,73 @@ type Capability = {
   icon: LucideIcon;
 };
 
-/** Mapped to the OWASP API Security Top 10 (2023) and, for injection, the OWASP Top 10 (2021). */
+/**
+ * The REST and GraphQL rule families of the README's "What it checks" table,
+ * with the OWASP ids their rules and profiles report (docs/reference/rules.md).
+ * The agent-facing checks are in agent-surface.tsx.
+ */
 const CAPABILITIES: readonly Capability[] = [
   {
     code: "API1:2023",
     title: "Broken object level authorization",
     body: "Replays one user's object requests as a second identity, or walks adjacent IDs, and flags responses that return someone else's data.",
-    checks: "bola",
+    checks: "bola.cross_user · bola.enumeration",
     icon: Users,
   },
   {
     code: "API2:2023",
     title: "Broken authentication",
-    body: "Protected endpoints that answer without credentials, and JWTs accepted with alg=none or a stripped signature.",
-    checks: "auth.missing · jwt",
+    body: "Protected endpoints that answer without credentials, and JWTs accepted with alg=none, a stripped or corrupted signature, or a well-known weak secret.",
+    checks: "auth.missing · jwt.*",
     icon: LockKeyholeOpen,
   },
   {
     code: "API3:2023",
     title: "Property-level authorization",
-    body: "Mass assignment of privileged fields such as role or is_admin, and responses that over-share password hashes or PII.",
-    checks: "mass_assignment · sensitive_data",
+    body: "Mass assignment of privileged fields such as role or is_admin, and responses that over-share password hashes or card data.",
+    checks: "mass_assignment.* · sensitive_data.exposure",
     icon: Layers,
   },
   {
     code: "API4:2023",
     title: "Unrestricted resource consumption",
-    body: "Login endpoints that never rate-limit. Probed with a small, bounded burst — only at high intensity.",
-    checks: "rate_limit",
+    body: "Login and token endpoints that never rate-limit. Probed with a small, bounded burst, and only at high intensity.",
+    checks: "rate_limit.missing",
     icon: Gauge,
   },
   {
-    code: "API5:2023",
-    title: "Function-level authorization",
-    body: "Admin and other privileged operations that respond to requests carrying no credentials at all.",
-    checks: "auth.missing",
-    icon: ShieldAlert,
+    code: "API6:2023",
+    title: "Business flows (opt-in)",
+    body: "Race conditions on single-use operations (--race, in destructive mode) and steps that succeed out of order (--stateful). Off by default.",
+    checks: "race.condition · stateful.out-of-order",
+    icon: Workflow,
   },
   {
     code: "API7:2023",
     title: "Server-side request forgery",
-    body: "URL-like parameters probed for internal and cloud-metadata access by response signature, plus open redirects.",
-    checks: "ssrf · open_redirect",
+    body: "URL-like parameters probed for cloud-metadata access, recognised by the metadata service's response. No out-of-band callbacks.",
+    checks: "ssrf.metadata",
     icon: Network,
-  },
-  {
-    code: "API8:2023",
-    title: "Security misconfiguration",
-    body: "CORS that reflects any origin with credentials, missing security headers, verbose errors and stack traces, insecure cookies.",
-    checks: "cors · headers · errors · cookies",
-    icon: SlidersHorizontal,
   },
   {
     code: "A03:2021",
     title: "Injection",
-    body: "SQL (error and boolean differential), NoSQL, reflected and stored XSS, SSTI, OS command injection, path traversal and XXE.",
-    checks: "sqli · nosqli · xss · ssti · cmdi · traversal · xxe",
+    body: "SQL (error, boolean and, at high intensity, time-based), NoSQL, OS command, template injection, reflected and stored XSS, path traversal and XXE.",
+    checks: "sqli.* · nosqli.* · command_injection · ssti · xss.* · path_traversal · xxe.*",
     icon: Syringe,
   },
   {
-    code: "CWE-200",
-    title: "Secrets & sensitive data exposure",
-    body: "Cloud keys, tokens and private keys leaking in responses — reported by type with a redacted excerpt, never in full.",
-    checks: "secrets · pii",
+    code: "API8:2023",
+    title: "Security misconfiguration",
+    body: "CORS that reflects any origin, TRACE enabled, open redirects, missing security headers and insecure cookies.",
+    checks: "cors.* · http_methods.* · open_redirect · headers.missing · cookies.insecure",
+    icon: SlidersHorizontal,
+  },
+  {
+    code: "API8:2023",
+    title: "Leaks",
+    body: "Cloud keys, tokens and private keys in responses (the report names the type, not the secret), stack traces and version banners.",
+    checks: "secrets.exposed · errors.stack_trace · banner.server",
     icon: KeyRound,
   },
 ];
@@ -93,12 +100,12 @@ export function Features() {
     <Section
       id="features"
       eyebrow="What it finds"
-      title="The API bugs that matter, mapped to the OWASP API Top 10"
-      lede="Spec-aware checks for authorization, authentication, injection and misconfiguration. Every finding carries its CWE and OWASP IDs, a confidence level and the evidence behind it."
+      title="Catches the bugs AI-written APIs ship"
+      lede="Coding agents write endpoints fast and repeat the classic mistakes: a missing ownership check, a query built from strings, a debug endpoint left open. Chaos Kitten reads your OpenAPI, Postman or GraphQL spec, sends targeted requests to the running API and maps each finding to the OWASP API Security Top 10."
     >
       <ul className="mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {CAPABILITIES.map(({ code, title, body, checks, icon: Icon }) => (
-          <li key={code} className="card group flex flex-col p-6 transition-colors hover:border-brand/40">
+          <li key={title} className="card group flex flex-col p-6 transition-colors hover:border-brand/40">
             <div className="flex items-center justify-between gap-3">
               <span className="flex size-10 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
                 <Icon className="size-5" aria-hidden="true" />
@@ -115,8 +122,12 @@ export function Features() {
         ))}
       </ul>
       <p className="mt-8 max-w-3xl text-sm leading-6 text-muted">
-        Not covered: API6 (sensitive business flows), API9 (inventory management) and API10 (unsafe consumption of
-        third-party APIs) depend on business context and infrastructure a black-box scanner cannot see.
+        Every finding carries its CWE and OWASP ids, a confidence (tentative, firm or certain) and its evidence. No rule maps to API9
+        (inventory management) or API10 (unsafe consumption of APIs).{" "}
+        <Link href={DOCS.rules} className="font-medium text-brand-strong underline-offset-4 hover:underline">
+          All rules and their oracles
+        </Link>
+        .
       </p>
     </Section>
   );

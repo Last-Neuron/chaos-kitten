@@ -1,6 +1,6 @@
-import { COMMANDS, VERSION } from "@/lib/site";
+import { COMMANDS } from "@/lib/site";
 
-type Tone = "dim" | "fg" | "brand" | "ok" | "high" | "med" | "low" | "path";
+type Tone = "dim" | "fg" | "brand" | "ok" | "crit" | "high" | "path";
 type Segment = readonly [text: string, tone?: Tone];
 type Line = readonly Segment[];
 
@@ -9,59 +9,53 @@ const toneClass: Record<Tone, string> = {
   fg: "text-zinc-100",
   brand: "text-violet-300",
   ok: "text-emerald-400",
+  crit: "text-[#ff6b8b] font-semibold",
   high: "text-[#ff9a45] font-semibold",
-  med: "text-[#f5c518] font-semibold",
-  low: "text-[#6ea8fe] font-semibold",
   path: "text-sky-300",
 };
 
 /**
- * Illustrative transcript of `chaos-kitten scan --demo` against the bundled
- * Vulnerable Kitten Lab. It mirrors the CLI's phases (discovery → baseline →
- * active → finalize) and the lab's seeded vulnerabilities; it is not a
- * recording, so exact counts and layout differ between versions.
+ * The end of a real `chaos-kitten scan --demo` run against the bundled lab
+ * (1.0.0, 2026-12-20), shortened to the first five findings: the same
+ * transcript as the README's Quickstart. Re-run the scan and update both if
+ * the output changes.
  */
-type Row = { sev: "HIGH" | "MED" | "LOW"; confidence: "certain" | "firm" | "tentative"; title: string; endpoint: string };
+type Row = { sev: "CRITICAL" | "HIGH"; confidence: "certain" | "firm"; rule: string; endpoint: string };
 
 const FINDINGS: readonly Row[] = [
-  { sev: "HIGH", confidence: "certain", title: "Path traversal", endpoint: "GET  /api/files" },
-  { sev: "HIGH", confidence: "firm", title: "SQL injection (error-based)", endpoint: "POST /api/login" },
-  { sev: "HIGH", confidence: "firm", title: "Missing authentication", endpoint: "GET  /api/admin/users" },
-  { sev: "HIGH", confidence: "firm", title: "Mass assignment (role)", endpoint: "POST /api/register" },
-  { sev: "MED", confidence: "firm", title: "BOLA on user records", endpoint: "GET  /api/users/{user_id}" },
+  { sev: "CRITICAL", confidence: "certain", rule: "command_injection.marker", endpoint: "POST /mcp · tool run_diagnostics [host]" },
+  { sev: "CRITICAL", confidence: "firm", rule: "sqli.error", endpoint: "POST /api/login [username]" },
+  { sev: "HIGH", confidence: "certain", rule: "prompt_injection.instruction-override", endpoint: "POST /api/assistant/chat [message]" },
+  { sev: "HIGH", confidence: "firm", rule: "bola.cross_user", endpoint: "GET /api/users/{user_id} [user_id]" },
+  { sev: "HIGH", confidence: "firm", rule: "mcp.tool-poisoning", endpoint: "POST /mcp · tool add_numbers" },
 ];
 
-const sevTone: Record<Row["sev"], Tone> = { HIGH: "high", MED: "med", LOW: "low" };
+const sevTone: Record<Row["sev"], Tone> = { CRITICAL: "crit", HIGH: "high" };
 
 const LINES: readonly Line[] = [
-  [["🐾 Chaos Kitten ", "brand"], [VERSION, "dim"], ["  ·  Vulnerable Kitten Lab (bundled demo)", "dim"]],
-  [["   target  ", "dim"], ["http://127.0.0.1:5000", "path"], ["  scope locked · non-destructive", "dim"]],
-  [["   spec    ", "dim"], ["OpenAPI 3.0.3 · 16 endpoints · 2 identities", "fg"]],
-  [],
-  [["✓ ", "ok"], ["discovery ", "fg"], ["16 endpoints, 2 identities", "dim"]],
-  [["✓ ", "ok"], ["baseline  ", "fg"], ["one benign request per endpoint", "dim"]],
-  [["✓ ", "ok"], ["active    ", "fg"], ["targeted attacks, diffed against baselines", "dim"]],
-  [["✓ ", "ok"], ["finalize  ", "fg"], ["deduplicated, ranked by severity", "dim"]],
-  [],
+  [["╭─ ", "dim"], ["=^..^=", "brand"], [" ──────────────────────────────────────────────────", "dim"]],
+  [["│ ", "dim"], ["Scan 20261220-120538-5930c2  ", "fg"], ["completed", "ok"], ["  in 27.8s", "fg"]],
+  [["│ ", "dim"], ["target   ", "dim"], ["http://127.0.0.1:5000", "path"], ["  (Vulnerable Kitten Lab)", "fg"]],
+  [["│ ", "dim"], ["coverage ", "dim"], ["38 endpoint(s), 238 attack case(s), 1403 request(s) sent, 0 blocked, 0 failed", "fg"]],
+  [["│ ", "dim"], ["findings ", "dim"], ["25  ", "fg"], ["4 critical", "crit"], [" · ", "dim"], ["12 high", "high"], [" · 5 medium · 2 low · 2 info", "fg"]],
+  [["╰──────────────────────────────────────────────────────────", "dim"]],
+  [[" Severity   Confidence   Rule                                    Endpoint", "dim"]],
   ...FINDINGS.map(
     (row): Line => [
-      [row.sev.padEnd(6), sevTone[row.sev]],
-      [row.confidence.padEnd(9), "dim"],
-      [row.title.padEnd(29), "fg"],
-      [row.endpoint, "dim"],
+      [" " + row.sev.padEnd(11), sevTone[row.sev]],
+      [row.confidence.padEnd(13), "dim"],
+      [row.rule.padEnd(40), "fg"],
+      [row.endpoint, "path"],
     ],
   ),
-  [["…and more, each with request/response evidence and a curl PoC", "dim"]],
-  [],
-  [["Report  ", "dim"], ["reports/chaos-kitten-report.html", "path"]],
-  [["        ", "dim"], ["reports/chaos-kitten-report.json", "path"]],
+  [[" ...", "dim"]],
 ];
 
 const TEXT_ALTERNATIVE =
-  "Example terminal session. Running chaos-kitten scan --demo loads the bundled Vulnerable Kitten Lab spec (16 endpoints, two identities), " +
-  "sends one benign baseline request per endpoint, runs targeted attacks compared against those baselines, and lists findings " +
-  "such as path traversal on GET /api/files, SQL injection on POST /api/login, a missing-authentication admin endpoint, mass assignment " +
-  "on registration and broken object level authorization on user records. It then writes an HTML and a JSON report.";
+  "Terminal output of chaos-kitten scan --demo against the bundled Vulnerable Kitten Lab: the scan completed in 27.8 seconds, " +
+  "covered 38 endpoints with 238 attack cases and 1,403 requests, and reported 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info). " +
+  "The first findings are OS command injection in the MCP tool run_diagnostics, SQL injection in POST /api/login, prompt injection in " +
+  "POST /api/assistant/chat, cross-user BOLA in GET /api/users/{user_id} and a poisoned MCP tool, add_numbers.";
 
 export function Terminal({ className = "" }: { className?: string }) {
   return (
@@ -71,15 +65,15 @@ export function Terminal({ className = "" }: { className?: string }) {
           <span className="size-3 rounded-full bg-[#ff5f57]" />
           <span className="size-3 rounded-full bg-[#febc2e]" />
           <span className="size-3 rounded-full bg-[#28c840]" />
-          <span className="ml-3 font-mono text-xs text-zinc-500">~/projects/petshop</span>
+          <span className="ml-3 font-mono text-xs text-zinc-500">terminal 2</span>
         </div>
-        <div aria-hidden="true" className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-[1.7] text-zinc-300">
+        <div aria-hidden="true" className="overflow-x-auto px-5 py-4 font-mono text-[11.5px] leading-[1.65] text-zinc-300">
           <p className="whitespace-pre">
             <span className="text-violet-400">$ </span>
             <span className="text-zinc-100">{COMMANDS.scanDemo}</span>
           </p>
           {LINES.map((line, index) => (
-            <p key={index} className="min-h-[1.7em] whitespace-pre">
+            <p key={index} className="min-h-[1.65em] whitespace-pre">
               {line.map(([text, tone = "fg"], segment) => (
                 <span key={segment} className={toneClass[tone]}>
                   {text}
@@ -91,7 +85,7 @@ export function Terminal({ className = "" }: { className?: string }) {
         <p className="sr-only">{TEXT_ALTERNATIVE}</p>
       </div>
       <figcaption className="mt-3 text-center text-xs text-subtle">
-        Illustrative output of <code className="font-mono">{COMMANDS.scanDemo}</code> against the bundled lab.
+        Our run of <code className="font-mono">{COMMANDS.scanDemo}</code> against the bundled lab, shortened.
       </figcaption>
     </figure>
   );

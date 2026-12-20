@@ -17,7 +17,7 @@ export function SiteFooter() {
             <span className="font-semibold tracking-tight">Chaos Kitten</span>
           </Link>
           <p className="mt-4 text-sm leading-6 text-muted">
-            Open-source API security scanner for developers and CI. Safe by default, works offline, AI optional.
+            Open-source security scanner for APIs, MCP servers and LLM endpoints. Deterministic, safe by default, AI optional.
           </p>
           <a
             href={LINKS.repo}

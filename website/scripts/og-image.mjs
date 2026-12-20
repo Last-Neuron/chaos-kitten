@@ -59,14 +59,14 @@ p { margin-top: 26px; font-size: 24px; line-height: 1.45; color: #b3adc7; }
 <div class="fade"></div>
 <div class="content">
   <div class="brand"><img src="${fileUrl("public/brand/logo-256.webp")}">Chaos Kitten</div>
-  <h1>Find the holes in your API <span class="grad">before attackers do.</span></h1>
-  <p>Open-source API security scanner for REST &amp; GraphQL. Safe by default, built for CI, works offline.</p>
+  <h1>The open-source security scanner <span class="grad">for the agentic era.</span></h1>
+  <p>For REST and GraphQL APIs, MCP servers and LLM endpoints. Gates agent pull requests in CI, runs inside coding agents.</p>
 </div>
-<div class="chips"><span class="chip">OWASP API Top 10</span><span class="chip">SARIF for CI</span><span class="chip">AI optional</span><span class="chip">MIT</span></div>
+<div class="chips"><span class="chip">OWASP API &amp; LLM Top 10</span><span class="chip">SARIF for CI</span><span class="chip">MCP server</span><span class="chip">MIT</span></div>
 </body></html>`;
 
 const ALT =
-  "Chaos Kitten — find the holes in your API before attackers do. Open-source API security scanner for REST and GraphQL, shown next to its HTML report.";
+  "Chaos Kitten, the open-source security scanner for the agentic era: REST and GraphQL APIs, MCP servers and LLM endpoints, shown next to its HTML report of the bundled lab.";
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "ck-og-"));
 const browser = await playwright.chromium.launch();

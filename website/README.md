@@ -17,8 +17,8 @@ npm run dev        # http://localhost:3000 (runs prepare-content first)
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` | Dev server. `predev` copies the dashboard demo and the docs images into `public/`. |
-| `npm run build` | Static export to `out/` (`prebuild` does the same copying). |
+| `npm run dev` | Dev server. `predev` copies the dashboard demo and the docs images into `public/` and checks `public/llms.txt`. |
+| `npm run build` | Static export to `out/` (`prebuild` runs the same steps). |
 | `npm run build:vercel` | Builds the dashboard demo first (`../dashboard`, `npm run build:demo`), then the site. A failed dashboard build is not fatal: `/demo/` then shows a fallback page. |
 | `npm start` | Serves `out/` locally with `serve`. |
 | `npm run lint` | ESLint (`eslint-config-next`) with `--max-warnings 0`. |
@@ -41,7 +41,8 @@ Environment variables (all optional):
 website/
 ├─ docs.config.json          which ../docs files are published and in what order
 ├─ vercel.json               build command, redirects, security headers, caching
-├─ scripts/                  prebuild copy steps, screenshot and social-card generators
+├─ scripts/                  prebuild copy and check steps, screenshot and social-card generators
+├─ public/llms.txt           the site summary for LLMs and coding agents (llmstxt.org format)
 ├─ public/brand/             logo crops (webp)        public/screenshots/  product screenshots
 └─ src/
    ├─ lib/site.ts            ← version, install methods, commands, links, nav: edit copy here
@@ -55,9 +56,23 @@ website/
 ```
 
 **Single source of truth.** The version, install commands, CLI commands, the GitHub Action snippet,
-the safety config sample and every outbound link are defined once in `src/lib/site.ts`. They follow the
-1.0 CLI contract (`chaos-kitten demo`, `scan --demo`, `init`, `scan -c`, `serve`, `--fail-on`,
-`--min-confidence`, `--no-llm`). Change them there, not in components.
+the MCP client config and tool list, the safety config sample, the benchmark numbers and every outbound
+link are defined once in `src/lib/site.ts`. They follow the 1.0 CLI contract (`chaos-kitten demo`,
+`scan --demo`, `init`, `scan -c`, `serve`, `mcp`, `diff`, `--fail-on`, `--min-confidence`, `--no-llm`).
+Change them there, not in components.
+
+`PRE_RELEASE_INSTALL` in the same file is the install-from-a-clone command shown while the current version
+is not on PyPI (the hero's quick start and the final call to action). Set it to `null` once
+`pip install chaos-kitten` installs the release.
+
+## llms.txt
+
+`public/llms.txt` is a short Markdown summary of the product for LLMs and coding agents, in the
+[llmstxt.org](https://llmstxt.org/) format, with absolute links to the docs. It repeats facts from
+`src/lib/site.ts` (version, install, commands, the Action snippet), so update both together.
+`scripts/check-llms-txt.mjs` runs before every dev and production build and fails it when a docs link
+does not match a published page (honouring `docs.config.json`), lacks its trailing slash, or the
+`Version` line differs from `VERSION`.
 
 ## Docs rendering
 
@@ -123,8 +138,12 @@ The screenshots in `public/screenshots/` are WebP at 2× density, each under 400
 a dependency of this package. Point `NODE_PATH` at an install of it, e.g. `npm i -g playwright && npx playwright install chromium`.
 
 ```bash
-# HTML report: report-overview.webp (1440x900 @2x) and report-finding.webp (first finding, expanded)
-NODE_PATH=$(npm root -g) npm run screenshots:report -- --report path/to/chaos-kitten-report.html
+# HTML report: report-overview.webp (1440x900 @2x) and one image per finding, expanded.
+# Run it twice, with --theme dark and --theme light (light adds a -light suffix to every file).
+# The element ids (finding-N) come from the report: pick the command_injection.marker finding on
+# run_diagnostics, an mcp.tool-poisoning finding and the prompt_injection.instruction-override finding.
+NODE_PATH=$(npm root -g) npm run screenshots:report -- --report chaos-kitten-reports/chaos-kitten-report.html \
+  --theme dark --finding finding-1=report-finding --finding finding-N=report-finding-mcp --finding finding-M=report-finding-llm
 
 # Dashboard: build the site (so out/demo exists), serve it, then capture dashboard.webp
 npm run build && npx serve@14 out -l 4173
@@ -134,26 +153,26 @@ NODE_PATH=$(npm root -g) npm run screenshots:dashboard -- --url http://127.0.0.1
 NODE_PATH=$(npm root -g) npm run og-image
 ```
 
-The hero terminal (`src/components/terminal.tsx`) is an **illustrative** transcript of `chaos-kitten scan --demo`. It is
-labelled as such on the page and hidden from screen readers, which get a text summary instead.
+The hero terminal (`src/components/terminal.tsx`) is the end of a real `chaos-kitten scan --demo` run, shortened to
+the first five findings: the same transcript as the README's Quickstart. It is hidden from screen readers, which get a
+text summary instead.
 
-### TODO: release screenshot refresh
+### Release checks
 
-The current images were captured during the 1.0 rebuild: the report from a sample report and the dashboard from its
-demo build. Before tagging a release:
+The report images (dark and light) come from a 1.0.0 `scan --demo` run; `dashboard.webp` comes from
+`chaos-kitten serve` with a lab scan loaded (`npm run screenshots:live` in `dashboard/`, see
+`dashboard/scripts/screenshots-live.mjs`). Before tagging a release:
 
-- [ ] Install the release candidate, then run `chaos-kitten demo` and, in another terminal, `chaos-kitten scan --demo`.
-- [ ] Re-capture `report-overview.webp` and `report-finding.webp` from the generated `reports/chaos-kitten-report.html`.
-- [x] Re-capture `dashboard.webp` from `chaos-kitten serve` with a lab scan loaded: `npm run screenshots:live` in
-  `dashboard/` (see `dashboard/scripts/screenshots-live.mjs`) writes PNGs; `scan-detail.png` is the source of
-  `dashboard.webp`, and `scan-finding.png` / `new-scan.png` are in `docs/assets/dashboard/`.
-- [ ] Update the alt text in `src/components/home/hero.tsx`, `how-it-works.tsx` and `dashboard.tsx` if the numbers changed (risk score, severity counts).
-- [ ] Capture light-theme variants (`--theme light`) and show them in light mode.
-- [ ] Add mobile screenshots of the report and dashboard for the docs.
-- [ ] Copy the refreshed images to `docs/assets/` for the README and docs, if the docs owner wants them.
-- [ ] Re-run `npm run og-image` so the social card uses the new report screenshot.
-- [ ] Replace the illustrative terminal with a real recorded transcript (e.g. a `vhs` tape in `scripts/`), keeping the text alternative.
-- [ ] Re-check every command in `src/lib/site.ts` against `chaos-kitten --help` and the published PyPI, GHCR and Action names.
+- [ ] Install the release, run `chaos-kitten demo` and, in another terminal, `chaos-kitten scan --demo`.
+- [ ] If the numbers changed, update `BENCHMARK` in `src/lib/site.ts`, the terminal transcript and the README together
+  (`scripts/check_benchmark.py` in the repository root scores a run).
+- [ ] Re-capture the report images in both themes (above) and update the alt text in `src/components/home/hero.tsx`,
+  `how-it-works.tsx`, `agent-surface.tsx` and `dashboard.tsx` (risk score, counts, request totals).
+- [ ] Re-run `npm run og-image` if the report overview changed.
+- [ ] Re-check every command in `src/lib/site.ts` and `public/llms.txt` against `chaos-kitten --help`, and the
+  `ACTION_WORKFLOW` snippet with `actionlint`.
+- [ ] Once the version is on PyPI, GHCR (`ghcr.io/last-neuron/chaos-kitten`) and the Action's major tag, set
+  `PRE_RELEASE_INSTALL` to `null` and remove the "not on PyPI yet" note from `public/llms.txt`.
 
 ## Accessibility and performance checklist
 

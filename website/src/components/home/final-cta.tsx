@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
 
-import { COMMANDS, LINKS } from "@/lib/site";
+import { COMMANDS, LINKS, PRE_RELEASE_INSTALL, VERSION } from "@/lib/site";
 
 import { ButtonLink, ExternalButton } from "../button";
 import { Command } from "../command";
@@ -16,14 +16,19 @@ export function FinalCta() {
           <div className="grid-bg pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
           <LogoMark size={72} className="mx-auto" lazy />
           <h2 id="cta-title" className="mx-auto mt-6 max-w-2xl text-3xl font-semibold tracking-tight text-balance text-fg sm:text-4xl">
-            Let the kitten knock things off your API&apos;s table — before someone else does.
+            Let the kitten knock things off your API&apos;s table before someone else does.
           </h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-muted">Install it, scan the bundled lab, then point it at your staging API.</p>
-          <div className="mx-auto mt-8 grid grid-cols-1 max-w-md gap-2 text-left">
-            <Command command={COMMANDS.install} label="Copy install command" />
+          <p className="mx-auto mt-4 max-w-xl text-lg text-muted">Install it, write a config for your staging API, then scan it.</p>
+          <div className="mx-auto mt-8 grid max-w-lg grid-cols-1 gap-2 text-left">
+            <Command command={PRE_RELEASE_INSTALL ?? COMMANDS.install} label="Copy install command" />
             <Command command={COMMANDS.init} label="Copy init command" comment="# writes chaos-kitten.yaml" />
             <Command command={COMMANDS.scanConfig} label="Copy scan command" />
           </div>
+          {PRE_RELEASE_INSTALL ? (
+            <p className="mx-auto mt-3 max-w-lg text-[13px] text-muted">
+              {VERSION} is not on PyPI yet, so the first command installs from a clone.
+            </p>
+          ) : null}
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <ButtonLink href="/docs/" size="lg">
               Read the docs <ArrowRight className="size-4" aria-hidden="true" />

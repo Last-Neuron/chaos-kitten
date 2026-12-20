@@ -8,12 +8,14 @@ import { Command } from "../command";
 
 type QuickStartProps = {
   methods: readonly InstallMethod[];
+  /** Shown under the install step while the release is not on the package index yet. */
+  preRelease?: { text: string; command: string } | null;
   /** Steps after installing (server-rendered). */
   children: ReactNode;
 };
 
 /** Install-method tabs (WAI-ARIA tabs pattern: arrow keys, Home/End). */
-export function QuickStart({ methods, children }: QuickStartProps) {
+export function QuickStart({ methods, preRelease = null, children }: QuickStartProps) {
   const [active, setActive] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const baseId = useId();
@@ -75,7 +77,12 @@ export function QuickStart({ methods, children }: QuickStartProps) {
             <p className="text-sm font-medium text-fg">Install</p>
             <Command command={method.command} label={`Copy ${method.label} install command`} className="mt-2" />
             <p className="mt-2 text-[13px] leading-5 text-muted">{method.note}</p>
-            {method.then ? <Command command={method.then} label="Copy docker run command" className="mt-2" /> : null}
+            {preRelease ? (
+              <div className="mt-3 rounded-xl border border-brand-line bg-brand-soft/40 p-3">
+                <p className="text-[13px] leading-5 text-fg">{preRelease.text}</p>
+                <Command command={preRelease.command} label="Copy install-from-clone command" className="mt-2" />
+              </div>
+            ) : null}
           </div>
         </li>
         {children}

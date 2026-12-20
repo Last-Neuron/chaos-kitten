@@ -1,20 +1,22 @@
 import { CircleCheck, CircleX, Sparkles } from "lucide-react";
+import Link from "next/link";
 
-import { COMMANDS } from "@/lib/site";
+import { COMMANDS, DOCS } from "@/lib/site";
 
 import { Command } from "../command";
 import { Section } from "../section";
 
+/** docs/guides/llm-assistant.md and the README's "Optional AI assistant". */
 const DOES = [
-  "Focuses a scan on a goal in plain English, e.g. --goal \"can one user read another user's orders?\"",
-  "Suggests extra payloads for a parameter — validated, capped and never destructive",
-  "Triages findings with clearer descriptions and fixes. It may lower confidence, never raise severity",
+  "Focuses a scan on a goal in plain words, e.g. --goal \"can one user read another user's orders?\"",
+  "Suggests up to five extra payloads per injection point. Each passes the same safety checks as the built-in ones",
+  "Triages findings with clearer descriptions and fixes. It can lower a finding's confidence, never raise it or change its severity",
 ];
 
 const DOES_NOT = [
-  "Run any check. Every detector is deterministic and works offline without a model",
-  "Send anything unless you configure a provider. With Ollama, nothing leaves your machine",
-  "See your secrets: they are redacted first, and API responses are passed as delimited, untrusted data",
+  "Run any check. Every detector, including the prompt-injection checks, is deterministic code that works offline",
+  "Turn on by itself. It needs the ai extra and an API key, or a local Ollama model you configure",
+  "Run in CI or for coding agents unless you ask: the GitHub Action defaults to none, and scans through chaos-kitten mcp never use it",
 ];
 
 const PROVIDERS = ["Anthropic", "OpenAI", "Ollama (local)"];
@@ -25,7 +27,7 @@ export function Ai() {
       id="ai"
       eyebrow="AI optional"
       title="An assistant, not a dependency"
-      lede="The core install never calls a language model. Add one if you want help focusing and triaging a scan — it works within a hard call budget."
+      lede="The core install never calls a language model. Add one if you want help focusing and triaging a scan. It works within a hard call budget."
     >
       <div className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="card p-6">
@@ -71,11 +73,18 @@ export function Ai() {
                 whichever provider key is in your environment. <code className="font-mono text-[13px] text-fg">--no-llm</code> or{" "}
                 <code className="font-mono text-[13px] text-fg">provider: none</code> keeps it off, and{" "}
                 <code className="font-mono text-[13px] text-fg">llm.max_calls</code> caps it (50 calls per scan by default).
+                Credentials and key-shaped strings are redacted before anything is sent, but response excerpts can contain
+                business data: use Ollama or <code className="font-mono text-[13px] text-fg">--no-llm</code> when that matters.
               </p>
             </div>
             <div>
               <p className="text-sm font-medium text-fg">Install the optional AI extra</p>
               <Command command={COMMANDS.installAi} label="Copy AI extra install command" className="mt-2" />
+              <p className="mt-3 text-sm">
+                <Link href={DOCS.llmAssistant} className="font-medium text-brand-strong underline-offset-4 hover:underline">
+                  What the assistant sends and what it can never do
+                </Link>
+              </p>
             </div>
           </div>
         </div>

@@ -3,21 +3,22 @@ import Link from "next/link";
 
 import { Section } from "../section";
 
+/** docs/project/comparison.md, shortened. */
 const TOOLS = [
   {
+    name: "OWASP ZAP and Burp Suite",
+    them: "Broad web app coverage, crawling and a manual testing proxy.",
+    together: "Chaos Kitten is API-first: injection points and baselines come from the spec, and authorization tests with two identities work out of the box.",
+  },
+  {
     name: "Schemathesis",
-    them: "Property-based testing for API correctness and contract conformance.",
-    together: "Use it for robustness; use Chaos Kitten for security findings with evidence and remediation.",
+    them: "Crashes, schema violations and contract bugs, found with generated data.",
+    together: "Complementary: Schemathesis for correctness, Chaos Kitten for security findings with evidence, CWE and OWASP ids.",
   },
   {
-    name: "OWASP ZAP",
-    them: "Broad web DAST with crawling, a proxy and a huge rule set.",
-    together: "Chaos Kitten is API-first: spec-derived baselines, multi-identity authorization tests, no JVM.",
-  },
-  {
-    name: "Nuclei",
-    them: "Fast template engine with a large community library of known CVEs and exposures.",
-    together: "Chaos Kitten targets your own API's logic — BOLA, mass assignment, injection against baselines.",
+    name: "garak and promptfoo",
+    them: "Red-teaming a language model itself, with many attack families.",
+    together: "Chaos Kitten's prompt-injection check is one deterministic, low-noise test of your API endpoint, not a model evaluation.",
   },
 ] as const;
 
@@ -27,8 +28,7 @@ export function CompareTeaser() {
       id="compare"
       eyebrow="How it compares"
       title="Works alongside the tools you already use"
-      lede="Chaos Kitten is not a replacement for a full web scanner or a property-based tester. It focuses on the security bugs specific to your API."
-      className="border-y border-line bg-surface/40"
+      lede="Chaos Kitten does not replace a full web scanner, a property-based tester or an LLM red-teaming tool. It runs spec-driven security checks of your own APIs and their MCP and LLM endpoints."
     >
       <ul className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-3">
         {TOOLS.map((tool) => (
@@ -41,7 +41,7 @@ export function CompareTeaser() {
       </ul>
       <p className="mt-8">
         <Link href="/compare/" className="group font-medium text-brand-strong underline-offset-4 hover:underline">
-          Compare with ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch
+          Where ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch are the better choice
           <ArrowRight
             className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5"
             aria-hidden="true"

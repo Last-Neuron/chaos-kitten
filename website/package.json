@@ -8,7 +8,7 @@
     "node": ">=20.9.0"
   },
   "scripts": {
-    "prepare-content": "node scripts/copy-demo.mjs && node scripts/copy-docs-assets.mjs",
+    "prepare-content": "node scripts/copy-demo.mjs && node scripts/copy-docs-assets.mjs && node scripts/check-llms-txt.mjs",
     "predev": "npm run prepare-content",
     "dev": "next dev",
     "prebuild": "npm run prepare-content",

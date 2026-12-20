@@ -12,10 +12,11 @@ import { Command } from "../command";
 import { Section } from "../section";
 
 const FEATURES = [
-  "Start scans from a spec file or URL, with the same safety settings as the CLI",
-  "Watch progress live and triage findings with severity, confidence and text filters",
+  "Scan history from the CLI, the dashboard and coding agents in one place",
+  "Start scans of a spec and MCP servers, with the same safety settings as the CLI",
+  "Watch progress live and filter findings by severity, confidence, category and text",
   "Open the full evidence for any finding and download every report format",
-  "Binds to 127.0.0.1; exposing it on a network requires an access token",
+  "Binds to 127.0.0.1, and its API needs a token printed in the start-up link",
 ];
 
 // Optional screenshot: dropped in by the release screenshot refresh (see README).
@@ -31,7 +32,8 @@ export function Dashboard() {
       lede={
         <>
           <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em] text-fg">{COMMANDS.serve}</code> opens a
-          dashboard at {DASHBOARD_URL} — no account, no cloud, your scan data stays on disk.
+          dashboard at {DASHBOARD_URL}. No account, no cloud, nothing loaded from the internet: your scan data stays on
+          disk.
         </>
       }
     >
@@ -56,7 +58,7 @@ export function Dashboard() {
           <BrowserFrame url={DASHBOARD_URL}>
             <Image
               src={SCREENSHOT}
-              alt="The Chaos Kitten dashboard showing a scan's findings."
+              alt="The dashboard's scan view for the lab: phases, 38 endpoints, 1,708 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login."
               width={2880}
               height={1800}
               sizes="(min-width: 1024px) 640px, 100vw"

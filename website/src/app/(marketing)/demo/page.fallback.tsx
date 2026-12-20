@@ -5,7 +5,7 @@ import { ExternalButton } from "@/components/button";
 import { Command } from "@/components/command";
 import { PageHeader } from "@/components/page-header";
 import { pageMetadata } from "@/lib/metadata";
-import { COMMANDS, DASHBOARD_URL, LINKS } from "@/lib/site";
+import { COMMANDS, DASHBOARD_URL, LINKS, PRE_RELEASE_INSTALL } from "@/lib/site";
 
 /*
  * Fallback for /demo/ — only registered when the dashboard's static demo build
@@ -23,7 +23,7 @@ export default function DemoFallbackPage() {
       <PageHeader
         eyebrow="Live demo"
         title="The dashboard demo isn't part of this build"
-        lede="The interactive demo is a static build of the real dashboard with sample data. It wasn't available when this site was built — but the dashboard itself is one command away."
+        lede="The interactive demo is a static build of the real dashboard with sample data. It wasn't available when this site was built, but the dashboard itself is one command away."
       />
       <div className="container-page grid grid-cols-1 gap-6 py-14 lg:grid-cols-2">
         <div className="card p-7">
@@ -35,7 +35,7 @@ export default function DemoFallbackPage() {
             It opens at {DASHBOARD_URL}, binds to localhost only, and keeps every scan on your disk.
           </p>
           <div className="mt-5 grid gap-2">
-            <Command command={COMMANDS.install} label="Copy install command" />
+            <Command command={PRE_RELEASE_INSTALL ?? COMMANDS.install} label="Copy install command" />
             <Command command={COMMANDS.serve} label="Copy serve command" />
           </div>
         </div>

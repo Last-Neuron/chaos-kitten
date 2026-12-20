@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 
+import { AgentSurface } from "@/components/home/agent-surface";
 import { Ai } from "@/components/home/ai";
 import { Ci } from "@/components/home/ci";
+import { CodingAgents } from "@/components/home/coding-agents";
 import { CompareTeaser } from "@/components/home/compare-teaser";
 import { Contributors } from "@/components/home/contributors";
 import { Dashboard } from "@/components/home/dashboard";
@@ -11,10 +13,10 @@ import { Hero } from "@/components/home/hero";
 import { HowItWorks } from "@/components/home/how-it-works";
 import { Safety } from "@/components/home/safety";
 import { pageMetadata } from "@/lib/metadata";
-import { LINKS, REPO_URL, SHORT_DESCRIPTION, SITE_NAME, SITE_URL, TAGLINE, VERSION } from "@/lib/site";
+import { HOME_TITLE, LINKS, REPO_URL, SHORT_DESCRIPTION, SITE_NAME, SITE_URL, TAGLINE, VERSION } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
-  title: `${SITE_NAME} — open-source API security scanner`,
+  title: HOME_TITLE,
   description: TAGLINE,
   path: "/",
   absoluteTitle: true,
@@ -27,7 +29,7 @@ const jsonLd = {
   description: SHORT_DESCRIPTION,
   url: SITE_URL,
   applicationCategory: "SecurityApplication",
-  applicationSubCategory: "API security testing (DAST)",
+  applicationSubCategory: "API, MCP server and LLM endpoint security testing (DAST)",
   operatingSystem: "Linux, macOS, Windows",
   softwareVersion: VERSION,
   license: "https://opensource.org/licenses/MIT",
@@ -50,8 +52,10 @@ export default function HomePage() {
       <Hero />
       <Features />
       <HowItWorks />
-      <Safety />
       <Ci />
+      <CodingAgents />
+      <AgentSurface />
+      <Safety />
       <Dashboard />
       <Ai />
       <CompareTeaser />

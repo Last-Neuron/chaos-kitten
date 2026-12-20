@@ -17,6 +17,7 @@ export async function Contributors() {
       eyebrow="Community"
       title="Built in the open"
       lede="Chaos Kitten is MIT-licensed and built by its contributors. New attack profiles, docs fixes and false-positive reports are all welcome."
+      className="border-y border-line bg-surface/40"
     >
       {contributors && contributors.length > 0 ? (
         <ul className="mt-12 flex flex-wrap gap-3" aria-label={`${contributors.length} contributors`}>
