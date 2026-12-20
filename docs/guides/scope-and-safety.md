@@ -51,6 +51,13 @@ Known limitation: scope works on host names, not resolved IP addresses. A
 name inside an allowed wildcard that resolves to a metadata address (DNS
 rebinding) is not detected.
 
+Spec downloads by the dashboard server (spec preview and spec discovery) and by
+`chaos-kitten diff` go further: they check the resolved addresses at connect
+time and on every redirect hop. A host name that resolves to a cloud-metadata
+or link-local address (169.254.0.0/16, fe80::/10, 100.100.100.200,
+fd00:ec2::254 and similar) is refused. Loopback and private addresses stay
+allowed. The limitation above still applies to scan traffic.
+
 ## Paths you never want touched
 
 `safety.exclude_paths` takes glob patterns. Matching requests are never sent:

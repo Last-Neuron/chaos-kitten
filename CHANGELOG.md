@@ -168,6 +168,21 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   published on `127.0.0.1` only, with Flask debug mode off.
 - Reports escape all target-controlled content (Jinja2 autoescaping) and redact
   credentials in evidence and `curl` commands.
+- Credentials in a target, spec or MCP URL (`https://user:pass@host`) are sent as
+  Basic auth to that origin only, for the default identity, and are never stored
+  or shown: results, events, reports, logs, the API and the dashboard show the
+  bare or masked URL.
+- Spec downloads by the dashboard server and `chaos-kitten diff` refuse host names
+  that resolve to cloud-metadata or link-local addresses, on every redirect hop.
+- The event stream's deprecated `?token=` must be spelled literally and is masked
+  in the access log even when percent-encoded.
+- A completed scan can no longer be marked incomplete by a concurrent read while
+  its findings are merged.
+- Stored evidence bodies are capped at 256 KiB per response (head plus windows
+  around the match); the dashboard caps highlights at 200 and collapses bodies
+  over 100,000 characters, so a hostile target cannot stall it.
+- The dashboard's CSP allows the HTML report's script by hash, so a report opened
+  from the dashboard with token auth keeps its theme toggle and filters.
 
 ### Migrating from 0.x
 

@@ -167,6 +167,22 @@ design and makes every object look vulnerable.
   commands in reports use placeholders such as `$CHAOS_TOKEN`.
 - **Dry runs** do not log in.
 
+### Credentials in a URL
+
+A target, a spec URL or an MCP endpoint may carry HTTP Basic credentials, for
+example `https://user:password@api.example.com`. Chaos Kitten takes them out of
+the URL and sends them as `Authorization: Basic …` only to that URL's origin and
+only with the default identity: never with another identity, never on
+unauthenticated probes, never across origins. An explicit `Authorization`
+header (in `target.headers` or the identity) takes precedence.
+
+The credentials are never stored or shown. Results, events, logs, reports, the
+server API and the dashboard show the bare URL or
+`https://user:***@api.example.com`, and the password is masked in recorded
+evidence like any other configured secret. Stored scans keep no credentials, so
+re-running a scan from the dashboard needs them again. For anything
+long-lived, prefer `auth.identities` with `${ENV}` references.
+
 ## Extra headers that are not credentials
 
 Headers every request needs, such as a tenant id, go under `target.headers`:

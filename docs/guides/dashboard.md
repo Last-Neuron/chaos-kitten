@@ -192,9 +192,16 @@ After a dropped connection, reconnect with `Last-Event-ID: <last id>` (or
 `scan.finished` event, and answers `204 No Content` when the scan is over and
 nothing is left to replay. The dashboard reads the stream with `fetch()` so it
 can send the `Authorization` header. The server still accepts the token as
-`?token=` on the event stream only, for `EventSource` clients; that is
-deprecated, because URLs end up in logs and browser history, and logs a
+`?token=` on the event stream only, for `EventSource` clients. The parameter
+name must be spelled exactly `token` (a percent-encoded name such as `%74oken`
+is refused), and the value is masked as `token=***` in the access log. This is
+deprecated, because URLs end up in logs and browser history, and it logs a
 warning.
+
+`spec_url` may include `user:password@`. The credentials are sent to that
+origin only (kept on same-origin redirects, dropped on others) and are never
+echoed back: the preview's `source` and the stored scan show `user:***@` or the
+bare URL.
 
 Example: start a scan and download its SARIF report. `spec_url` is optional;
 without it (and without `spec_content`) the scan probes the target's

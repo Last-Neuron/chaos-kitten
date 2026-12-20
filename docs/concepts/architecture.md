@@ -100,7 +100,11 @@ through `HttpExecutor` (`chaos_kitten/http`). For each request it:
 3. waits for a concurrency slot and a rate-limit token, and charges the
    request budget;
 4. attaches the identity's credentials, sends with a deadline, and reads at
-   most `executor.max_response_bytes`;
+   most `executor.max_response_bytes` (checks see the whole response; a
+   finding's evidence stores at most 256 KiB of each body: the head plus
+   windows around the payload and the matched text, with each cut marked
+   `… [N characters not stored] …`, `body_truncated` set and `body_size`
+   keeping the full size);
 5. follows redirects itself when asked (each hop is scope-checked, and
    credentials are stripped on cross-origin hops), retries according to the
    retry policy (429 and 503 pause the whole host), and re-authenticates once
@@ -179,7 +183,9 @@ scans started from either show up in both.
   finding. See [Detection model](detection-model.md).
 - **Hostile input everywhere.** Specs, responses and payloads are data:
   bounded parsing, no `eval`, autoescaped HTML reports with a strict CSP, and
-  shell-quoted PoCs.
+  shell-quoted PoCs. The dashboard's CSP allows exactly one inline script
+  hash: the HTML report's own script, so a report opened from the dashboard
+  keeps its theme toggle and filters.
 - **Safe defaults.** Scope limited to the target host, non-destructive mode,
   rate limits and a request budget are on unless you change them. See
   [Scope and safety](../guides/scope-and-safety.md).
