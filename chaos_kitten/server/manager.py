@@ -45,6 +45,7 @@ from chaos_kitten.engine.store import (
     RunStore,
     ScanNotFoundError,
     ScanSummary,
+    is_stale_settlement,
 )
 from chaos_kitten.exceptions import ChaosKittenError
 from chaos_kitten.http.scope import ScopePolicy
@@ -177,16 +178,28 @@ class ServerRunStore(RunStore):
         self._reserve_lock = threading.Lock()
         #: Scans whose final (terminal) result this process saved.
         self._settled: set[str] = set()
-        self._settle_lock = threading.Lock()
+        # The store's own (reentrant) lock: RunStore._settle saves under it,
+        # so a second lock here could be taken in the opposite order.
+        self._settle_lock = self._lock
 
     def save_result(self, result: ScanResult) -> None:
         """Save ``result``, but never replace a final result with a non-final one.
 
         A worker thread the engine started before it was cancelled (e.g. the
         initial ``running`` save during setup) can finish after the final
-        result was written; that late write is dropped.
+        result was written; that late write is dropped. So is an
+        "interrupted" ``INCOMPLETE`` written by a reader that raced with the
+        engine's final save (a backstop: :meth:`RunStore._settle` re-checks
+        under the lock already).
         """
         with self._settle_lock:
+            if result.id in self._settled and is_stale_settlement(result):
+                logger.warning(
+                    "scan %s: ignored an 'interrupted' state saved after its final "
+                    "result",
+                    result.id,
+                )
+                return
             if result.status.is_terminal:
                 self._settled.add(result.id)
             elif result.id in self._settled:

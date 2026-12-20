@@ -89,6 +89,11 @@ _STALE_MESSAGE: Final = (
 _CONFIDENCES: Final = frozenset(c.value for c in Confidence)
 
 
+def is_stale_settlement(result: ScanResult) -> bool:
+    """Whether ``result`` is the ``INCOMPLETE`` a reader wrote for a dead owner."""
+    return result.status is ScanStatus.INCOMPLETE and _STALE_MESSAGE in result.errors
+
+
 class StoreError(ChaosKittenError):
     """The run store could not read or write scan data."""
 
@@ -340,7 +345,9 @@ class RunStore:
         self._process_start = process_start
         self.stale_after = stale_after
         self._now = now
-        self._lock = threading.Lock()
+        #: Serialises writes, and the "is it still running?" decision of
+        #: :meth:`_settle` with them (reentrant: settling saves under it).
+        self._lock = threading.RLock()
         #: Run tokens of the scans this store created (scan id → token).
         self._tokens: dict[str, str] = {}
 
@@ -717,29 +724,71 @@ class RunStore:
     def _settle(self, result: ScanResult) -> ScanResult:
         """Bring a RUNNING/PENDING result up to date with ``findings.jsonl``.
 
-        A stale one (its owner is gone) becomes ``INCOMPLETE`` and is persisted
-        (best-effort); a live one is only returned with the logged findings.
+        A live one is only returned with the logged findings. A stale one (its
+        owner is gone) becomes ``INCOMPLETE`` and is persisted (best-effort).
+
+        Liveness is checked *before* the (possibly slow) merge, and checked
+        again under the store lock right before ``INCOMPLETE`` is written,
+        together with a fresh read of the stored status: the engine may have
+        saved its final result and released the scan since ``result`` was
+        read, and that final result must never be overwritten. (The engine
+        saves the final result before it releases the scan, so a release
+        seen here means the final result is already on disk.)
         """
         if result.status not in _LIVE_STATUSES:
             return result
-        merged = self._with_logged_findings(result)
         if self.is_live(result.id):
-            return merged
-        settled = merged.model_copy(
-            update={
-                "status": ScanStatus.INCOMPLETE,
-                "finished_at": result.finished_at or _utcnow(),
-                "errors": [*result.errors, _STALE_MESSAGE],
-            }
-        )
+            return self._with_logged_findings(result)
+        merged = self._with_logged_findings(result)
+        with self._lock:
+            if self.is_live(result.id):  # pragma: no cover - a new owner appeared
+                return merged
+            stored = self._stored_status(result.id)
+            if stored is None or stored in _LIVE_STATUSES:
+                settled = merged.model_copy(
+                    update={
+                        "status": ScanStatus.INCOMPLETE,
+                        "finished_at": result.finished_at or _utcnow(),
+                        "errors": [*result.errors, _STALE_MESSAGE],
+                    }
+                )
+                try:
+                    self.save_result(settled)
+                    self.release(result.id)
+                except OSError as exc:  # read-only data dir: still report it right
+                    logger.warning(
+                        "could not persist the settled state of scan %s: %s",
+                        result.id,
+                        exc,
+                    )
+                return settled
+        # The scan finished while it was being read: a final result never
+        # changes again, so it is read outside the lock.
         try:
-            self.save_result(settled)
-            self.release(result.id)
-        except OSError as exc:  # read-only data dir: still report it correctly
-            logger.warning(
-                "could not persist the settled state of scan %s: %s", result.id, exc
+            final = ScanResult.model_validate(
+                _read_json(self.path(result.id) / SCAN_FILE)
             )
-        return settled
+        except (OSError, ValueError, ValidationError) as exc:
+            logger.warning(
+                "scan %s: cannot re-read its final result (%s)", result.id, exc
+            )
+            return merged
+        return final if final.status not in _LIVE_STATUSES else merged
+
+    def _stored_status(self, scan_id: str) -> ScanStatus | None:
+        """The status currently on disk (``summary.json``, else ``scan.json``)."""
+        directory = self.path(scan_id)
+        for name in (SUMMARY_FILE, SCAN_FILE):
+            try:
+                data = _read_json(directory / name)
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict):
+                try:
+                    return ScanStatus(data.get("status"))
+                except ValueError:
+                    continue
+        return None
 
 
 __all__ = [
@@ -757,5 +806,6 @@ __all__ = [
     "ScanNotFoundError",
     "ScanSummary",
     "StoreError",
+    "is_stale_settlement",
     "redact_config",
 ]

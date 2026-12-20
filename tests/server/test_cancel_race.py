@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from chaos_kitten.config.schema import ChaosKittenConfig
+from chaos_kitten.engine import store as store_module
+from chaos_kitten.engine.store import is_stale_settlement
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 from chaos_kitten.server import ScanManager, ServerRunStore
 from chaos_kitten.server.schemas import ScanRequest
@@ -119,3 +121,43 @@ def test_store_never_downgrades_a_final_result(tmp_path: Path) -> None:
     store.reserve(scan_id, config, _result(scan_id, ScanStatus.PENDING))
     store.save_result(_result(scan_id, ScanStatus.RUNNING))
     assert store.load_result(scan_id).status is ScanStatus.RUNNING
+
+
+def test_store_drops_a_stale_settlement_after_the_final_result(tmp_path: Path) -> None:
+    """Backstop for the GET-while-finishing race: a reader's "interrupted"
+    INCOMPLETE that arrives after this process saved the final result is ignored."""
+    store = ServerRunStore(tmp_path / "data")
+    config: Any = ChaosKittenConfig.model_validate({"target": {"base_url": TARGET}})
+    scan_id = "20261201-000000-abcdee"
+    store.reserve(scan_id, config, _result(scan_id, ScanStatus.RUNNING))
+    store.save_result(_result(scan_id, ScanStatus.COMPLETED))
+    stale = _result(scan_id, ScanStatus.INCOMPLETE).model_copy(
+        update={"errors": [store_module._STALE_MESSAGE]}
+    )
+    assert is_stale_settlement(stale)
+    store.save_result(stale)
+    assert store.load_result(scan_id).status is ScanStatus.COMPLETED
+    # Another INCOMPLETE (e.g. a scan that hit its time budget) is a real result.
+    other = ServerRunStore(tmp_path / "other")
+    other.reserve(scan_id, config, _result(scan_id, ScanStatus.RUNNING))
+    other.save_result(_result(scan_id, ScanStatus.INCOMPLETE))
+    assert other.load_result(scan_id).status is ScanStatus.INCOMPLETE
+
+
+def test_settling_a_dead_scan_through_the_server_store_does_not_deadlock(
+    tmp_path: Path,
+) -> None:
+    """RunStore._settle saves under the store lock; ServerRunStore shares that lock."""
+    store = ServerRunStore(tmp_path / "data")
+    config: Any = ChaosKittenConfig.model_validate({"target": {"base_url": TARGET}})
+    scan_id = "20261201-000000-abcded"
+    store.reserve(scan_id, config, _result(scan_id, ScanStatus.RUNNING))
+    store.release(scan_id)  # the owner is gone
+    outcome: list[ScanStatus] = []
+    worker = threading.Thread(
+        target=lambda: outcome.append(store.load_result(scan_id).status)
+    )
+    worker.start()
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert outcome == [ScanStatus.INCOMPLETE]

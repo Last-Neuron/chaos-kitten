@@ -488,3 +488,95 @@ def test_heartbeat_refreshes_and_restores_the_owner_file(tmp_path: Path) -> None
     (other.path("s1") / OWNER_FILE).unlink()
     stranger.heartbeat("s1")
     assert not (other.path("s1") / OWNER_FILE).exists()
+
+
+# ------------------------------------------------- settle vs. the engine's finish
+
+
+def _finish(store: RunStore) -> None:
+    """What the engine's ``_finalize`` does: save the final result, then release."""
+    store.save_result(_result("s1", status=ScanStatus.COMPLETED))
+    store.release("s1")
+
+
+def _disk_status(store: RunStore) -> tuple[str, str]:
+    scan = json.loads((store.path("s1") / SCAN_FILE).read_text())
+    summary = json.loads((store.path("s1") / SUMMARY_FILE).read_text())
+    return scan["status"], summary["status"]
+
+
+@pytest.mark.parametrize(
+    "same_store", [True, False], ids=["in-process", "other-reader"]
+)
+def test_scan_finishing_before_the_liveness_check_is_not_settled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, same_store: bool
+) -> None:
+    """The engine finishes after a reader read ``scan.json`` (RUNNING) but before
+    the reader checked liveness: the final result is returned and kept, never
+    overwritten with "interrupted"."""
+    writer = _store(tmp_path)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    reader = writer if same_store else _store(tmp_path)
+    real_is_live = reader.is_live
+    calls: list[str] = []
+
+    def is_live(scan_id: str) -> bool:
+        if not calls:  # the interleaving: the engine finishes right now
+            _finish(writer)
+        calls.append(scan_id)
+        return real_is_live(scan_id)
+
+    monkeypatch.setattr(reader, "is_live", is_live)
+    result = reader.load_result("s1")
+    assert result.status is ScanStatus.COMPLETED
+    assert result.errors == []
+    assert _disk_status(writer) == ("completed", "completed")
+
+
+@pytest.mark.parametrize(
+    "same_store", [True, False], ids=["in-process", "other-reader"]
+)
+def test_scan_finishing_during_the_findings_merge_is_not_settled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, same_store: bool
+) -> None:
+    """The engine finishes while a reader merges a large ``findings.jsonl``."""
+    writer = _store(tmp_path)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    writer.append_finding("s1", _finding("logged"))
+    reader = writer if same_store else _store(tmp_path)
+    real_merge = reader._with_logged_findings
+    calls: list[str] = []
+
+    def merge(result: ScanResult) -> ScanResult:
+        if not calls:
+            _finish(writer)
+        calls.append(result.id)
+        return real_merge(result)
+
+    monkeypatch.setattr(reader, "_with_logged_findings", merge)
+    result = reader.load_result("s1")
+    assert result.status in (ScanStatus.RUNNING, ScanStatus.COMPLETED)
+    assert _disk_status(writer) == ("completed", "completed")
+    assert reader.load_result("s1").status is ScanStatus.COMPLETED
+
+
+def test_settle_rechecks_liveness_under_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner that looked dead but is alive again (late heartbeat) is not settled."""
+    writer = _store(tmp_path)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    reader = _store(tmp_path)
+    answers = iter([False, True])
+    monkeypatch.setattr(reader, "is_live", lambda scan_id: next(answers))
+    assert reader.load_result("s1").status is ScanStatus.RUNNING
+    assert _disk_status(writer) == ("running", "running")
+    assert (writer.path("s1") / OWNER_FILE).exists()
+
+
+def test_a_dead_owner_is_still_settled(tmp_path: Path) -> None:
+    writer = _store(tmp_path)
+    writer.create("s1", make_config(), result=_result("s1", status=ScanStatus.RUNNING))
+    result = _store(tmp_path, alive=False).load_result("s1")
+    assert result.status is ScanStatus.INCOMPLETE
+    assert _disk_status(writer) == ("incomplete", "incomplete")
