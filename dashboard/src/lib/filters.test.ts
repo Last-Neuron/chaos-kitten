@@ -124,7 +124,7 @@ describe("facets and helpers", () => {
 
 function profile(overrides: Partial<Omit<ProfileSummary, "category">> & { category?: string }): ProfileSummary {
   return {
-    id: "sql-injection",
+    id: "sqli",
     name: "SQL Injection",
     description: "Error and boolean based SQL injection",
     category: "injection",
@@ -143,17 +143,17 @@ function profile(overrides: Partial<Omit<ProfileSummary, "category">> & { catego
 describe("profiles", () => {
   const profiles = [
     profile({}),
-    profile({ id: "xss-reflected", name: "Reflected XSS", category: "xss", check: "xss", tags: [], cwe: ["CWE-79"] }),
+    profile({ id: "xss", name: "Reflected XSS", category: "xss", check: "xss", tags: [], cwe: ["CWE-79"] }),
     profile({ id: "race", name: "Race conditions", category: "business-logic", check: "race", tags: [], cwe: [], default_enabled: false }),
   ];
 
   it("filters by search, category and availability", () => {
     const ids = (f: Parameters<typeof filterProfiles>[1]) => filterProfiles(profiles, f).map((p) => p.id);
     expect(ids({ q: "", category: "", availability: "all" })).toHaveLength(3);
-    expect(ids({ q: "cwe-79", category: "", availability: "all" })).toEqual(["xss-reflected"]);
-    expect(ids({ q: "", category: "injection", availability: "all" })).toEqual(["sql-injection"]);
+    expect(ids({ q: "cwe-79", category: "", availability: "all" })).toEqual(["xss"]);
+    expect(ids({ q: "", category: "injection", availability: "all" })).toEqual(["sqli"]);
     expect(ids({ q: "", category: "", availability: "optional" })).toEqual(["race"]);
-    expect(ids({ q: "", category: "", availability: "enabled" })).toEqual(["sql-injection", "xss-reflected"]);
+    expect(ids({ q: "", category: "", availability: "enabled" })).toEqual(["sqli", "xss"]);
   });
 
   it("groups by category in the given order, unknown categories last", () => {

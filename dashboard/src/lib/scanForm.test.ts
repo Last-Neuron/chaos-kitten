@@ -18,7 +18,7 @@ import {
 
 function validForm(overrides: Partial<ScanFormState> = {}): ScanFormState {
   return {
-    ...initialScanForm(["sql-injection", "xss-reflected"]),
+    ...initialScanForm(["sqli", "xss"]),
     target: "http://localhost:5000/",
     specMode: "url",
     specUrl: "http://localhost:5000/openapi.yaml",
@@ -38,7 +38,7 @@ describe("validateScanForm", () => {
   });
 
   it("defaults to auto-discovery, which needs no spec", () => {
-    const form = initialScanForm(["sql-injection"]);
+    const form = initialScanForm(["sqli"]);
     expect(form.specMode).toBe("auto");
     expect(validateScanForm({ ...form, target: "http://127.0.0.1:5000" })).toEqual({});
   });
@@ -103,7 +103,7 @@ describe("buildScanRequest", () => {
       target: "http://localhost:5000",
       name: "Demo lab",
       spec_url: "http://localhost:5000/openapi.yaml",
-      profiles: ["sql-injection", "xss-reflected"],
+      profiles: ["sqli", "xss"],
       intensity: "high",
       safety: { destructive_mode: false, dry_run: true, max_requests: 500, allowed_domains: ["cdn.example.com"] },
       auth: { identities: { default: { type: "bearer", token: "alice-token" }, user_b: { type: "bearer", token: "bob-token" } } },

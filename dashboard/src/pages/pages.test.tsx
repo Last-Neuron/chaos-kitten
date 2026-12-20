@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { PROFILES } from "../api/mock/profiles";
 import { tokenStore } from "../api/token";
 import { renderApp } from "../test/render";
 
@@ -162,7 +163,8 @@ describe("dashboard pages (mock backend)", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(tokenStore.get()).toBe("purr-secret");
-    expect(await screen.findByText("28 loaded")).toBeInTheDocument();
+    // The mock lists the real built-in profiles (21 at 1.0).
+    expect(await screen.findByText(`${String(PROFILES.length)} loaded`)).toBeInTheDocument();
   });
 
   it("accepts the whole #token= link printed by chaos-kitten serve", async () => {

@@ -289,7 +289,7 @@ function petstoreSeed(started: number): ScanSeed {
         remediation: "Restrict origins if any endpoint returns user-specific data.",
         cwe: ["CWE-942"],
         owasp: ["API8:2023 Security Misconfiguration"],
-        profile: "cors-misconfiguration",
+        profile: "cors",
       }),
     },
     {
@@ -403,7 +403,7 @@ function inventorySeed(started: number): ScanSeed {
         remediation: "Map `sort` to an allow-list of column names; never interpolate identifiers.",
         cwe: ["CWE-89"],
         owasp: ["A03:2021 Injection"],
-        profile: "sql-injection",
+        profile: "sqli",
       }),
     },
     {
@@ -521,7 +521,7 @@ export function initialScans(scheduler: Scheduler): MockScanRecord[] {
       started: now - 30 * HOUR - 4 * MIN,
       durationMs: 41_800,
       attackCases: 148,
-      profiles: ["sql-injection", "xss-reflected", "auth-missing", "path-traversal", "bola"],
+      profiles: ["sqli", "xss", "auth-missing", "path-traversal", "bola"],
     }),
     usersServiceSeed(now - 3 * 24 * HOUR - 2 * HOUR),
   ];

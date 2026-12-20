@@ -53,6 +53,8 @@ jobs:
         run: python scripts/gen_schema.py --check
       - name: Generated reference docs are up to date
         run: python scripts/gen_docs.py --check
+      - name: Dashboard mock profiles match the built-in profiles
+        run: python scripts/gen_dashboard_profiles.py --check
       - name: Benchmark scorer self-test
         run: python scripts/check_benchmark.py --self-test
       - name: Built-in attack profiles are valid

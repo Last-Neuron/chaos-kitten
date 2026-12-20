@@ -586,7 +586,7 @@ export function mcpFindings(base: string, t0: number, durationMs: number, endpoi
       references: [`${CS}SQL_Injection_Prevention_Cheat_Sheet.html`, "https://cwe.mitre.org/data/definitions/89.html"],
       cwe: ["CWE-89"],
       owasp: ["API8:2023 Security Misconfiguration", "A03:2021 Injection"],
-      profile_id: "sql-injection",
+      profile_id: "sqli",
       tags: ["injection", "sqli", "mcp"],
       poc: mcpCurl(base, "/mcp", { id: 21, method: "tools/call", params: { name: "lookup_order", arguments: { order_id: payload } } }),
       detected_at: iso(ts),
