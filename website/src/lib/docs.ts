@@ -91,13 +91,24 @@ export function prettify(name: string) {
   return [head, ...rest].join(" ");
 }
 
+/** Drop HTML tags (and any stray "<" or ">") character by character. */
+function stripTags(text: string) {
+  let out = "";
+  let inTag = false;
+  for (const ch of text) {
+    if (ch === "<") inTag = true;
+    else if (ch === ">") inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out;
+}
+
 /** Strip inline Markdown and emoji from a heading so it works as plain text. */
 export function plainText(markdown: string) {
-  return markdown
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/[<>`*_~]/g, "")
+  return stripTags(
+    markdown.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"),
+  )
+    .replace(/[`*_~]/g, "")
     .replace(/\p{Extended_Pictographic}️?/gu, "")
     .replace(/\s+/g, " ")
     .trim();
