@@ -13,7 +13,9 @@
      blocked — in any carrier: override headers, the query (also one written
      into the path), form/multipart fields and JSON/GraphQL bodies
      (``X-HTTP-Method-Override: DELETE``, ``?_method=DELETE``,
-     ``{"_method": "DELETE"}``).
+     ``{"_method": "DELETE"}``). The headers and query of the request as
+     sent, after ``target.headers`` and credentials are added, are checked
+     again (:meth:`SafetyPolicy.check_wire`).
 
    * Unless ``destructive_mode`` is on: MCP ``tools/call`` requests (JSON-RPC,
      also inside batches and raw bodies) are blocked unless the tool was
@@ -247,11 +249,30 @@ class SafetyPolicy:
             )
         override = _method_override(spec, query)
         if override in DESTRUCTIVE_METHODS:
-            return SafetyDecision(
-                False,
-                f"method override to {override} is blocked in non-destructive mode",
-                ErrorKind.SAFETY_BLOCKED,
-            )
+            return _override_refused(override)
+        return ALLOW
+
+    def check_wire(
+        self, headers: Iterable[tuple[str, str]], query: str
+    ) -> SafetyDecision:
+        """Re-check method overrides on a request as it goes on the wire.
+
+        :meth:`check` sees the request the scan built; ``target.headers`` and
+        the identity's credentials (headers, query parameters) are added
+        later. ``headers`` are the final headers and ``query`` the final raw
+        query string, so an override carried by a credential or a configured
+        header is refused too.
+        """
+        if self.destructive_mode:
+            return ALLOW
+        carried = [
+            v for n, v in headers if n.strip().lower() in METHOD_OVERRIDE_HEADERS
+        ]
+        carried += [v for k, v in _form_pairs(query) if _is_override_param(k)]
+        for value in carried:
+            method = destructive_override(value)
+            if method is not None:
+                return _override_refused(method)
         return ALLOW
 
     def check_path(self, paths: Iterable[str]) -> SafetyDecision:
@@ -446,6 +467,32 @@ def _origin(url: str) -> str | None:
         return None
 
 
+def _override_refused(method: str) -> SafetyDecision:
+    return SafetyDecision(
+        False,
+        f"method override to {method} is blocked in non-destructive mode",
+        ErrorKind.SAFETY_BLOCKED,
+    )
+
+
+def _is_override_param(name: object) -> bool:
+    key = str(name).strip().lower()
+    return (
+        key in METHOD_OVERRIDE_PARAMS
+        or unquote_plus(key).strip() in METHOD_OVERRIDE_PARAMS
+    )
+
+
+def is_method_override_name(name: str) -> bool:
+    """Whether ``name`` is a method-override carrier as a header or parameter.
+
+    Used to refuse credentials named like an override
+    (``X-HTTP-Method-Override``, ``_method``, ...): a credential with such a
+    name would turn every request it is attached to into another method.
+    """
+    return name.strip().lower() in METHOD_OVERRIDE_HEADERS or _is_override_param(name)
+
+
 def _override_values(value: object) -> list[str]:
     """Upper-cased method tokens of an override value.
 
@@ -455,6 +502,14 @@ def _override_values(value: object) -> list[str]:
     if not isinstance(value, str):
         return []
     return value[:256].upper().replace(",", " ").split()
+
+
+def destructive_override(value: object) -> str | None:
+    """The destructive method (``DELETE``, ``PURGE``) an override value asks for."""
+    for token in _override_values(value):
+        if token in DESTRUCTIVE_METHODS:
+            return token
+    return None
 
 
 _PART_NAME = re.compile(r"""(?:^|[;\s])name\s*=\s*["']?([^"';\s]*)""", re.IGNORECASE)
@@ -581,11 +636,7 @@ def method_overrides(spec: RequestSpec, *, query: str | None = None) -> list[str
             pairs += _multipart_pairs(content)
         pairs += _form_pairs(content)
     for key, item in pairs:
-        name = str(key).strip().lower()
-        if (
-            name in METHOD_OVERRIDE_PARAMS
-            or unquote_plus(name).strip() in METHOD_OVERRIDE_PARAMS
-        ):
+        if _is_override_param(key):
             found += _override_values(item)
     return found
 
@@ -606,6 +657,8 @@ __all__ = [
     "METHOD_OVERRIDE_PARAMS",
     "SafetyDecision",
     "SafetyPolicy",
+    "destructive_override",
+    "is_method_override_name",
     "method_overrides",
     "path_candidates",
     "remove_dot_segments",

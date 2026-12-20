@@ -6,13 +6,15 @@ For each :class:`~chaos_kitten.models.http.RequestSpec` the executor
    preserved and the exact request-target is put on the wire;
 2. checks scope (:class:`.ScopePolicy`), safety (:class:`.SafetyPolicy`) and
    the time budget, then lets an optional interceptor modify or veto the
-   request (a modified request is checked again);
+   request (a modified request is checked again); login and token requests
+   get the same scope and safety checks;
 3. takes a global and a per-host concurrency slot, waits for any host pause
    and a rate-limit token, and charges the request budget;
 4. attaches the identity's credentials (``identity=None`` strips them all;
    credential-bearing ``target.headers`` are dropped then, and
    ``Authorization``/``Cookie`` from ``target.headers`` are only sent for the
-   ``default`` identity), sends with a total deadline and reads at most
+   ``default`` identity), re-checks method overrides on the request as
+   built, sends with a total deadline and reads at most
    ``max_response_bytes`` *decoded* bytes (bounded decompression; a body cut
    off mid-way is kept with ``ErrorKind.PROTOCOL`` and never retried);
 5. follows redirects manually when asked (scope + exclude check per hop,
@@ -84,7 +86,7 @@ from chaos_kitten.http.redaction import (
     is_sensitive_header,
 )
 from chaos_kitten.http.retry import RetryDecision, RetryPolicy
-from chaos_kitten.http.safety import SafetyPolicy
+from chaos_kitten.http.safety import SafetyDecision, SafetyPolicy
 from chaos_kitten.http.scope import (
     ScopePolicy,
     is_metadata_host,
@@ -113,6 +115,8 @@ from chaos_kitten.http.wire import (
 from chaos_kitten.models.http import (
     ErrorKind,
     Exchange,
+    FormBody,
+    JsonBody,
     RequestRecord,
     RequestSpec,
     ResponseRecord,
@@ -253,6 +257,9 @@ class _Outcome:
     wire_requests: int = 0
     started_at: datetime | None = None
     budget_refused: bool = False
+    #: The first request was refused as materialized (credentials added):
+    #: nothing was sent (see :meth:`SafetyPolicy.check_wire`).
+    refused: SafetyDecision | None = None
 
     def fail(self, err: ClassifiedError) -> _Outcome:
         self.response = None
@@ -782,6 +789,15 @@ class HttpExecutor:
                     p.spec, ErrorKind.INVALID_REQUEST, f"auth: {exc}", p.url, p.method
                 )
             outcome = await self._attempt(p, creds, host)
+            if outcome.refused is not None:
+                refused = outcome.refused
+                kind = refused.kind or ErrorKind.SAFETY_BLOCKED
+                if last is None:
+                    return self._refused(p.spec, kind, refused.reason, p.url, p.method)
+                # A retry (fresh credentials after a 401) was refused: keep
+                # the answer we have and say why it was not sent again.
+                last.error_kind, last.error = kind, f"not resent: {refused.reason}"
+                return self._to_exchange(p, last, tries)
             if outcome.budget_refused:
                 if last is None:
                     reason = self.safety.budget_decision().reason
@@ -926,13 +942,6 @@ class HttpExecutor:
         hops = 0
         while True:
             same = same_origin(url.origin_url, p.url.origin_url)
-            await hop_host.acquire_token()
-            if not self.safety.try_reserve():
-                if out.wire_requests == 0:
-                    out.budget_refused = True
-                else:
-                    out.error = "redirect not followed: request budget exhausted"
-                return out
             request, record = self._materialize(
                 p.spec,
                 method,
@@ -943,6 +952,21 @@ class HttpExecutor:
                 timeout=p.timeout,
                 basic=p.basic,
             )
+            wire = self._check_wire(request)
+            if not wire.allowed:
+                if out.wire_requests == 0:
+                    out.refused = wire
+                else:
+                    out.error_kind = wire.kind or ErrorKind.SAFETY_BLOCKED
+                    out.error = f"redirect to {url.display} blocked: {wire.reason}"
+                return out
+            await hop_host.acquire_token()
+            if not self.safety.try_reserve():
+                if out.wire_requests == 0:
+                    out.budget_refused = True
+                else:
+                    out.error = "redirect not followed: request budget exhausted"
+                return out
             if out.record is None:
                 out.record = record
                 out.started_at = _utcnow()
@@ -1180,6 +1204,22 @@ class HttpExecutor:
         )
         return request, self.redactor.redact_record(record)
 
+    def _check_wire(self, request: httpx.Request) -> SafetyDecision:
+        """Method overrides in ``request`` as built by :meth:`_materialize`.
+
+        The request-target put on the wire (the ``target`` extension) and
+        the final headers include ``target.headers`` and the identity's
+        credentials, which :meth:`SafetyPolicy.check` never saw.
+        """
+        target = request.extensions.get("target")
+        raw = target if isinstance(target, bytes) else request.url.raw_path
+        query = raw.partition(b"?")[2].decode("latin-1")
+        headers = [
+            (_decode_header(name), _decode_header(value))
+            for name, value in request.headers.raw
+        ]
+        return self.safety.check_wire(headers, query)
+
     def _response_record(
         self, raw: _Raw, url: BuiltUrl, chain: list[str]
     ) -> ResponseRecord:
@@ -1213,7 +1253,7 @@ class HttpExecutor:
             creds = await self._auth.credentials(p.spec.identity, self._auth_send)
         except AuthError:
             creds = NO_CREDENTIALS
-        _request, record = self._materialize(
+        request, record = self._materialize(
             p.spec,
             p.method,
             p.url,
@@ -1223,6 +1263,15 @@ class HttpExecutor:
             timeout=p.timeout,
             basic=p.basic,
         )
+        wire = self._check_wire(request)
+        if not wire.allowed:
+            return self._refused(
+                p.spec,
+                wire.kind or ErrorKind.SAFETY_BLOCKED,
+                wire.reason,
+                p.url,
+                p.method,
+            )
         return Exchange(
             spec=self.redactor.redact_spec(p.spec),
             request=record,
@@ -1272,6 +1321,13 @@ class HttpExecutor:
                     timeout=p.timeout,
                     basic=p.basic,
                 )
+                wire = self._check_wire(request)
+                if not wire.allowed:
+                    kind = wire.kind or ErrorKind.SAFETY_BLOCKED
+                    results.append(
+                        (i, self._refused(p.spec, kind, wire.reason, p.url, p.method))
+                    )
+                    continue
                 staged.append((i, p, request, record))
             if not staged:
                 return results
@@ -1339,7 +1395,8 @@ class HttpExecutor:
     # ------------------------------------------------------- authentication
 
     async def _auth_send(self, req: AuthRequest) -> AuthResponse:
-        """Send a login/token request (scoped, rate-limited, budgeted, audited)."""
+        """Send a login/token request (scoped, safety-checked, rate-limited,
+        budgeted, audited)."""
         self._require_client()
         try:
             url = build_url(self._base_url, req.url)
@@ -1353,9 +1410,6 @@ class HttpExecutor:
             raise AuthError(
                 f"authentication request to {decision.url} blocked: {decision.reason}"
             )
-        await self._require_limiter().host(url.origin).acquire_token()
-        if not self.safety.try_reserve():
-            raise AuthError("request budget exhausted during authentication")
         headers: list[tuple[str, str]] = [
             ("User-Agent", self._user_agent),
             ("Accept", "*/*"),
@@ -1373,6 +1427,11 @@ class HttpExecutor:
             content = urlencode(req.form).encode("ascii")
             headers.append(("Content-Type", "application/x-www-form-urlencoded"))
         headers += list(req.headers)
+        merged: dict[str, tuple[str, str]] = {n.lower(): (n, v) for n, v in headers}
+        await self._check_auth_safety(req, url, list(merged.values()))
+        await self._require_limiter().host(url.origin).acquire_token()
+        if not self.safety.try_reserve():
+            raise AuthError("request budget exhausted during authentication")
         ex = self.config.executor
         timeout = httpx.Timeout(
             connect=ex.timeout.connect,
@@ -1380,7 +1439,6 @@ class HttpExecutor:
             write=ex.timeout.read,
             pool=ex.timeout.total,
         )
-        merged: dict[str, tuple[str, str]] = {n.lower(): (n, v) for n, v in headers}
         try:
             request = httpx.Request(
                 req.method,
@@ -1445,6 +1503,59 @@ class HttpExecutor:
             ),
             body=raw.body,
             url=url.display,
+        )
+
+    async def _check_auth_safety(
+        self, req: AuthRequest, url: BuiltUrl, headers: list[tuple[str, str]]
+    ) -> None:
+        """Apply the safety policy to a login or token request.
+
+        Authentication requests follow the same rules as scan requests:
+        ``exclude_paths`` always, and in non-destructive mode no ``DELETE`` or
+        ``PURGE``, no method override to them and no MCP ``tools/call`` to a
+        tool that is not registered read-only (none is while the identities
+        log in). A refused request is audited and fails the login.
+
+        Raises:
+            AuthError: the request is refused.
+        """
+        body: JsonBody | FormBody | None = None
+        if req.json_body is not None:
+            body = JsonBody(value=req.json_body)
+        elif req.form is not None:
+            body = FormBody(fields=list(req.form))
+        method = req.method.strip().upper()
+        spec = RequestSpec(
+            method=method, path=req.url, headers=dict(headers), body=body
+        )
+        decision = self.safety.check(
+            spec,
+            method=method,
+            paths=self._path_spellings(url),
+            query=url.query,
+            origin=url.origin,
+        )
+        if decision.allowed:
+            return
+        shown = self.redactor.redact_text(url.display)
+        reason = self.redactor.redact_text(decision.reason)
+        await self._audit_record(
+            AuditEntry(
+                seq=0,
+                kind="auth",
+                scan_id=self._scan_id,
+                identity=req.identity or None,
+                method=method,
+                url=shown,
+                error_kind=(decision.kind or ErrorKind.SAFETY_BLOCKED).value,
+                error=reason,
+            )
+        )
+        raise AuthError(
+            f"authentication request {method} {shown} refused by the safety "
+            f"policy: {reason}",
+            hint="Login and token requests follow the same safety rules as the "
+            "scan (safety.exclude_paths, non-destructive mode).",
         )
 
     # ------------------------------------------------------------- results

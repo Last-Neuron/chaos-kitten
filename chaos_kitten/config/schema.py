@@ -231,6 +231,19 @@ class IdentityConfig(_Section):
             raise ValueError("api_key location must be header, query or cookie")
         return self
 
+    def credential_names(self) -> list[str]:
+        """Header, query parameter and cookie names this identity sends.
+
+        ``Authorization`` for ``bearer``, ``basic`` and OAuth2 is not listed.
+        """
+        if self.type == "api_key" and self.name:
+            return [self.name]
+        if self.type == "cookie":
+            return list(self.cookies)
+        if self.type == "login" and self.login is not None:
+            return [self.login.header_name]
+        return []
+
 
 class AuthConfig(_Section):
     """Named identities. ``default`` is used for normal requests; a second
@@ -425,6 +438,43 @@ class ChaosKittenConfig(_Section):
                 raise ValueError(
                     f"MCP endpoint {url!r} is out of scope ({decision.reason}); "
                     "add its host to safety.allowed_domains or use a path on the target"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _no_method_override_credentials(self) -> ChaosKittenConfig:
+        """In non-destructive mode, refuse credentials that are method overrides.
+
+        A credential named ``X-HTTP-Method-Override`` or ``_method`` (or a
+        ``target.headers`` override to ``DELETE``) would turn every request
+        into a delete on frameworks that honour overrides. The executor also
+        refuses such requests as they are sent; this reports the mistake
+        when the config is loaded.
+        """
+        if self.safety.destructive_mode:
+            return self
+        from chaos_kitten.http.safety import (
+            METHOD_OVERRIDE_HEADERS,
+            destructive_override,
+            is_method_override_name,
+        )
+
+        for identity, cfg in self.auth.identities.items():
+            for name in cfg.credential_names():
+                if is_method_override_name(name):
+                    raise ValueError(
+                        f"identity {identity!r} sends {name[:64]!r}, which is an "
+                        "HTTP method override, not a credential; it is refused in "
+                        "non-destructive mode"
+                    )
+        for name, value in self.target.headers.items():
+            if name.strip().lower() not in METHOD_OVERRIDE_HEADERS:
+                continue
+            method = destructive_override(value)
+            if method is not None:
+                raise ValueError(
+                    f"target.headers: {name.strip()!r} overrides the method to "
+                    f"{method}, which is refused in non-destructive mode"
                 )
         return self
 
