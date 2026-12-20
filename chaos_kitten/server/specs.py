@@ -29,6 +29,7 @@ import asyncio
 import os
 import shutil
 import tempfile
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Final
 from urllib.parse import urljoin
@@ -57,7 +58,11 @@ from chaos_kitten.server.schemas import (
     SpecFormatName,
     SpecPreview,
 )
-from chaos_kitten.url_credentials import mask_url_credentials
+from chaos_kitten.url_credentials import (
+    mask_url_credentials,
+    strip_url_credentials,
+    url_credentials,
+)
 
 MAX_REDIRECTS: Final = 5
 _REDIRECT_STATUSES: Final = frozenset({301, 302, 303, 307, 308})
@@ -304,15 +309,40 @@ def _preview_endpoint(ep: Endpoint) -> PreviewEndpoint:
 
 
 def build_preview(surface: ApiSurface) -> SpecPreview:
-    """The form-friendly summary of an :class:`ApiSurface`."""
+    """The form-friendly summary of an :class:`ApiSurface` (URL credentials masked)."""
     return SpecPreview(
         title=surface.title,
         version=surface.version,
         spec_format=surface.spec_format,
-        servers=list(surface.servers),
+        servers=[mask_url_credentials(server) for server in surface.servers],
         endpoints=[_preview_endpoint(ep) for ep in surface.endpoints],
-        warnings=list(surface.warnings),
+        warnings=[mask_url_credentials(warning) for warning in surface.warnings],
     )
+
+
+def _bare(url: str | None) -> str | None:
+    return strip_url_credentials(url) if url else url
+
+
+def _fetch_with_credentials(
+    fetch: Callable[[str], Awaitable[str]], urls: list[str]
+) -> Callable[[str], Awaitable[str]]:
+    """``fetch`` that, asked for one of ``urls`` without its credentials,
+    downloads the URL with them.
+
+    The ingestion code is only given bare URLs, so the ``servers`` it resolves
+    against them (a relative server, a Swagger spec without ``host``) and its
+    messages never carry a password; the credentials reach the fetcher alone,
+    which sends them to that URL's origin only.
+    """
+    known = {strip_url_credentials(url): url for url in urls if url_credentials(url)}
+    if not known:
+        return fetch
+
+    async def fetch_url(url: str) -> str:
+        return await fetch(known.get(url, url))
+
+    return fetch_url
 
 
 async def discover_spec(
@@ -334,17 +364,19 @@ async def discover_spec(
     """
     budget = deadline if deadline is not None else 2 * fetcher.timeout
     tried: list[str] = []
+    candidates = candidate_spec_urls(base_url)
+    fetch = _fetch_with_credentials(fetcher.fetch, candidates)
 
     async def probe() -> tuple[str, ApiSurface] | None:
-        for url in candidate_spec_urls(base_url):
+        for url in candidates:
             tried.append(url)
             try:
                 surface = await load_api_surface(
-                    url,
+                    strip_url_credentials(url),
                     fmt="auto",
-                    base_url=base_url,
+                    base_url=_bare(base_url),
                     allow_remote_refs=False,
-                    fetch=fetcher.fetch,
+                    fetch=fetch,
                 )
             except ChaosKittenError:
                 continue
@@ -401,14 +433,16 @@ async def preview_spec(
     if spec_content is None and spec_url is None and mcp is not None:
         return build_preview(await mcp.surface())
     if spec_content is not None:
-        surface = await _surface_from_text(spec_content, base_url=base_url, fmt=fmt)
+        surface = await _surface_from_text(
+            spec_content, base_url=_bare(base_url), fmt=fmt
+        )
     elif spec_url is not None:
         surface = await load_api_surface(
-            spec_url,
+            strip_url_credentials(spec_url.strip()),
             fmt=fmt,
-            base_url=base_url,
+            base_url=_bare(base_url),
             allow_remote_refs=False,
-            fetch=fetcher.fetch,
+            fetch=_fetch_with_credentials(fetcher.fetch, [spec_url.strip()]),
         )
         source = spec_url
     elif base_url is not None:

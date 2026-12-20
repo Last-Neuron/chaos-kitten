@@ -85,9 +85,26 @@ export function elapsedSeconds(start: string, end: string | null, now: number = 
 const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/)([^/?#\s@]*(?:@[^/?#\s@]*)*)@/g;
 
 /**
+ * A shorter password is a placeholder (`https://KEY:@host`, `KEY:X`): the
+ * username is then the secret. Mirrors `MIN_PASSWORD_LENGTH` on the server.
+ */
+const MIN_PASSWORD_LENGTH = 4;
+
+function decodeComponent(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
  * Mask the credentials of every URL in `text`: `http://alice:s3cret@api.test` →
- * `http://alice:***@api.test`, `https://TOKEN@host` → `https://***@host`.
- * The server already masks them; this keeps the dashboard safe on its own.
+ * `http://alice:***@api.test`. When the username is the secret (a key given
+ * alone, `https://TOKEN@host`, or with an empty or placeholder password,
+ * `https://TOKEN:@host`, `https://TOKEN:X@host`), the whole userinfo is
+ * masked: `https://***@host`. The server already masks them; this keeps the
+ * dashboard safe on its own.
  */
 export function maskUrlCredentials(text: string): string;
 export function maskUrlCredentials(text: string | null | undefined): string | null | undefined;
@@ -95,7 +112,11 @@ export function maskUrlCredentials(text: string | null | undefined): string | nu
   if (!text || !text.includes("@") || !text.includes("://")) return text;
   return text.replace(URL_USERINFO, (_match, scheme: string, userinfo: string) => {
     const colon = userinfo.indexOf(":");
-    return `${scheme}${colon >= 0 ? `${userinfo.slice(0, colon)}:***` : "***"}@`;
+    const user = colon >= 0 ? userinfo.slice(0, colon) : userinfo;
+    const password = colon >= 0 ? userinfo.slice(colon + 1) : "";
+    // `***`: masked before (masking stays idempotent).
+    const showUser = user !== "" && (password === "***" || decodeComponent(password).length >= MIN_PASSWORD_LENGTH);
+    return `${scheme}${showUser ? `${user}:***` : "***"}@`;
   });
 }
 

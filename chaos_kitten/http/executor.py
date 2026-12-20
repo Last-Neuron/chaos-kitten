@@ -201,6 +201,9 @@ class _Options:
     honour_dry_run: bool = True
     max_bytes: int | None = None
     follow_redirects: bool | None = None
+    #: ``Authorization: Basic`` from URL credentials for this request's origin
+    #: (:meth:`HttpExecutor.fetch_text`); an explicit one still wins.
+    basic: str | None = None
 
 
 _DEFAULTS = _Options()
@@ -216,6 +219,7 @@ class _Prepared:
     follow: bool
     timeout: httpx.Timeout
     deadline: float
+    basic: str | None = None
 
 
 @dataclass
@@ -488,8 +492,10 @@ class HttpExecutor:
         and :class:`SpecError` for any other failure. Credentials are only
         sent when the URL is on the target's origin. Credentials in the URL's
         userinfo (``https://user:password@host/openapi.json``) are sent as
-        ``Authorization: Basic`` to that URL (never across origins on a
-        redirect) and masked in every message. Works in dry-run mode.
+        ``Authorization: Basic`` to that URL's origin (never across origins on
+        a redirect) unless an explicit ``Authorization`` is configured for it
+        (``target.headers``, the identity), as for scan requests, and masked
+        in every message. Works in dry-run mode.
         """
         self._require_client()
         shown = mask_url_credentials(url)
@@ -521,7 +527,6 @@ class HttpExecutor:
         )
         if basic is not None:
             self.redactor.add_secret(basic.split(" ", 1)[1])
-            headers["Authorization"] = basic
         spec = RequestSpec(
             method="GET",
             path=strip_url_credentials(url),
@@ -533,6 +538,7 @@ class HttpExecutor:
             honour_dry_run=False,
             max_bytes=FETCH_MAX_BYTES,
             follow_redirects=True,
+            basic=basic,
         )
         exchange = await self._send(spec, options)
         if exchange.error_kind == ErrorKind.SCOPE_BLOCKED:
@@ -740,6 +746,7 @@ class HttpExecutor:
                 connect=ex.timeout.connect, read=read, write=read, pool=deadline
             ),
             deadline=deadline,
+            basic=options.basic,
         )
 
     def _path_spellings(self, url: BuiltUrl) -> list[str]:
@@ -934,6 +941,7 @@ class HttpExecutor:
                 creds if same else NO_CREDENTIALS,
                 strip=not same,
                 timeout=p.timeout,
+                basic=p.basic,
             )
             if out.record is None:
                 out.record = record
@@ -1050,11 +1058,16 @@ class HttpExecutor:
         *,
         strip: bool,
         timeout: httpx.Timeout,
+        basic: str | None = None,
     ) -> tuple[httpx.Request, RequestRecord]:
         """Assemble headers/cookies/credentials and the redacted record.
 
-        Precedence (later wins): defaults < ``target.headers`` < identity
-        credentials < body content type < ``spec.headers``. Cookies merge by
+        Precedence (later wins): defaults < URL credentials (``Authorization:
+        Basic``) < ``target.headers`` < identity credentials < body content
+        type < ``spec.headers``. URL credentials are those of the origin
+        (default identity only), or ``basic`` (the fetched URL's own, for
+        :meth:`fetch_text`, with any identity); never on a cross-origin hop
+        (``strip``). Cookies merge by
         name with the same precedence: a ``Cookie`` in ``target.headers`` <
         identity cookies and session jar < ``spec.cookies``; only an explicit
         ``Cookie`` in ``spec.headers`` replaces the whole set.
@@ -1093,13 +1106,10 @@ class HttpExecutor:
                 target_cookies.extend(parse_cookie_header(value))
                 continue
             put(name, value, sensitive)
-        url_basic = self._url_basic.get(url.origin)
-        if (
-            url_basic is not None
-            and not no_creds
-            and not other_user
-            and "authorization" not in entries
-        ):
+        url_basic = None if no_creds or other_user else self._url_basic.get(url.origin)
+        if basic is not None and not strip:
+            url_basic = basic
+        if url_basic is not None and "authorization" not in entries:
             put("Authorization", url_basic, True)
         for name, value in creds.headers:
             put(name, value, True)
@@ -1204,7 +1214,14 @@ class HttpExecutor:
         except AuthError:
             creds = NO_CREDENTIALS
         _request, record = self._materialize(
-            p.spec, p.method, p.url, p.body, creds, strip=False, timeout=p.timeout
+            p.spec,
+            p.method,
+            p.url,
+            p.body,
+            creds,
+            strip=False,
+            timeout=p.timeout,
+            basic=p.basic,
         )
         return Exchange(
             spec=self.redactor.redact_spec(p.spec),
@@ -1253,6 +1270,7 @@ class HttpExecutor:
                     creds,
                     strip=False,
                     timeout=p.timeout,
+                    basic=p.basic,
                 )
                 staged.append((i, p, request, record))
             if not staged:

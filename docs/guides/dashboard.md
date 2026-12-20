@@ -200,8 +200,8 @@ warning.
 
 `spec_url` may include `user:password@`. The credentials are sent to that
 origin only (kept on same-origin redirects, dropped on others) and are never
-echoed back: the preview's `source` and the stored scan show `user:***@` or the
-bare URL.
+echoed back: the preview's `source` and the stored scan show `user:***@`, `***@`
+(a key given as the username) or the bare URL.
 
 Example: start a scan and download its SARIF report. `spec_url` is optional;
 without it (and without `spec_content`) the scan probes the target's

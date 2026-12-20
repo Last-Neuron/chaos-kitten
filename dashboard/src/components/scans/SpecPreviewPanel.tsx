@@ -53,7 +53,7 @@ export function SpecPreviewPanel({ preview }: { preview: SpecPreview }) {
           {servers ? ` · ${tools} MCP tool${tools === 1 ? "" : "s"} on ${servers} server${servers === 1 ? "" : "s"}` : ""} · {secured} require auth
         </span>
         {preview.servers.length ? (
-          <span className="truncate font-mono text-xs text-subtle sm:ml-auto">{preview.servers.join(", ")}</span>
+          <span className="truncate font-mono text-xs text-subtle sm:ml-auto">{preview.servers.map((s) => maskUrlCredentials(s)).join(", ")}</span>
         ) : null}
         {preview.source ? (
           <p className="w-full truncate text-xs text-subtle">
@@ -66,7 +66,7 @@ export function SpecPreviewPanel({ preview }: { preview: SpecPreview }) {
           {preview.warnings.map((w) => (
             <li key={w} className="flex items-start gap-2">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
-              {w}
+              {maskUrlCredentials(w)}
             </li>
           ))}
         </ul>

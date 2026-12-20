@@ -287,6 +287,99 @@ async def test_url_credentials_are_used_but_never_shown(
     assert "PLACEHOLDER-PASS-1" not in failed.text
 
 
+RELATIVE_SERVERS_SPEC = json.dumps({**OPENAPI_SPEC, "servers": [{"url": "/v1"}]})
+SWAGGER_WITHOUT_HOST = json.dumps(
+    {
+        "swagger": "2.0",
+        "info": {"title": "t", "version": "1"},
+        "basePath": "/api",
+        "paths": {"/items": {"get": {"responses": {"200": {"description": "ok"}}}}},
+    }
+)
+SPEC_WITH_CREDENTIALED_SERVER = json.dumps(
+    {
+        **OPENAPI_SPEC,
+        "servers": [{"url": "https://carol:PLACEHOLDER-PASS-3@api.test/v1"}],
+    }
+)
+TARGET_WITH_CREDENTIALS = "http://alice:PLACEHOLDER-PASS-1@api.test"
+
+
+@pytest.mark.parametrize(
+    ("body", "servers", "authorization"),
+    [
+        (
+            {
+                "spec_content": RELATIVE_SERVERS_SPEC,
+                "base_url": TARGET_WITH_CREDENTIALS,
+            },
+            ["http://api.test/v1"],
+            None,
+        ),
+        (
+            {"spec_content": SWAGGER_WITHOUT_HOST, "base_url": TARGET_WITH_CREDENTIALS},
+            ["http://api.test/api"],
+            None,
+        ),
+        (
+            {"spec_url": "https://bob:PLACEHOLDER-PASS-2@specs.test/openapi.json"},
+            ["https://specs.test/v1"],
+            ("bob", "PLACEHOLDER-PASS-2"),
+        ),
+        (
+            {
+                "spec_url": "https://specs.test/openapi.json",
+                "base_url": TARGET_WITH_CREDENTIALS,
+            },
+            ["http://api.test/v1"],
+            None,
+        ),
+        (  # discovery on the target
+            {"base_url": TARGET_WITH_CREDENTIALS},
+            ["http://api.test/v1"],
+            ("alice", "PLACEHOLDER-PASS-1"),
+        ),
+        (  # credentials written into the spec itself are masked too
+            {"spec_content": SPEC_WITH_CREDENTIALED_SERVER},
+            ["https://carol:***@api.test/v1"],
+            None,
+        ),
+    ],
+)
+async def test_preview_servers_never_carry_url_credentials(
+    make_harness: HarnessFactory,
+    body: dict[str, str],
+    servers: list[str],
+    authorization: tuple[str, str] | None,
+) -> None:
+    """Relative servers (and Swagger without ``host``) are resolved against
+    the bare target / spec URL: only the download uses the credentials."""
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/openapi.json":
+            return httpx.Response(200, text=RELATIVE_SERVERS_SPEC)
+        return httpx.Response(404, text="nope")
+
+    recorder = Recorder(serve)
+    harness = await make_harness(fetch_transport=recorder.transport)
+    response = await _preview(harness, **body)
+    assert response.status_code == 200, response.text
+    assert response.json()["servers"] == servers
+    for placeholder in (
+        "PLACEHOLDER-PASS-1",
+        "PLACEHOLDER-PASS-2",
+        "PLACEHOLDER-PASS-3",
+    ):
+        assert placeholder not in response.text
+    expected = (
+        "Basic " + base64.b64encode(":".join(authorization).encode()).decode()
+        if authorization
+        else None
+    )
+    downloads = [r.headers.get("authorization") for r in recorder.requests]
+    assert downloads == ([] if "spec_content" in body else [expected])
+
+
 async def test_remote_refs_are_not_followed_for_a_preview(
     make_harness: HarnessFactory,
 ) -> None:

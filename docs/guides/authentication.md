@@ -179,7 +179,10 @@ header (in `target.headers` or the identity) takes precedence.
 The credentials are never stored or shown. Results, events, logs, reports, the
 server API and the dashboard show the bare URL or
 `https://user:***@api.example.com`, and the password is masked in recorded
-evidence like any other configured secret. Stored scans keep no credentials, so
+evidence like any other configured secret. A key passed as the username, with no
+password or a placeholder one shorter than 4 characters
+(`https://KEY:@api.example.com`), is treated as the secret instead: the URL
+shows as `https://***@api.example.com`. Stored scans keep no credentials, so
 re-running a scan from the dashboard needs them again. For anything
 long-lived, prefer `auth.identities` with `${ENV}` references.
 

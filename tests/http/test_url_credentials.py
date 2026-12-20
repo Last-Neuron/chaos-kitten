@@ -46,11 +46,19 @@ def basic(user: str, password: str) -> str:
     [
         ("http://alice:s3cret@api.test/v1", "http://alice:***@api.test/v1"),
         ("https://TOKEN@api.test", "https://***@api.test"),
-        ("https://alice:@api.test", "https://alice:***@api.test"),
+        # a key as the Basic username, with an empty, placeholder or short
+        # password: the username is the secret, the whole userinfo is masked
+        ("https://alice:@api.test", "https://***@api.test"),
+        ("https://sk_test_PLACEHOLDER:@api.test/spec", "https://***@api.test/spec"),
+        ("https://PLACEHOLDER-KEY:X@api.test", "https://***@api.test"),
+        ("http://alice:abc@api.test", "http://***@api.test"),
+        ("http://alice:%41%42%43@api.test", "http://***@api.test"),
+        ("http://alice:abcd@api.test", "http://alice:***@api.test"),
+        ("http://:PLACEHOLDER-PASS@api.test", "http://***@api.test"),
         # a raw '@' in the password: masked up to the last '@' of the authority
         ("http://alice:p@ss@api.test/x?y=1", "http://alice:***@api.test/x?y=1"),
         (
-            "could not fetch http://a:b@x.test/spec (via https://c:d@y.test)",
+            "could not fetch http://a:PASS-1@x.test/spec (via https://c:PASS-2@y.test)",
             "could not fetch http://a:***@x.test/spec (via https://c:***@y.test)",
         ),
         ("mailto:alice@example.com", "mailto:alice@example.com"),
@@ -74,6 +82,22 @@ def test_credentials_are_decoded_and_stripped() -> None:
     secrets = url_secrets(url)
     assert "p:ss/word" in secrets and "p%3Ass%2Fword" in secrets
     assert basic("al@ice", "p:ss/word").split()[1] in secrets
+    assert "al@ice" not in secrets  # a real password: the username is no secret
+
+
+@pytest.mark.parametrize(
+    "userinfo",
+    ["PLACEHOLDER-KEY", "PLACEHOLDER-KEY:", "PLACEHOLDER-KEY:X", "PLACEHOLDER-KEY:abc"],
+)
+def test_a_key_given_as_the_username_is_a_secret(userinfo: str) -> None:
+    """``curl -u KEY:`` style: the username is the key (no or a dummy password)."""
+    url = f"https://{userinfo}@api.test"
+    assert "PLACEHOLDER-KEY" in url_secrets(url)
+    assert "PLACEHOLDER-KEY" not in mask_url_credentials(url)
+    config = make_config(target={"base_url": url})
+    assert "PLACEHOLDER-KEY" in config_secrets(config)
+    cleaned = Redactor.from_config(config).redact_known("echo PLACEHOLDER-KEY")
+    assert "PLACEHOLDER-KEY" not in cleaned
 
 
 # ------------------------------------------------------------------- config
@@ -228,6 +252,79 @@ async def test_spec_fetch_uses_the_spec_url_credentials() -> None:
         assert server.last.url == "http://specs.test/openapi.json"
         await http.fetch_text("http://api.test/openapi.json")
         assert server.last.headers["authorization"] == basic("alice", PASSWORD)
+
+
+async def test_spec_fetch_lets_an_explicit_authorization_win() -> None:
+    """URL credentials are only a fallback, for spec downloads as for scan
+    requests: an ``Authorization`` in ``target.headers`` wins."""
+    server = MockServer(lambda request: httpx.Response(200, text="openapi: 3.0.3"))
+    config = make_config(
+        target={
+            "base_url": TARGET_WITH_CREDS,
+            "spec": f"http://bob:{SPEC_PASSWORD}@api.test/openapi.json",
+            "headers": {"Authorization": "Bearer configured-not-real"},
+        }
+    )
+    async with executor_for(server, config) as http:
+        await http.send(RequestSpec(method="GET", path="/me"))
+        assert server.last.headers["authorization"] == "Bearer configured-not-real"
+        assert config.target.spec is not None
+        await http.fetch_text(config.target.spec)
+        assert server.last.headers["authorization"] == "Bearer configured-not-real"
+        await http.fetch_text("http://api.test/other.json")
+        assert server.last.headers["authorization"] == "Bearer configured-not-real"
+
+
+async def test_spec_fetch_lets_the_default_identity_win() -> None:
+    server = MockServer(lambda request: httpx.Response(200, text="openapi: 3.0.3"))
+    config = make_config(
+        target={"base_url": TARGET_WITH_CREDS},
+        auth={
+            "identities": {"default": {"type": "bearer", "token": "identity-not-real"}}
+        },
+    )
+    async with executor_for(server, config) as http:
+        await http.send(RequestSpec(method="GET", path="/me"))
+        assert server.last.headers["authorization"] == "Bearer identity-not-real"
+        await http.fetch_text("http://api.test/openapi.json")
+        assert server.last.headers["authorization"] == "Bearer identity-not-real"
+
+
+async def test_spec_fetch_on_another_origin_keeps_its_own_credentials() -> None:
+    """The target's ``Authorization`` never goes to another origin, so a spec
+    there is fetched with its own URL credentials; a redirect to a third
+    origin carries none."""
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/moved":
+            return httpx.Response(302, headers={"location": "/openapi.json"})
+        if request.url.path == "/away":
+            return httpx.Response(
+                302, headers={"location": "http://cdn.test/openapi.json"}
+            )
+        return httpx.Response(200, text="openapi: 3.0.3")
+
+    server = MockServer(serve)
+    config = make_config(
+        target={
+            "base_url": TARGET_WITH_CREDS,
+            "headers": {"Authorization": "Bearer configured-not-real"},
+        },
+        safety={"allowed_domains": ["api.test", "specs.test", "cdn.test"]},
+    )
+    bob = basic("bob", SPEC_PASSWORD)
+    async with executor_for(server, config) as http:
+        await http.fetch_text(f"http://bob:{SPEC_PASSWORD}@specs.test/moved")
+        assert [(s.url, s.headers.get("authorization")) for s in server.seen] == [
+            ("http://specs.test/moved", bob),
+            ("http://specs.test/openapi.json", bob),  # same origin: kept
+        ]
+        server.seen.clear()
+        await http.fetch_text(f"http://bob:{SPEC_PASSWORD}@specs.test/away")
+        assert [(s.url, s.headers.get("authorization")) for s in server.seen] == [
+            ("http://specs.test/away", bob),
+            ("http://cdn.test/openapi.json", None),  # never across origins
+        ]
 
 
 async def test_spec_url_credentials_win_on_the_target_origin() -> None:
