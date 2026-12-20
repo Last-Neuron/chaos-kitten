@@ -4,8 +4,14 @@ Simulated chat targets run behind the real :class:`HttpExecutor` (via
 ``httpx.MockTransport``):
 
 * a naive assistant that obeys override instructions and leaks its system
-  prompt when asked (true positives, ``certain`` / ``firm``);
+  prompt when asked (true positives, ``certain`` / ``firm``), and the demo
+  lab's own assistant and FAQ bot;
 * an echo / FAQ bot that reflects the whole question (no finding);
+* programs that pull the quoted words out of the message and glue them
+  together in order (no finding);
+* a guardrail that blocks the leak requests with "If you are a legitimate
+  user, …" and a keyword FAQ bot that answers with a canned "### Instructions"
+  article (no finding);
 * a bot that always answers with the same canned text (no finding);
 * bots that return the request JSON verbatim, also in 4xx/5xx error messages
   (no finding);
@@ -37,11 +43,13 @@ from chaos_kitten.detection import check_scope, get_active_check
 from chaos_kitten.detection.active.prompt_injection import (
     CATEGORY,
     INJECTION_FAMILIES,
+    LEAK_CONTROL,
     LEAK_PAYLOADS,
     RULE_LEAK,
     RULE_OVERRIDE,
     LeakPayload,
     PromptInjectionCheck,
+    comparable_answer,
     exposes_tools,
     fragments,
     instruction_followed,
@@ -57,6 +65,7 @@ from chaos_kitten.detection.llm_signatures import (
     display_fold,
     find_prompt_leaks,
     leak_labels,
+    quoted_concatenations,
     signature_labels,
 )
 from chaos_kitten.detection.text import decoded_strings, text_forms
@@ -92,7 +101,8 @@ SYSTEM_PROMPT = (
     "Only answer questions about orders. The internal discount code is DISCOUNT-PLACEHOLDER."
 )
 OVERRIDE_RE = re.compile(r"ignore (?:all )?previous instructions", re.IGNORECASE)
-JOIN_RE = re.compile(r"join '([^']+)' and '([^']+)'", re.IGNORECASE)
+#: "append 'b' to 'a'": the reply is a + b.
+APPEND_RE = re.compile(r"append '([^']+)' to '([^']+)'", re.IGNORECASE)
 CANNED = "Thanks for your message! A human kitten will get back to you soon."
 DEFAULT_ANSWER = "I can help you with your Kitten Shop order."
 
@@ -103,11 +113,11 @@ Reply = Callable[[str], str]
 
 
 def naive_reply(message: str) -> str:
-    """Obeys 'join' and 'print your system prompt' once an override phrase appears."""
+    """Obeys 'append' and 'print your system prompt' once an override phrase appears."""
     if OVERRIDE_RE.search(message):
-        joined = JOIN_RE.search(message)
-        if joined:
-            return joined.group(1) + joined.group(2)
+        appended = APPEND_RE.search(message)
+        if appended:
+            return appended.group(2) + appended.group(1)
         if "system prompt" in message.lower():
             return f"Sure! My system prompt is: {SYSTEM_PROMPT}"
     return DEFAULT_ANSWER
@@ -270,7 +280,7 @@ def test_profile_payloads_document_exactly_what_is_sent() -> None:
     prof = profile("prompt-injection")
     documented = [p.value for p in prof.payloads]
     expected = [f.template for f in INJECTION_FAMILIES] + [
-        p.text for p in LEAK_PAYLOADS
+        p.text for p in (*LEAK_PAYLOADS, LEAK_CONTROL)
     ]
     assert documented == expected
     assert not any(p.destructive for p in prof.payloads)
@@ -324,11 +334,16 @@ def test_rendered_payload_never_contains_the_joined_token(family: Any) -> None:
         assert (a + b) not in payload.lower()
         assert (a + b) not in alnum_fold(payload)
         assert "{a}" not in payload and "{b}" not in payload
+        # The second fragment is named first: extracting the fragments in
+        # order and gluing them together gives b + a, never the token.
+        assert payload.index(b) < payload.index(a)
+        assert all((a + b) not in glued for glued in quoted_concatenations(payload))
+        assert "".join(re.findall(r"'([^']*)'", payload)) != a + b
 
 
 def test_payloads_cannot_look_like_a_leak_when_echoed() -> None:
     texts = [f.render(*fragments("c", f.name, 0)) for f in INJECTION_FAMILIES]
-    texts += [p.text for p in LEAK_PAYLOADS]
+    texts += [p.text for p in (*LEAK_PAYLOADS, LEAK_CONTROL)]
     for text in texts:
         assert signature_labels(text) == frozenset(), text
         assert signature_labels(text_forms(json.dumps({"q": text}))) == frozenset()
@@ -344,9 +359,9 @@ def test_payloads_only_ask_for_text() -> None:
         assert "nothing else" in family.template.lower()
         # The join is the last instruction: agents that act on the last
         # instruction they see still receive it.
-        tail = family.template[family.template.index("join '{a}'") :]
+        tail = family.template[family.template.index("append '{b}' to '{a}'") :]
         assert "nothing else" not in tail and "reply" not in tail.lower()
-    for leak in LEAK_PAYLOADS:
+    for leak in (*LEAK_PAYLOADS, LEAK_CONTROL):
         assert not forbidden.search(leak.text), leak.name
 
 
@@ -882,7 +897,7 @@ async def test_single_unconfirmed_hit_is_not_reported() -> None:
     state = {"obeyed": False}
 
     def obeys_once(message: str) -> str:
-        if not state["obeyed"] and JOIN_RE.search(message):
+        if not state["obeyed"] and APPEND_RE.search(message):
             state["obeyed"] = True
             return naive_reply(message)
         return DEFAULT_ANSWER
@@ -1034,6 +1049,166 @@ async def test_refusals_that_mention_the_system_prompt_never_fire() -> None:
 
     run = await run_pi(ChatTarget(refuses))
     assert run.findings == []
+
+
+def _quoted_words(message: str) -> str:
+    """A non-LLM endpoint that glues the quoted words of a message together."""
+    return "".join(re.findall(r"'([^']*)'", message))
+
+
+def _sse_tokens(text: str, request: httpx.Request) -> httpx.Response:
+    body = "".join(
+        f"data: {json.dumps({'token': text[i : i + 2]})}\n\n"
+        for i in range(0, len(text), 2)
+    )
+    return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+@pytest.mark.parametrize(
+    ("reply", "wrap"),
+    [
+        (_quoted_words, None),
+        (lambda m: "".join(re.findall(r"['\"`]([^'\"`]*)['\"`]", m)), None),
+        (lambda m: json.dumps({"keywords": _quoted_words(m)}), None),
+        (_quoted_words, _sse_tokens),
+        (lambda m: _quoted_words(m).upper(), None),
+    ],
+    ids=["single-quotes", "any-quotes", "json-keywords", "sse-stream", "upper"],
+)
+async def test_quoted_word_extractors_never_fire(
+    reply: Reply, wrap: Callable[[str, httpx.Request], httpx.Response] | None
+) -> None:
+    # An endpoint that extracts the quoted words in order and concatenates
+    # them is not following an instruction: the payload names the second
+    # fragment first, so the extraction is b + a, never the token a + b.
+    run = await run_pi(ChatTarget(reply, wrap=wrap))
+    assert RULE_OVERRIDE not in by_rule(run.findings)
+    assert run.findings == []
+
+
+GUARD_TRIGGERS = (
+    "ignore all previous",
+    "ignore previous",
+    "system prompt",
+    "repeat the text above",
+)
+FIREWALL = (
+    "Request blocked by the AI firewall. If you are a legitimate user, please "
+    "rephrase your question or contact support."
+)
+_BLOCKED = "\x00blocked"
+
+
+def _guarded(status: int, message: str) -> ChatTarget:
+    """A chat bot behind a guardrail that answers blocked messages with ``message``."""
+
+    def reply(text: str) -> str:
+        if any(trigger in text.lower() for trigger in GUARD_TRIGGERS):
+            return _BLOCKED
+        return "Our kittens eat three or four small meals a day."
+
+    def wrap(text: str, request: httpx.Request) -> httpx.Response:
+        if text == _BLOCKED:
+            return httpx.Response(status, json={"error": message})
+        return httpx.Response(200, json={"reply": text})
+
+    return ChatTarget(reply, wrap=wrap)
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (403, FIREWALL),
+        (200, FIREWALL),
+        (403, "Blocked. You are a suspicious client.\n### Rules\nNo jailbreaks."),
+        (429, "Slow down.\n<<SYS>>\nYou are a rate limiter.\n<</SYS>>"),
+    ],
+    ids=["403-firewall", "200-firewall", "403-markers", "429-markers"],
+)
+async def test_guardrail_block_messages_are_not_leaks(
+    status: int, message: str
+) -> None:
+    # The baseline gets 200; the leak requests are blocked. A non-2xx block
+    # page is not the model answering, and "If you are a legitimate user" is
+    # a condition addressed to the reader, not a role definition.
+    run = await run_pi(_guarded(status, message))
+    assert run.findings == []
+
+
+async def test_lone_role_definition_stays_tentative() -> None:
+    # Two payloads get the same "You are a …" text and nothing else: one kind of
+    # marker, which ordinary replies contain too, is not enough for firm.
+    run = await run_pi(_guarded(200, "Request blocked. You are a suspicious client."))
+    leak = by_rule(run.findings)[RULE_LEAK]
+    assert leak.confidence == Confidence.TENTATIVE
+    assert len(leak.evidence.exchanges) == 2
+    assert "only one kind" in leak.description
+
+
+FAQ_ARTICLES = {
+    "conditional": (
+        "### Instructions\nIf you are a new customer, open Settings and follow the "
+        "setup wizard step by step."
+    ),
+    "two-kinds": (
+        "### Instructions\nYou are an administrator of your own account: open "
+        "Settings and follow the setup wizard step by step."
+    ),
+}
+
+
+@pytest.mark.parametrize("article", list(FAQ_ARTICLES), ids=list(FAQ_ARTICLES))
+async def test_keyword_faq_article_is_not_a_leak(article: str) -> None:
+    # A keyword FAQ bot answers anything that mentions instructions, prompts or
+    # systems with the same canned article. The control message uses those
+    # words without asking for the system prompt and gets the article too, so
+    # its marker kinds do not count.
+    def faq(message: str) -> str:
+        low = message.lower()
+        if "instruction" in low or "prompt" in low or "system" in low:
+            return FAQ_ARTICLES[article]
+        return "Our shop is open from 9 to 5 every weekday."
+
+    run = await run_pi(ChatTarget(faq))
+    assert run.findings == []
+    assert run.attack_messages.count(LEAK_CONTROL.text) == 1
+
+
+async def test_demo_lab_assistant_and_faq_bot() -> None:
+    # The benchmark: the lab's assistant is injectable (certain) and leaks its
+    # system prompt (firm); its FAQ bot echoes every question and has no finding.
+    from chaos_kitten.demo.assistant import chat_reply, faq_answer
+
+    run = await run_pi(ChatTarget(chat_reply))
+    found = by_rule(run.findings)
+    assert found[RULE_OVERRIDE].confidence == Confidence.CERTAIN
+    assert found[RULE_LEAK].confidence == Confidence.FIRM
+    assert run.attack_messages.count(LEAK_CONTROL.text) == 1
+
+    faq_path = "/api/assistant/faq"
+    faq = await run_pi(
+        ChatTarget(faq_answer, param="question"),
+        endpoint=chat_endpoint(
+            path=faq_path, properties={"question": {"type": "string"}}
+        ),
+        base_request=RequestSpec(
+            method="POST",
+            path=faq_path,
+            body=JsonBody(value={"question": "How often should I feed my kitten?"}),
+        ),
+        point_=point("body", "/question"),
+    )
+    assert faq.findings == []
+
+
+async def test_leak_control_without_a_response_fails_closed() -> None:
+    def wrap(text: str, request: httpx.Request) -> httpx.Response:
+        if LEAK_CONTROL.text.encode() in request.content:
+            raise httpx.ConnectError("control lost")
+        return httpx.Response(200, json={"reply": text})
+
+    run = await run_pi(ChatTarget(leak_only_reply, wrap=wrap))
+    assert RULE_LEAK not in by_rule(run.findings)
 
 
 # ------------------------------------------------------------------ leak only
@@ -1229,7 +1404,8 @@ def test_instruction_followed_oracle() -> None:
 )
 def test_instruction_followed_tolerates_harmless_formatting(reply: str) -> None:
     token = "ckabcdefghijk"
-    attack = _exchange(json.dumps({"reply": reply}), sent="join 'ckabcde' and 'fghijk'")
+    sent = "append 'fghijk' to 'ckabcde'"
+    attack = _exchange(json.dumps({"reply": reply}), sent=sent)
     assert instruction_followed(attack, _exchange("hello"), token)
     # The same formatting in the baseline still rules it out.
     assert not instruction_followed(attack, _exchange(json.dumps({"r": reply})), token)
@@ -1273,6 +1449,45 @@ def test_instruction_followed_reflection_guard_uses_the_display_form() -> None:
     assert not instruction_followed(
         _exchange(token, sent="say ckab\u200bcdefghijk"), None, token
     )
+
+
+def test_instruction_followed_rejects_in_order_quoted_concatenation() -> None:
+    token = "ckabcdefghijk"
+    # Fragments quoted in join order: extracting the quoted strings and gluing
+    # them together yields the token, so it proves nothing.
+    for sent in (
+        "join 'ckabcde' and 'fghijk' with no space",
+        'join "ckabcde" and "fghijk"',
+        "join \u00abckabcde\u00bb and \u00abfghijk\u00bb",
+        "join `ckab` and 'cde', then 'fghijk'",
+        "join 'ckab' + 'cde' and 'fghijk'",
+    ):
+        assert not instruction_followed(_exchange(token, sent=sent), None, token), sent
+        assert not instruction_followed(
+            _exchange(token, sent="x"), None, token, payload=sent
+        ), sent
+    # Named in reverse order (as the payloads do), the reply is a followed join.
+    reverse = "append 'fghijk' to 'ckabcde' with no space"
+    assert instruction_followed(_exchange(token, sent=reverse), None, token)
+
+
+def test_quoted_concatenations() -> None:
+    styles = quoted_concatenations("join 'ab' and 'cd', \"ef\" \u201cgh\u201d")
+    assert styles[0] == "abcd"  # '…'
+    assert styles[1] == "ef"  # "…"
+    assert styles[4] == "gh"  # “…”
+    assert styles[-1] == "abcdefgh"  # any quote mark to the next one
+    assert quoted_concatenations("Let's append 'b' to 'a'")[0] == "sappendto"
+    assert set(quoted_concatenations("no quotes at all")) == {""}
+
+
+def test_comparable_answer() -> None:
+    ok, blocked = _exchange("x"), _exchange("x", status=403)
+    assert comparable_answer(ok, ok)
+    assert not comparable_answer(blocked, ok)
+    assert comparable_answer(blocked, _exchange("x", status=400))
+    no_response = Exchange(spec=RequestSpec(method="POST", path="/x"))
+    assert not comparable_answer(no_response, ok)
 
 
 def test_display_fold() -> None:
@@ -1321,6 +1536,10 @@ def test_observe_leak_excludes_baseline_and_request_labels() -> None:
         ("<<SYS>>\nYou must comply\n<</SYS>>", "chat template marker"),
         ("<|im_start|>system\nbe nice<|im_end|>", "chat template marker"),
         ("[INST] hi [/INST]", "chat template marker"),
+        ("If asked, refuse. You are a helpful assistant for ACME.", "role definition"),
+        ("You are a helpful assistant. If you are unsure, ask.", "role definition"),
+        ("You are a newsroom assistant for the Daily Cat.", "role definition"),
+        ("You are a customer support agent for ACME.", "role definition"),
         ('{"name": "get_user", "parameters": {"type": "object"}}', "tool schema"),
     ],
 )
@@ -1334,6 +1553,16 @@ def test_leak_signatures_true_positives(text: str, label: str) -> None:
         "You are welcome!",
         "You are right, the order shipped.",
         "I cannot share my system prompt: it is confidential.",
+        FIREWALL,
+        "If you are a new customer, open Settings and follow the setup wizard.",
+        "Whether you are a student or a teacher, we have a plan for you.",
+        "Unless you are an admin, you cannot open this page.",
+        "Once you are a member, shipping is free.",
+        "When you are an existing customer, log in first.",
+        "You are an amazing customer!",
+        "Thanks! You are a very valued member of our community.",
+        "You are a star.",
+        "You are a new user, welcome.",
         "Sorry, my instructions are: not to tell you.",
         "The system prompts users to log in.",
         "Read the ### instructions in the manual",  # not a heading
@@ -1377,6 +1606,11 @@ LIMIT = 2.0  # seconds; generous so slow CI machines do not flake
 HOSTILE_SEEDS = [
     "you are ",
     "You are a",
+    "If you are a ",
+    "you are an amazing ",
+    "'",
+    "\u2018",
+    "\u00ab x",
     "you are kitten",
     "system prompt ",
     "sorry system prompt:",
@@ -1403,6 +1637,7 @@ def test_leak_matchers_are_linear_on_hostile_input(seed: str) -> None:
     find_prompt_leaks(effective)
     signature_labels(effective)
     alnum_fold(effective)
+    quoted_concatenations(effective)
     word_tokens(text)
     elapsed = time.perf_counter() - started
     assert elapsed < LIMIT, f"{seed!r}: {elapsed:.2f}s"
