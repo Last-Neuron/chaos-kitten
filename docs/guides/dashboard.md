@@ -158,6 +158,8 @@ plus a random suffix), so they sort by date.
 
 `chaos-kitten scans list`, `scans show <id>`, `scans open <id>` and
 `scans delete <id>` work on the same directory from the terminal.
+`scans delete` refuses a scan that is still running. `--force` deletes one
+left behind by a killed process or container.
 
 ## REST API
 

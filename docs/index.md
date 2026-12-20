@@ -20,7 +20,7 @@ someone else does.
 What it tests:
 
 - **Injection**: SQL, NoSQL, OS command, server-side template, path traversal,
-  XXE, reflected XSS, open redirect, SSRF signatures.
+  XXE, reflected and stored XSS, open redirect, SSRF signatures.
 - **Access control and authentication**: missing authentication, BOLA (one
   user reading another user's objects), mass assignment, JWT validation
   weaknesses.
@@ -77,8 +77,9 @@ more detail.
 | Scan your own API | [Your first real scan](getting-started/first-scan.md) |
 | Log in as one or more users | [Authentication](guides/authentication.md) |
 | Control what gets touched | [Scope and safety](guides/scope-and-safety.md) |
-| Use OpenAPI, Postman or GraphQL input | [Inputs](guides/inputs.md) |
-| Scan MCP servers and what the scan may call | [Scope and safety: MCP servers](guides/scope-and-safety.md#mcp-servers) |
+| Use OpenAPI, Postman, GraphQL or MCP input | [Inputs](guides/inputs.md) |
+| Scan MCP servers and LLM/chat endpoints | [MCP servers and LLM endpoints](guides/mcp-and-llm.md) |
+| Know which MCP tools a scan may call | [Scope and safety: MCP servers](guides/scope-and-safety.md#mcp-servers) |
 | Let a coding agent scan the API it builds | [Coding agents](guides/coding-agents.md) |
 | Read and share results | [Reports](guides/reports.md) |
 | Reduce noise | [Tuning false positives](guides/tuning-false-positives.md) |

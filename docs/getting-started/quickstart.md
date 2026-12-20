@@ -74,11 +74,13 @@ The lab has twenty-three documented vulnerabilities, labelled `VULN-01` to
 `VULN-23` in [`examples/demo_api/README.md`](../../examples/demo_api/README.md).
 A default scan finds all but two: VULN-22 (notes without an owner check) needs
 `--stateful` and VULN-23 (a coupon race) needs `--race --allow-destructive`;
-see [Advanced modes](../guides/advanced-modes.md). Expect findings such as:
+see [Advanced modes](../guides/advanced-modes.md). Our run of the default scan
+took 28 seconds and 1,403 requests and reported 25 findings (4 critical, 12
+high, 5 medium, 2 low, 2 info). Expect findings such as:
 
 | Lab issue | Rule id | Where |
 | --- | --- | --- |
-| SQL injection | `sqli.error`, `sqli.boolean` | `GET /api/search`, `POST /api/login` |
+| SQL injection | `sqli.error` | `GET /api/search`, `POST /api/login` |
 | Reflected XSS | `xss.reflected` | `GET /api/greet` |
 | BOLA | `bola.cross_user` | `GET /api/users/{user_id}` |
 | Missing authentication | `auth.missing` | `GET /api/admin/users` |

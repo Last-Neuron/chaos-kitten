@@ -15,8 +15,9 @@ something here is out of date.
 
 ## What Chaos Kitten is for
 
-A spec-driven security scanner for REST and GraphQL APIs that you run on your
-own machine or in CI:
+A spec-driven security scanner for REST and GraphQL APIs, and for the
+agent-facing surface next to them (MCP servers and LLM-backed endpoints), that
+you run on your own machine, in CI or from a coding agent:
 
 - **No infrastructure.** One `pipx install` or one container. No server,
   database or account. Scan data stays local.
@@ -34,6 +35,12 @@ own machine or in CI:
 - **CI output.** SARIF with stable fingerprints for GitHub code scanning,
   JUnit, Markdown summaries, `--fail-on` and `--min-confidence`, and a spec
   diff for pull requests.
+- **Agent-facing checks in the same scan.** MCP servers (tool poisoning,
+  missing authentication, dangerous tools, injection through tool arguments)
+  and chat or assistant endpoints (prompt injection, system-prompt leakage),
+  mapped to the OWASP Top 10 for LLM Applications 2025. `chaos-kitten mcp`
+  lets coding agents run scans themselves. See
+  [MCP servers and LLM endpoints](../guides/mcp-and-llm.md).
 
 It is a young project. Its rule set is far smaller than that of mature
 scanners, and it has not been battle-tested at the same scale.
@@ -62,6 +69,10 @@ scanners, and it has not been battle-tested at the same scale.
 - **You need known-CVE and exposure scanning across many hosts:** use Nuclei.
 - **You need API discovery from production traffic or a managed service with
   support:** look at Akto, StackHawk or 42Crunch.
+- **You need to red-team a language model itself:** dedicated LLM testing
+  tools such as garak or promptfoo run far more attack families against a
+  model. Chaos Kitten's prompt-injection check is one deterministic,
+  low-noise test of an API endpoint, not a model evaluation.
 
 Using more than one is normal. A common setup is Schemathesis for contract
 tests, Chaos Kitten for API security checks in pull requests, and a broader
@@ -74,6 +85,6 @@ most when comparing:
 
 - no out-of-band (callback) detection, so blind SSRF and similar issues are
   missed;
-- reflected XSS only;
+- reflected XSS, and stored XSS only when it shows up on the same resource;
 - no browser, so no interactive login flows and no DOM-based checks;
 - a small built-in rule set compared with ZAP or Nuclei.

@@ -10,7 +10,8 @@ order: 2
 
 Against a staging or test environment you own: yes, with the defaults. Scope
 is limited to the target host, `DELETE` and destructive payloads are blocked,
-and requests are rate limited and capped. But a scan still sends `POST`,
+the fuzz, stateful and mass-assignment tests update only objects the scan
+created, and requests are rate limited and capped. But a scan still sends `POST`,
 `PUT` and `PATCH` requests with attack payloads, which can create data and
 trigger side effects. Read [Scope and safety](../guides/scope-and-safety.md)
 and [Safety and legal](safety-and-legal.md) first. Do not scan production or
@@ -18,22 +19,39 @@ systems you are not allowed to test.
 
 ## Do I need an OpenAI or Anthropic key?
 
-No. Chaos Kitten works fully offline and gives the same result without an
-LLM. The optional assistant can focus a scan on a goal, suggest extra
+No. Every check runs without an LLM, including the prompt-injection checks,
+and a scan needs no network beyond the target. The optional assistant can focus a scan on a goal, suggest extra
 payloads and review findings. See [LLM assistant](../guides/llm-assistant.md).
 
 ## Is my data sent anywhere?
 
-No, unless you turn on the LLM assistant with a hosted provider. There is no
-telemetry and no account. Scans, reports and the audit log stay in your data
+No, unless the LLM assistant runs with a hosted provider. It does when the
+`ai` extra is installed and `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set;
+`--no-llm` turns it off. There is no telemetry and no account. Scans, reports and the audit log stay in your data
 directory and output folder.
 
 ## What do I need to scan an API?
 
 A base URL and, ideally, an API description: OpenAPI 2.0 or 3.x, a Postman
-collection, or a GraphQL schema (SDL or introspection). Without a spec,
-Chaos Kitten tries a few well-known spec paths such as `/openapi.json`. See
+collection, or a GraphQL schema (SDL or introspection). MCP servers need only
+their path (`--mcp /mcp`). Without a spec or MCP endpoints, Chaos Kitten tries
+a few well-known spec paths such as `/openapi.json`. See
 [Inputs](../guides/inputs.md).
+
+## Can it test MCP servers and LLM endpoints?
+
+Yes. It lists an MCP server's tools and checks them for tool poisoning,
+missing authentication and dangerous capabilities, and sends the injection
+checks through tool arguments (in safe mode only to tools annotated
+read-only). Chat-like endpoints get prompt-injection and system-prompt-leak
+checks. It does not red-team a model. See
+[MCP servers and LLM endpoints](../guides/mcp-and-llm.md).
+
+## Can my coding agent run it?
+
+Yes. `chaos-kitten mcp` is an MCP server for Claude Code, Cursor, VS Code and
+other MCP clients. By default it scans only loopback and private targets. See
+[Coding agents](../guides/coding-agents.md).
 
 ## Why did a scan find nothing?
 
@@ -105,7 +123,7 @@ problems that no generic scanner sees.
 ## Is the same finding stable between scans?
 
 Yes. A finding's `id` is a fingerprint of its rule, method, path and
-parameter, so the same issue keeps the same id. GitHub code scanning uses it
+parameter (location and name), so the same issue keeps the same id. GitHub code scanning uses it
 to track alerts across runs.
 
 ## Which Python versions and platforms are supported?

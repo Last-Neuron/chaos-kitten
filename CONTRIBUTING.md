@@ -9,7 +9,7 @@ Everyone taking part is expected to follow the
 
 > [!IMPORTANT]
 > **Security problems in Chaos Kitten itself** (the scanner, the dashboard,
-> the reports, the GitHub Action or the container image) must be reported
+> the MCP server, the reports, the GitHub Action or the container image) must be reported
 > privately, as described in [SECURITY.md](SECURITY.md). Never open a public
 > issue or pull request for them.
 

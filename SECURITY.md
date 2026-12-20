@@ -51,6 +51,9 @@ In scope -- vulnerabilities in code shipped by this repository:
 - the local dashboard and its API (`chaos-kitten serve`): authentication/token bypass,
   XSS from scanned content, CSRF, unintended network exposure;
 - generated reports (HTML/Markdown/SARIF/JUnit) rendering attacker-controlled content unsafely;
+- the MCP server for coding agents (`chaos-kitten mcp`): scanning a target outside the
+  allowed hosts, starting destructive checks without `--allow-destructive`, or text from
+  a scanned application reaching the agent outside the `untrusted_target_data` fields;
 - the GitHub Action (`action.yml`), the release workflows and the container image
   `ghcr.io/last-neuron/chaos-kitten`.
 

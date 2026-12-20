@@ -67,6 +67,11 @@ What you get:
 - a summary table on the workflow run page;
 - a failed step when a finding is at or above `fail-on` (default `high`).
 
+Text that comes from the target (error messages, finding titles) cannot start
+a workflow command. In GitHub Actions the CLI puts an invisible zero-width
+space into any output line that would begin with `::` or contain `##[`. The
+`--json-output` line keeps the exact text, as JSON escapes.
+
 ## Using a config file
 
 The inputs cover the common flags. For identities, login flows, scope rules
@@ -92,7 +97,7 @@ Reference secrets in the config as `${STAGING_USER_A_TOKEN}`; see
 | Input | Default | Description |
 | --- | --- | --- |
 | `target` | empty | Base URL of the API under test (in scope). Required unless `config` sets target.base_url. |
-| `spec` | empty | OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL file path or URL. |
+| `spec` | empty | OpenAPI 2/3.x, Postman 2.0/2.1 or GraphQL SDL file path or URL. |
 | `mcp-endpoints` | empty | MCP servers (Streamable HTTP) to scan, comma- or newline-separated: paths on the target such as /mcp, or in-scope URLs. Each one is passed as `--mcp` and the list replaces `target.mcp_endpoints` of the config. Works without a spec: with no `spec` input and no spec in the config, only the MCP servers are scanned. |
 | `config` | empty | Path to a chaos-kitten.yaml config file. The other inputs override it. |
 | `profiles` | empty | Attack profiles to run (ids, categories or tags), comma- or newline-separated. Empty = defaults. |

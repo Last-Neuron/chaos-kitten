@@ -17,8 +17,10 @@ real use cases decide what comes next.
 
 ### Detection
 
-- **Stored and DOM-based XSS.** 1.0 detects reflected XSS in HTML responses
-  only. Stored and DOM XSS need a second request path or a browser.
+- **DOM-based XSS and stored XSS elsewhere.** 1.0 detects reflected XSS in
+  HTML responses, and stored XSS when the stored value comes back unencoded
+  in an HTML page of the same resource. Stored XSS that surfaces somewhere
+  else (an admin page, an email) and DOM XSS need a crawl or a browser.
 - **Out-of-band detection.** There is no callback server, so blind SSRF,
   blind XXE and blind command injection are not reported. SSRF is reported
   only when a metadata or internal-service signature shows up in the response.
@@ -45,10 +47,21 @@ real use cases decide what comes next.
 
 - **WebSockets, gRPC, webhooks and GraphQL subscriptions.** 1.0 covers HTTP
   request and response APIs described by OpenAPI, Postman or GraphQL queries
-  and mutations.
+  and mutations, and MCP tools.
 - **Traffic-based discovery.** There is no proxy or HAR import to build the
   API surface from recorded traffic. With no spec, Chaos Kitten only probes a
   few well-known spec paths.
+
+### MCP servers and LLM endpoints
+
+- **stdio MCP servers and the older HTTP+SSE transport.** Only Streamable
+  HTTP servers reachable over the network are scanned.
+- **MCP resources and prompts.** Only tools are listed and tested.
+- **Model evaluation.** The prompt-injection check is one deterministic test
+  of an endpoint, not a red-team of the model, and its recall on hosted LLMs
+  has not been measured. Tool poisoning and system-prompt leak detection are
+  pattern-based. See
+  [MCP servers and LLM endpoints](../guides/mcp-and-llm.md#known-limits).
 
 ### Workflow
 

@@ -14,8 +14,8 @@ the Python API changed.
 
 ## Checklist
 
-1. Install 1.0 and run your existing config through a dry run. Every migrated
-   key prints a warning that names its replacement:
+1. Install 1.0 and run your existing config through a dry run. Migrated keys
+   print a warning that names their replacement:
 
    ```bash
    pipx install chaos-kitten
@@ -74,21 +74,28 @@ The full list of 1.0 keys is in the [configuration reference](../reference/confi
 
 | 0.x | 1.0 |
 | --- | --- |
-| `scan --silent` | `scan --quiet` |
+| `scan --silent` | `scan --quiet` (`-q`) |
 | `scan --provider X`, `-p X` | `scan --llm-provider X` |
+| `scan --goal`, `-g` | `scan --goal` (no short form) |
 | `scan --chaos`, `--chaos-level N` | `scan --fuzz`, `--fuzz-level N` |
+| `scan --format X` (one format) | `scan --format X` (`-f`), repeatable or comma-separated |
 | `scan --cors` | CORS checks run by default; turn them off with `scan.cors_checks: false` |
 | `scan --resume` | removed |
-| `validate-profiles --path DIR` | `profiles validate DIR` |
-| `toys ...` | `profiles ...` |
-| `diff --old A --new B` | `diff A B` |
+| `validate-profiles --path DIR` (`-p`) | `profiles validate DIR` |
+| `toys list` | `profiles list` (and `profiles show ID`) |
+| `toys search`, `toys install`, `toys publish` | removed, with the remote registry; put your own profiles in a directory listed in `scan.profile_dirs` |
+| `diff --old A --new B` (compared, then scanned the changed endpoints) | `diff A B` compares only; `diff A B --scan -c chaos-kitten.yaml` also scans the new and changed endpoints |
+| `diff --base-url URL`, `-t URL` | `diff --scan --target URL` (`-t`) |
+| `diff --full` | removed; run `scan` for a full scan |
+| `diff --fail-on-critical` | `diff --fail-on-breaking-security` for spec regressions, `diff --scan --fail-on critical` for scan findings |
+| `diff --provider X` | removed; `diff` uses the config's `llm` section |
 | `preflight` | `doctor` |
-| `interactive` | `scan --interactive` |
+| `interactive` | `scan --interactive` (`-i`) |
 | `meow` | removed |
 
-New in 1.0: `demo`, `serve`, `report`, `scans`, `profiles new`,
-`--json-output` and `--min-confidence`. `scan --demo` and `--fail-on` keep
-their names. See the
+New in 1.0: `demo`, `serve`, `mcp`, `report`, `scans list|show|open|delete`,
+`profiles new`, `scan --mcp`, `--json-output`, `--min-confidence` and
+`--allow-destructive`. `scan --demo` and `--fail-on` keep their names. See the
 [CLI reference](../reference/cli.md).
 
 ## Toys become profiles
@@ -110,11 +117,43 @@ To port a custom toy:
 
 [Writing profiles](../guides/writing-profiles.md) has the full schema.
 
-Several 0.x toys were merged into one profile (the two JWT toys, the IDOR and
-BOLA toys) or have no 1.0 equivalent: cache poisoning, CSRF, weak crypto,
-file upload bypass, workflow bypass and the gadget-chain deserialization
-payloads. A `deserialization` profile remains, experimental and disabled by
-default, and detects error signatures only. See the [roadmap](roadmap.md).
+### Where each 0.x toy went
+
+Every file of the 0.x `toys/` directory, and the 1.0 profile or check that
+replaces it. Profile ids are those of `chaos-kitten profiles list`; "passive"
+checks run on every response and have no profile.
+
+| 0.x toy | 1.0 | Notes |
+| --- | --- | --- |
+| `sql_injection_basic.yaml` | `sqli` | Error, boolean and (at `high` intensity) time-based oracles against a baseline. `DROP`/`INSERT` payloads are gone. |
+| `nosql_injection.yaml` | `nosqli` | Operators are sent as real JSON objects, not strings. |
+| `auth_bypass.yaml` | `sqli`, `nosqli`, `auth-missing` | Its SQL and NoSQL login payloads live in those profiles; missing authentication is a differential check. Credential guessing was dropped (account lockout risk). |
+| `command_injection.yaml` | `command-injection` | The payloads only `echo` a computed marker (`ck$((7*191))`), and the finding needs its result in the response. |
+| `path_traversal.yaml` | `path-traversal` | System-file signatures. |
+| `xss_reflected.yaml` | `xss` | Canary in an HTML response; stored XSS added. Its `{{7*7}}` probes became the new `ssti` profile. |
+| `xxe_injection.yaml` | `xxe` | XML bodies only. The billion-laughs payload is marked destructive and runs only with `--allow-destructive`. |
+| `ssrf.yaml`, `ssrf_basic.yaml` | `ssrf` | Merged. Cloud-metadata signatures; no out-of-band callbacks. |
+| `bola.yaml`, `idor.yaml`, `idor_basic.yaml` | `bola` | Merged. Needs a second identity (`user_b`) for cross-user proof. |
+| `jwt_attacks.yaml`, `jwt_manipulation.yaml` | `jwt` | Merged. Mutates the scan's own bearer JWT (`alg: none`, stripped or corrupted signature, weak HS256 secret). |
+| `mass_assignment.yaml` | `mass-assignment` | Undeclared privileged fields, with a read-back. |
+| `race_condition.yaml`, `transfer_race.yaml` | `race` | Merged. Opt-in (`--race`) and destructive mode only. |
+| `ratelimit_bypass.yaml` | `rate-limit` | A real burst to login-like endpoints, at `high` intensity. |
+| `cors_misconfiguration.yaml` | `cors` | |
+| `deserialization_java.yaml`, `deserialization_php.yaml`, `deserialization_python.yaml`, `deserialization_ruby.yaml` | `deserialization` | Merged. Experimental and off by default; detects error signatures only. The code-execution gadget payloads were dropped. |
+| `sensitive_data.yaml` | passive `sensitive_data` check | Runs on every response instead of sending payloads. |
+| `secret_exposure.yaml` | passive `secrets` check | Credential-shaped strings in any response. Probing for files such as `/.env` or `/.git/config` was dropped. |
+| `graphql.yaml` | dropped | GraphQL is an input format in 1.0 (SDL, introspection), and every check runs on its operations. Introspection, depth and alias-batching tests are not in 1.0. |
+| `business_logic.yaml` | dropped | Its indicators were invented strings with no reliable oracle, and its payloads changed data. The `fuzz` phase covers boundary and negative values; BOLA, mass assignment and `race` cover the rest. |
+| `workflow_bypass.yaml` | dropped | Hard-coded checkout paths. The stateful phase's `stateful.out-of-order` check covers skipped steps on resources the spec describes. |
+| `cache_poisoning.yaml` | dropped | It never matched in 0.x. |
+| `file_upload_bypass.yaml` | dropped | It never sent a file. |
+| `csrf.yaml` | dropped | Not applicable to token-authenticated APIs; insecure cookie flags are the passive `insecure_cookies` check. |
+| `crypto_weak.yaml` | dropped | It sent source-code regexes as input. Weak JWT signing is part of `jwt`. |
+| `registry.json` | dropped | The remote toys registry is gone. |
+| `data/naughty_strings.json` | dropped | The `fuzz` phase has its own deterministic values. |
+| `data/common_passwords.txt`, `data/subdomains.txt` | dropped | No credential guessing and no subdomain enumeration in 1.0. |
+
+Dropped areas that may come back are on the [roadmap](roadmap.md).
 
 ## Reports
 

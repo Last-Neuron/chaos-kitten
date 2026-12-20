@@ -112,8 +112,8 @@ chaos-kitten scan --dry-run
 ```
 
 A dry run loads the spec, plans every attack and records each request it would
-send, but nothing leaves your machine and no identity logs in. It catches spec
-and config errors early.
+send, but sends none of them and no identity logs in (only a spec given as a
+URL is downloaded). It catches spec and config errors early.
 
 Then scan at low intensity first:
 

@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ""
   spec:
-    description: OpenAPI 2/3.x, Postman 2.1 or GraphQL SDL file path or URL.
+    description: OpenAPI 2/3.x, Postman 2.0/2.1 or GraphQL SDL file path or URL.
     required: false
     default: ""
   mcp-endpoints:

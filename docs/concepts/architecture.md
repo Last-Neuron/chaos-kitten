@@ -139,7 +139,12 @@ scans/<scan id>/
 ```
 
 Writes are atomic replaces or single-line appends, so a crash leaves readable
-files; a scan whose process died while running loads as `incomplete`.
+files; a scan whose process died while running loads as `incomplete`, with
+every finding of `findings.jsonl`, including those found after the last
+checkpoint. A running scan refreshes its `.owner.json` every 30 seconds. Its
+process counts as dead when that heartbeat is more than 10 minutes old, or
+when it ran on this machine and its pid is gone or now belongs to another
+process (a restarted container).
 Directories are created `0700` and files `0600`, because they contain
 vulnerability evidence. The CLI and the dashboard read the same store, so
 scans started from either show up in both.

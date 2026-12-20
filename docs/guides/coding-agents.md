@@ -156,7 +156,8 @@ tools, and the prompt-injection checks run on chat-like endpoints in the spec
 by default. A finding about one tool is located on the tool
 (`POST /mcp#tool.lookup_order`, parameter `params.arguments.order_id`), and in
 safe mode the scan calls only tools annotated read-only; see
-[Scope and safety](scope-and-safety.md#mcp-servers).
+[MCP servers and LLM endpoints](mcp-and-llm.md) for the checks and
+[Scope and safety](scope-and-safety.md#mcp-servers) for the rules.
 
 To make your agent follow this loop, add instructions to the file it reads
 for every task: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex, Cursor and

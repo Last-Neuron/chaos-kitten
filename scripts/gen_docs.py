@@ -631,6 +631,14 @@ RULES: tuple[Rule, ...] = (
         "A canary with HTML metacharacters comes back unencoded in an HTML response.",
     ),
     Rule(
+        "xss.stored",
+        "xss",
+        "profile",
+        "firm",
+        "A canary accepted by a write (`POST`/`PUT`/`PATCH`) is later served unencoded "
+        "in an HTML page of the same resource, read with a few safe `GET` requests.",
+    ),
+    Rule(
         "ssti.evaluated",
         "ssti",
         "profile",
@@ -704,9 +712,12 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "bola.cross_user",
         "bola",
-        "high",
-        "certain",
-        "A second identity reads the default identity's object unchanged.",
+        "high or medium",
+        "certain, firm or tentative",
+        "A second identity reads the default identity's object unchanged. High/firm when "
+        "the object is shown to belong to the default identity and an anonymous request "
+        "is refused, else medium/tentative; high/certain from `scan.stateful` on objects "
+        "the scan created.",
     ),
     Rule(
         "bola.enumeration",
@@ -721,6 +732,14 @@ RULES: tuple[Rule, ...] = (
         "high",
         "firm",
         "A privileged field that is not in the schema is accepted and echoed back.",
+    ),
+    Rule(
+        "mass_assignment.persisted",
+        "mass_assignment",
+        "high",
+        "firm",
+        "A privileged field that is not in the schema is accepted and stored: a later "
+        "`GET` of the object returns it.",
     ),
     Rule(
         "cors.reflected_origin",
@@ -901,10 +920,10 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "secrets.exposed",
         "secrets",
-        "high",
+        "high or medium",
         "tentative",
-        "A credential-shaped string (cloud keys, tokens, private keys) in a response. "
-        "The report shows the type, not the secret.",
+        "A credential-shaped string (cloud keys, tokens, private keys) in a response; "
+        "medium when the only match is a JWT. The report shows the type, not the secret.",
         owasp=("API8:2023", "A05:2021"),
     ),
     Rule(
@@ -1045,6 +1064,13 @@ def _verify_rules(check_ids: set[str]) -> None:
         raise DocsGenError(f"RULES documents unknown checks: {', '.join(stale)}")
     source = _detection_source()
     known_owasp = source + _source("profiles", "builtin", pattern="*.yaml")
+    in_source = set(re.findall(r'\brule(?:_id)?="([a-z_]+\.[a-z_-]+)"', source))
+    undocumented = sorted(in_source - {r.rule_id for r in RULES})
+    if undocumented:
+        raise DocsGenError(
+            f"rule ids reported in the source but not documented: {', '.join(undocumented)}; "
+            "add them to RULES in scripts/gen_docs.py"
+        )
     for rule in RULES:
         if rule.literal and f'"{rule.rule_id}"' not in source:
             raise DocsGenError(
@@ -1700,7 +1726,12 @@ EXIT_CODES: tuple[tuple[int, str, str], ...] = (
         "endpoints, unreachable target), or Chaos Kitten hit an internal error. "
         "An incomplete scan never exits `0` or `1`, even with findings.",
     ),
-    (130, "Interrupted", "You pressed Ctrl+C. Partial results are kept."),
+    (
+        130,
+        "Interrupted",
+        "You pressed Ctrl+C, or the scan received SIGTERM or SIGHUP (`docker stop`, a "
+        "CI job timeout). Partial results are kept.",
+    ),
 )
 
 

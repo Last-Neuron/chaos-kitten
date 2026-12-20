@@ -140,9 +140,12 @@ auth:
 
 The BOLA check fetches an object as `default`, then fetches the same object as
 `user_b`. If `user_b` gets the same data back, that is a `bola.cross_user`
-finding with `certain` confidence. Without a second identity, the check can
-only try neighbouring ids (`bola.enumeration`, `tentative`), which cannot
-prove who owns what.
+finding: high and `firm` when the response shows the object belongs to
+`default` and an anonymous request for it is refused, otherwise medium and
+`tentative` (it may be data every user may read). The stateful phase
+(`--stateful`) proves it on objects the scan created itself and reports
+`certain`. Without a second identity, the check can only try neighbouring ids
+(`bola.enumeration`, `tentative`), which cannot prove who owns what.
 
 Use two users with the same role. An admin as `user_b` reads everything by
 design and makes every object look vulnerable.

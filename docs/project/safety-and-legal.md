@@ -62,7 +62,9 @@ settings that control them.
 - **Credentials are redacted** in reports, logs, stored configuration and the
   audit log. Evidence can still contain data the target returned (personal
   data, internal hostnames), so treat reports as confidential.
-- **The LLM assistant is off unless you enable it.** When it is on, endpoint
+- **The LLM assistant is off unless you set it up.** It turns on when the `ai`
+  extra is installed and `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set, or when
+  you configure `llm.provider`; `--no-llm` keeps it off. When it is on, endpoint
   descriptions, parameter names and redacted request and response excerpts
   are sent to the provider you chose. Use Ollama to keep everything local. See
   [LLM assistant](../guides/llm-assistant.md).

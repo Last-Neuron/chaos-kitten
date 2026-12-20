@@ -76,33 +76,78 @@ To skip endpoints for testing reasons rather than safety reasons, use
 
 With `safety.destructive_mode: false` (the default), Chaos Kitten blocks:
 
-- `DELETE` and `PURGE` requests;
-- method-override tricks that turn a request into one of those
-  (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` headers and
-  a `_method` query or form field);
-- requests to endpoints that look destructive (see below);
-- profile payloads marked `destructive: true`. They are removed before the
+- `DELETE` and `PURGE` requests. The executor refuses them, whatever check
+  or phase built them.
+- Method overrides to `DELETE` or `PURGE`, in any carrier: the
+  `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` headers,
+  and a `_method`, `_HttpMethod` or `X-HTTP-Method-Override` parameter in the
+  query, a form or multipart field, or a JSON or GraphQL body.
+- Operations that look destructive, even with a harmless body (see the list
+  below). They get no request at all, not even the benign baseline, and the
+  coverage table shows why.
+- Profile payloads marked `destructive: true`. They are removed before the
   checks run, and a profile whose payloads are all destructive is skipped (see
   [Writing profiles](writing-profiles.md#payloads)).
+- MCP tool calls, except to tools that are read-only (see
+  [MCP servers](#mcp-servers)).
+- Replays of writes by other users: the BOLA check only tests `GET`-like
+  operations and never sends a `POST`, `PUT` or `PATCH` as `user_b` or to a
+  neighbouring id.
+- The race phase (`--race`) and the `DELETE` steps of the stateful phase.
+- Updates to objects the scan did not create, from the stateful phase, the
+  fuzz phase and the mass-assignment check. They send `PUT` and `PATCH` (for
+  mass assignment also `POST /items/{id}`) only to resources the scan created
+  itself through the collection's `POST`. Without such a `POST` they skip the
+  operation, and the coverage notes say so. Fuzzing also skips GraphQL
+  mutations that change existing data, and the operations listed below.
 
-The planner also skips endpoints that look destructive even with a harmless
-body: GraphQL mutations whose name starts with a verb such as `delete`,
-`remove`, `destroy`, `purge`, `drop`, `wipe`, `erase` or `truncate`, and
-`POST`/`PUT`/`PATCH` operations whose `operationId` starts with one of those
-verbs or whose last path segment is one (`POST /users/{id}/delete`). Skipped
-endpoints show the reason in the report's coverage table.
+An operation looks destructive when the name says so. The check is on whole
+words of the `operationId`, the path segments, an AIP `:verb` suffix or an RPC
+discriminator (`?Action=TerminateInstances`), so `POST /users/{id}/delete`,
+`POST /api/deleteUser`, `POST /v1/{name}:purge` and the GraphQL mutation
+`productDelete` match, while `GET /deleted-items` does not. The words are
+verbs such as `delete`, `remove`, `destroy`, `purge`, `drop`, `wipe`,
+`truncate`, `revoke`, `cancel`, `refund`, `terminate`, `disable`, `reset`,
+`restore`, `archive`, `unsubscribe` and `logout` (56 in all, plus two-word
+spellings such as `power-off` and `sign-out`). For `GET` requests only the
+verb position (the first word of the `operationId` or the last path segment)
+counts, with a shorter list of unambiguous verbs: `GET /users/{id}/delete`
+and `GET /logout` match, `GET /users/{id}/archive` does not.
 
-It does **not** block `POST`, `PUT` or `PATCH`. Testing write endpoints is a
-large part of API security (mass assignment, injection in request bodies), so
-the scanner sends them with attack payloads. Depending on your API, that can
-create records, send emails or change settings. Use test accounts, use
-`exclude_paths` for anything with side effects outside the API, and scan an
-environment you can reset.
+Non-destructive mode does **not** stop writes. With it on, the scan still:
 
-`destructive_mode: true` (or `--allow-destructive`) lifts the block. It also
-enables the race-condition tests and the read-after-delete steps of stateful
-testing, and lets the scan call MCP tools that may change state (next
-section). Never turn it on against production.
+- sends one benign `POST`, `PUT` or `PATCH` per write operation as its
+  baseline, with example values from the spec. That creates records, and on
+  an update operation it changes the object whose id is the spec's example
+  (or a generated one);
+- sends injection and XSS payloads in the bodies, query strings and path
+  parameters of those operations, including `PUT` and `PATCH` to the
+  existing object at the spec's example id. If your API stores them, records
+  end up with odd values such as `"><svg onload=ck…>` or `{{7*1337}}`;
+- adds privileged fields (`role: admin`, `is_admin: true`, ...) to create
+  bodies for the mass-assignment check, so an account it registers can really
+  get the field. Update bodies get them only on an object the scan created
+  first;
+- replays write baselines without credentials for the missing-auth check, and
+  with `--fuzz` sends invalid values to create operations and to updates of
+  objects the scan created;
+- treats only `PUT` and `PATCH` (and, for mass assignment, `POST /items/{id}`)
+  as updates. A `POST` to an action or sub-resource of an existing object,
+  such as `POST /things/{id}/approve` or `POST /users/{id}/roles`, is still
+  fuzzed and still gets the privileged fields;
+- triggers whatever your API does on a write: emails, webhooks, payments,
+  jobs. Names cannot tell the scanner that `POST /orders` charges a card.
+
+Detection of destructive operations is name-based. An operation that deletes
+data without saying so in its name is not caught. Scan a staging environment
+with test accounts and data you can reset, and list anything with side
+effects outside the API in `exclude_paths`.
+
+`destructive_mode: true` (or `--allow-destructive`) lifts all of the above
+blocks except `exclude_paths` and scope: `DELETE` is sent, destructive-looking
+operations are tested, the race phase and the read-after-delete steps of the
+stateful phase run, and the scan may call MCP tools that may change state.
+Never turn it on against production.
 
 ## MCP servers
 
@@ -212,9 +257,12 @@ reasonable start.
 chaos-kitten scan --dry-run
 ```
 
-or `safety.dry_run: true`. Every request is built, checked against scope and
-safety, and recorded in the audit log, but none is sent and no identity logs
-in. Use it to review a new config.
+or `safety.dry_run: true`. Every attack request is built, checked against
+scope and safety, and recorded in the audit log, but none is sent and no
+identity logs in. The one exception is the spec itself: a spec given as a URL,
+or found by probing well-known paths when there is no `target.spec`, is still
+downloaded with a `GET`. MCP servers are not contacted, so a dry run cannot
+list their tools. Use it to review a new config.
 
 ## Proxies and TLS
 

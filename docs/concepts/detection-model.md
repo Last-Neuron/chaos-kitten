@@ -32,7 +32,7 @@ Checks come in four scopes:
 | --- | --- | --- |
 | injection | Once per matching injection point (a parameter, a JSON body field, a GraphQL variable). | `sqli`, `xss`, `ssti`, `path_traversal`, `generic` |
 | endpoint | Once per matching endpoint. | `auth_missing`, `bola`, `mass_assignment`, `jwt`, `cors` |
-| phase | In a dedicated engine phase. | `fuzz`, `race` |
+| phase | In a dedicated engine phase. | `fuzz`, `race`, `stateful` |
 | passive | On every response the scan receives, without sending anything. | `security_headers`, `secrets`, `verbose_errors` |
 
 ## Baselines
@@ -60,10 +60,13 @@ and stops at the first confirmed technique for an attack case.
 | --- | --- |
 | **Signature absent from baseline.** A database error, NoSQL driver error, XML parser error or file-content signature (`root:x:0:0:`, `[fonts]`) that the baseline does not contain. | `sqli.error`, `nosqli.error`, `path_traversal.file`, `xxe.file`, `xxe.error`, `ssrf.metadata` |
 | **Computed marker.** The target is asked to compute `a*b` for operands unique to the case. The product appears and the raw expression does not, so the input was evaluated, not echoed. | `command_injection.marker`, `ssti.evaluated` |
-| **Canary.** A marker unique to the attack case comes back in a place that proves the issue: unencoded in an HTML response, or as the host of a `Location` header. | `xss.reflected`, `open_redirect.location` |
+| **Canary.** A marker unique to the attack case comes back in a place that proves the issue: unencoded in an HTML response (right away, or later in an HTML page of the same resource), or as the host of a `Location` header. | `xss.reflected`, `xss.stored`, `open_redirect.location` |
 | **Differential.** A true and a false variant (`' AND '1'='1` vs `' AND '1'='2`, `{"$ne": null}` vs `{"$in": []}`) give consistently different responses on an endpoint whose baseline is stable. | `sqli.boolean`, `nosqli.operator` |
 | **Timing.** A delay payload is slower than a zero-delay control by the expected amount, twice. `high` intensity only. | `sqli.time` |
-| **Identity comparison.** A request without credentials, or as a second user, gets the same data the default identity gets. | `auth.missing`, `bola.cross_user` |
+| **Identity comparison.** A request without credentials, or as a second user, gets the same data the default identity gets. An anonymous MCP client completes the handshake and lists the tools. | `auth.missing`, `bola.cross_user`, `mcp.auth-missing` |
+| **Assembled token.** The payload asks a chat endpoint or prompt-like tool argument to join two fragments. Only the joined token counts, and it is never in the request or the baseline, so an echo cannot match. | `prompt_injection.instruction-override` |
+| **Leak signatures.** A request for the system prompt returns markers ("You are a ...", chat-template tokens) absent from the baseline and the request. | `prompt_injection.system-prompt-leak` |
+| **Tool metadata.** An MCP tool's name, description, input schema, or the server's instructions contain hidden characters or instructions for the model, or describe a dangerous capability. Nothing is called. | `mcp.tool-poisoning`, `mcp.dangerous-capability` |
 | **Acceptance.** A tampered token (no algorithm, stripped or corrupted signature) is accepted, after a control token with an obviously forged signature was rejected. | `jwt.alg_none`, `jwt.signature_strip`, `jwt.signature_corrupt` |
 | **Offline test.** The bearer JWT verifies with a well-known weak HS256 secret. Nothing is sent. | `jwt.weak_secret` |
 | **Declarative matchers.** Words, regexes, headers, reflection, timing or length differences, each baseline-aware by default. | `<profile-id>.match` (custom profiles) |
@@ -75,11 +78,18 @@ Some details that matter for trust:
 - **Missing authentication** requires the unauthenticated response to be a 2xx
   with a body at least 90% similar to the authenticated baseline (tunable
   with `min_body_similarity`).
-- **BOLA** with two identities (`default` and `user_b`) is `certain`. Without
-  a second identity, the check can only enumerate adjacent ids and reports a
-  `tentative` medium finding; a 404 for the adjacent id is never a finding.
+- **BOLA** with two identities (`default` and `user_b`) is high and `firm`
+  when the object is shown to belong to the default identity and an anonymous
+  request is refused, otherwise medium and `tentative`. With `--stateful`, a
+  second user reading or changing an object the scan created as the default
+  user is `certain`. Without a second identity, the check can only enumerate
+  adjacent ids and reports a `tentative` medium finding; a 404 for the
+  adjacent id is never a finding.
 - **Mass assignment** adds privileged fields that the request schema does not
-  declare, and reports only those echoed back in the response.
+  declare, and reports only those echoed back in the response
+  (`mass_assignment.reflected`) or returned by a later `GET` of the object
+  (`mass_assignment.persisted`). Outside destructive mode, updates go only to
+  an object the check created first.
 - **SSRF** is reported as `tentative` and only when a cloud metadata or
   internal-service signature appears in the response. There is no
   out-of-band callback server, so blind SSRF is never asserted.
@@ -174,12 +184,17 @@ Being explicit about the limits:
 
 - No out-of-band detection: blind SSRF, blind XXE and blind command
   injection are not reported.
-- Reflected XSS only. Stored XSS and DOM XSS need a browser and are not
-  covered.
+- XSS is found when it is reflected, or stored and served on the same
+  resource. Stored XSS that shows up elsewhere, and DOM XSS, need a crawl or a
+  browser and are not covered.
 - Time-based checks run only at `high` intensity, and network jitter can
   still hide them.
 - Business logic beyond BOLA, mass assignment and (optionally) race
-  conditions is out of reach of a generic scanner.
+  conditions and out-of-order operations is out of reach of a generic
+  scanner.
+- The prompt-injection, tool-poisoning and system-prompt-leak checks are
+  deterministic tests, not a model evaluation; see
+  [MCP servers and LLM endpoints](../guides/mcp-and-llm.md#known-limits).
 - JWT checks need the default identity to be a static bearer JWT.
 
 See the [roadmap](../project/roadmap.md) for what is planned.

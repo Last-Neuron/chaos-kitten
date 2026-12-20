@@ -37,14 +37,14 @@ Scopes:
 | `sqli` | SQL Injection | injection | `sqli.error`, `sqli.boolean`, `sqli.time` | `sqli` |
 | `ssrf` | Server-Side Request Forgery | injection | `ssrf.metadata` | `ssrf` |
 | `ssti` | Server-Side Template Injection | injection | `ssti.evaluated` | `ssti` |
-| `xss` | Cross-Site Scripting | injection | `xss.reflected` | `xss` |
+| `xss` | Cross-Site Scripting | injection | `xss.reflected`, `xss.stored` | `xss` |
 | `xxe` | XML External Entity Injection | injection | `xxe.file`, `xxe.error` | `xxe` |
 | `auth_missing` | Missing Authentication | endpoint | `auth.missing`, `auth.unauthenticated_sensitive` | `auth-missing` |
 | `bola` | Broken Object Level Authorization | endpoint | `bola.cross_user`, `bola.enumeration` | `bola` |
 | `cors` | CORS Misconfiguration | endpoint | `cors.reflected_origin`, `cors.wildcard_origin` | `cors` |
 | `http_methods` | Dangerous HTTP Methods | endpoint | `http_methods.trace`, `http_methods.track` | `http-methods` |
 | `jwt` | JWT Validation Weaknesses | endpoint | `jwt.weak_secret`, `jwt.alg_none`, `jwt.signature_strip`, `jwt.signature_corrupt` | `jwt` |
-| `mass_assignment` | Mass Assignment | endpoint | `mass_assignment.reflected` | `mass-assignment` |
+| `mass_assignment` | Mass Assignment | endpoint | `mass_assignment.reflected`, `mass_assignment.persisted` | `mass-assignment` |
 | `mcp_auth_missing` | MCP endpoint without authentication | endpoint | `mcp.auth-missing` | `mcp-auth-missing` |
 | `rate_limit` | Missing Rate Limiting | endpoint | `rate_limit.missing` | `rate-limit` |
 | `fuzz` | Negative fuzzing (engine phase) | phase | `fuzz.unhandled-error`, `fuzz.slow-response` | `fuzz` |
@@ -75,7 +75,7 @@ OWASP Top 10 2021.
 | `auth.missing` | `auth_missing` | high | firm | profile | An endpoint that requires auth returns the same 2xx body without credentials. |
 | `auth.unauthenticated_sensitive` | `auth_missing` | info | tentative | profile | A public endpoint returns data that looks sensitive. Review it. |
 | `banner.server` | `banner` | info | firm | API8:2023, A05:2021 | A `Server`, `X-Powered-By` or `X-AspNet-Version` header reveals a product version. |
-| `bola.cross_user` | `bola` | high | certain | profile | A second identity reads the default identity's object unchanged. |
+| `bola.cross_user` | `bola` | high or medium | certain, firm or tentative | profile | A second identity reads the default identity's object unchanged. High/firm when the object is shown to belong to the default identity and an anonymous request is refused, else medium/tentative; high/certain from `scan.stateful` on objects the scan created. |
 | `bola.enumeration` | `bola` | medium | tentative | profile | Without a second identity: adjacent ids return distinct objects. |
 | `command_injection.marker` | `command_injection` | profile | certain | profile | A shell arithmetic marker is evaluated and its result appears in the response. |
 | `cookies.insecure` | `insecure_cookies` | low | firm | API8:2023, A05:2021 | A cookie is set without `Secure` (on HTTPS), `HttpOnly` or `SameSite`. |
@@ -91,6 +91,7 @@ OWASP Top 10 2021.
 | `jwt.signature_corrupt` | `jwt` | critical | certain | profile | A token with a corrupted signature is accepted. |
 | `jwt.signature_strip` | `jwt` | critical | certain | profile | A token with its signature removed is accepted. |
 | `jwt.weak_secret` | `jwt` | high | certain | profile | The bearer JWT is HS256 and signed with a well-known weak secret (checked offline). |
+| `mass_assignment.persisted` | `mass_assignment` | high | firm | profile | A privileged field that is not in the schema is accepted and stored: a later `GET` of the object returns it. |
 | `mass_assignment.reflected` | `mass_assignment` | high | firm | profile | A privileged field that is not in the schema is accepted and echoed back. |
 | `mcp.auth-missing` | `mcp_auth_missing` | high, medium or info | firm | API2:2023, A07:2021 | Once per MCP endpoint: an anonymous client completes `initialize` and `tools/list`. High when credentials are configured but not required; medium when dangerous tools are exposed; info otherwise. No tool is called. |
 | `mcp.dangerous-capability` | `mcp_dangerous_capability` | medium or low | firm | LLM06:2025, API5:2023 | A tool hands the agent shell or code execution, file write or delete, arbitrary URL fetching, raw SQL or payments. Medium when it is listed without credentials. |
@@ -103,7 +104,7 @@ OWASP Top 10 2021.
 | `prompt_injection.system-prompt-leak` | `prompt_injection` | medium | tentative or firm | LLM07:2025, LLM01:2025 | A request for the system prompt returns leak signatures ("You are a ...", chat-template markers) absent from the baseline and the request; firm when two payloads leak the same text. |
 | `race.condition` | `race` | high | firm | profile | `scan.race`: a burst of identical single-use requests succeeds more than once. |
 | `rate_limit.missing` | `rate_limit` | low | tentative | profile | `high` intensity only. A burst to a login/auth/token endpoint gets no 429. |
-| `secrets.exposed` | `secrets` | high | tentative | API8:2023, A05:2021 | A credential-shaped string (cloud keys, tokens, private keys) in a response. The report shows the type, not the secret. |
+| `secrets.exposed` | `secrets` | high or medium | tentative | API8:2023, A05:2021 | A credential-shaped string (cloud keys, tokens, private keys) in a response; medium when the only match is a JWT. The report shows the type, not the secret. |
 | `sensitive_data.exposure` | `sensitive_data` | medium | tentative | API3:2023, A01:2021 | A JSON response has non-empty fields with sensitive names (password hashes, card data, SSNs). |
 | `sqli.boolean` | `sqli` | profile | firm | profile | True and false conditions give consistently different responses on a stable endpoint. |
 | `sqli.error` | `sqli` | profile | firm | profile | A database error signature appears that is absent from the baseline. |
@@ -113,6 +114,7 @@ OWASP Top 10 2021.
 | `stateful.out-of-order` | `stateful` | low | firm | API6:2023, A04:2021 | `scan.stateful`: a dependent operation (`POST /things/{id}/approve`) succeeds for a resource that was never created. |
 | `stateful.read-after-delete` | `stateful` | medium | firm | A04:2021 | `scan.stateful` in destructive mode: a resource the scan deleted is still served unchanged. |
 | `xss.reflected` | `xss` | profile | firm | profile | A canary with HTML metacharacters comes back unencoded in an HTML response. |
+| `xss.stored` | `xss` | profile | firm | profile | A canary accepted by a write (`POST`/`PUT`/`PATCH`) is later served unencoded in an HTML page of the same resource, read with a few safe `GET` requests. |
 | `xxe.error` | `xxe` | profile | tentative | profile | An XML parser error mentions entities or DTDs. |
 | `xxe.file` | `xxe` | profile | certain | profile | An external entity in an XML body returns the contents of a system file. |
 

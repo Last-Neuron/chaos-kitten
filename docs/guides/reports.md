@@ -139,7 +139,10 @@ curl -X GET 'https://staging.example.com/api/search?q=%27' \
 
 Credentials are replaced by environment-variable placeholders:
 `CHAOS_TOKEN`, `CHAOS_BASIC_AUTH`, `CHAOS_API_KEY`, `CHAOS_PASSWORD`,
-`CHAOS_SECRET`, `CHAOS_OTP` and `CHAOS_USERINFO`. Set the ones the command uses.
+`CHAOS_SECRET`, `CHAOS_OTP`, `CHAOS_USERINFO` and `CHAOS_COOKIE_<NAME>` for
+session cookies. A request to an MCP server uses `CHAOS_MCP_SESSION` for the
+`Mcp-Session-Id` that a fresh `initialize` returns. Set the ones the command
+uses.
 Bodies use `--data-raw` and `--form-string`, and `--path-as-is` and
 `--globoff` are added when needed, so curl sends the payload exactly as the
 scanner did and never reads a local file.

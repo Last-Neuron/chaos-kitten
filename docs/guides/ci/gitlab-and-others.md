@@ -101,6 +101,10 @@ docker run --rm \
     --fail-on high --no-llm --quiet
 ```
 
+`docker stop` and CI job timeouts send SIGTERM. The scan then stops as it does
+on Ctrl+C: it writes partial reports and the JSON summary and exits `130`, so
+you need no `--init` flag or tini.
+
 ## Jenkins
 
 ```groovy

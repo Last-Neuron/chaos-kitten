@@ -14,7 +14,7 @@ order: 5
 | `1` | Findings | At least one finding is at or above the `--fail-on` severity. |
 | `2` | Usage or setup error | Bad flags, invalid config, unreadable spec, failed authentication, a missing optional dependency (for example the `pdf` extra), or a port already in use for `serve` / `demo`. |
 | `3` | Incomplete scan | The scan failed or stopped early (request budget, time limit, no endpoints, unreachable target), or Chaos Kitten hit an internal error. An incomplete scan never exits `0` or `1`, even with findings. |
-| `130` | Interrupted | You pressed Ctrl+C. Partial results are kept. |
+| `130` | Interrupted | You pressed Ctrl+C, or the scan received SIGTERM or SIGHUP (`docker stop`, a CI job timeout). Partial results are kept. |
 
 `--fail-on` defaults to `none` for local runs, so a local scan exits `0` even
 with findings. The [GitHub Action](../guides/ci/github-actions.md) defaults

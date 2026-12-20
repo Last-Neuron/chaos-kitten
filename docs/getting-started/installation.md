@@ -79,6 +79,14 @@ docker run --rm \
   scan -c chaos-kitten.yaml
 ```
 
+`docker stop` and CI job timeouts send SIGTERM. The scan then stops as it does
+on Ctrl+C: it writes partial reports and the JSON summary and exits `130`, so
+you need no `--init` flag or tini. A second signal abandons the scan. A
+container that is killed outright (`docker kill`, out of memory) leaves its
+scan listed as `running`. It turns `incomplete` once its heartbeat is 10
+minutes old, or at once when the same container restarts.
+`chaos-kitten scans delete --force <id>` removes it right away.
+
 The published image contains the core install only. To bake extras in, build
 it yourself with the `EXTRAS` build argument:
 

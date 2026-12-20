@@ -27,8 +27,8 @@ Most false positives come from a spec or config that does not match the API.
   the spec or filter `tentative` findings.
 - **`bola.enumeration` (tentative).** Without a second user, the BOLA check can
   only see that neighbouring ids return different objects. Add a `user_b`
-  identity: then it either proves cross-user access (`bola.cross_user`,
-  certain) or stays quiet. See [Authentication](authentication.md).
+  identity: then it either shows cross-user access (`bola.cross_user`) or
+  stays quiet. See [Authentication](authentication.md).
 - **`bola.cross_user` everywhere.** `user_b` is probably an admin, or the
   objects are shared by design. Use two ordinary users with the same role.
 - **Host-wide header and cookie findings.** These are reported once per host.
