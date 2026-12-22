@@ -12,7 +12,7 @@
 // registers the fallback page (src/app/(marketing)/demo/page.fallback.tsx)
 // instead, so the website build never fails because of the dashboard.
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,4 +64,13 @@ if (/(?:src|href)="\/(?!\/)(?!demo\/)/.test(html)) {
 }
 
 cpSync(sourceDir, targetDir, { recursive: true });
+// The dashboard's own <title> is just its name. On the public site the page
+// needs a title, a description and a canonical URL that say what it is.
+const DEMO_DESCRIPTION = "Click through the Chaos Kitten dashboard with sample scan results: findings, evidence and reports. Nothing to install, no account.";
+writeFileSync(
+  path.join(targetDir, "index.html"),
+  html
+    .replace(/<title>[^<]*<\/title>/, '<title>Live demo: API security dashboard · Chaos Kitten</title><link rel="canonical" href="https://chaos-kitten.vercel.app/demo/" />')
+    .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${DEMO_DESCRIPTION}" />`),
+);
 log(`copied ${path.relative(root, sourceDir) || sourceDir} → public/demo/`);

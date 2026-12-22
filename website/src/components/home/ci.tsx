@@ -1,7 +1,7 @@
 import { ArrowRight, FileCode2, GitCompareArrows, GitPullRequest, Server, Target } from "lucide-react";
 import Link from "next/link";
 
-import { ACTION_WORKFLOW, COMMANDS, DOCKER, DOCS, LINKS } from "@/lib/site";
+import { ACTION_WORKFLOW, COMMANDS, DOCKER, DOCS, LINKS, PRE_RELEASE_INSTALL, VERSION } from "@/lib/site";
 
 import { CodeBlock } from "../code-block";
 import { Command } from "../command";
@@ -68,6 +68,12 @@ export function Ci() {
         </div>
         <div className="min-w-0">
           <CodeBlock code={ACTION_WORKFLOW} lang="yaml" title=".github/workflows/api-security.yml" dark />
+          {PRE_RELEASE_INSTALL ? (
+            <p className="mt-3 text-[13px] leading-5 text-muted">
+              The <code className="font-mono text-fg">@v1</code> tag and the container image are published with the {VERSION} release, which is not out
+              yet.
+            </p>
+          ) : null}
           <Command command={COMMANDS.specDiff} label="Copy spec diff command" className="mt-4" />
         </div>
       </div>

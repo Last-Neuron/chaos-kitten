@@ -285,6 +285,8 @@
   }
   .prose-ck :where(th, td) {
     @apply border border-line px-3 py-2 text-left align-top;
+    /* Whole words in narrow columns; the table scrolls sideways when they do not fit. */
+    overflow-wrap: break-word;
   }
   .prose-ck th {
     @apply bg-surface-2 font-semibold;

@@ -89,6 +89,10 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Local web dashboard** (`chaos-kitten serve`, FastAPI and React): start scans, follow
   progress live, explore findings (MCP tools and LLM findings included) and download
   reports. Binds to `127.0.0.1` by default; any other address requires an access token.
+- **Security guides on the website** (`/learn`): eight plain-language pages on AI agent
+  security, MCP servers, prompt injection, BOLA, API testing, AI-written apps and the
+  OWASP Top 10 for Agentic Applications, each with its limits. The site also has
+  structured data for guides and docs, and share cards.
 - **One look for the dashboard, the HTML report and the website**: soft glass panes, severity as
   solid tiles you can filter with, light and dark themes that start from the device's setting, a
   bottom bar on phones, and a new kitten. The dashboard's controls are built on BoardUI

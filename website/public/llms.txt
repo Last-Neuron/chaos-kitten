@@ -85,6 +85,17 @@ Findings appear in GitHub code scanning and as pull request annotations, the rep
 - [Configuration reference](https://chaos-kitten.vercel.app/docs/reference/configuration/): every `chaos-kitten.yaml` key
 - [Exit codes](https://chaos-kitten.vercel.app/docs/reference/exit-codes/): what each exit code means
 
+## Guides
+
+- [Are AI agents safe?](https://chaos-kitten.vercel.app/learn/are-ai-agents-safe/): what the 2026 warnings about AI agent attacks say, and a checklist
+- [MCP server security scanner](https://chaos-kitten.vercel.app/learn/mcp-server-security-scanner/): what is checked on an MCP server, with real output and limits
+- [How to test an MCP server](https://chaos-kitten.vercel.app/learn/how-to-test-an-mcp-server/): five steps and an MCP security checklist, including tool poisoning
+- [Prompt injection testing](https://chaos-kitten.vercel.app/learn/prompt-injection-testing/): testing a chat endpoint, telling a finding from an echo, and what to fix
+- [What is a BOLA vulnerability?](https://chaos-kitten.vercel.app/learn/bola-vulnerability/): example, fix and test
+- [API security testing](https://chaos-kitten.vercel.app/learn/api-security-testing/): checklist based on the OWASP API Security Top 10 2023
+- [Vibe coding security](https://chaos-kitten.vercel.app/learn/vibe-coding-security/): checking an app that an AI assistant wrote
+- [OWASP Top 10 for Agentic Applications](https://chaos-kitten.vercel.app/learn/owasp-top-10-agentic-applications/): which of ASI01 to ASI10 a scan can test
+
 ## Optional
 
 - [Reports](https://chaos-kitten.vercel.app/docs/guides/reports/): HTML, JSON, SARIF, JUnit, Markdown and PDF

@@ -6,7 +6,8 @@ import { PageHeader } from "@/components/page-header";
 import { pageMetadata } from "@/lib/metadata";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Compare",
+  title: "Chaos Kitten vs ZAP, Nuclei, Schemathesis and more",
+  absoluteTitle: true,
   description:
     "How Chaos Kitten compares with OWASP ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch, and when to use each.",
   path: "/compare/",

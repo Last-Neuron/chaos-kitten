@@ -24,6 +24,8 @@ type PageMetadataInput = {
   noindex?: boolean;
   /** Use the title as-is (no " · Chaos Kitten" suffix), e.g. for the home page. */
   absoluteTitle?: boolean;
+  /** Share image of 1200x630, when the page has its own. */
+  image?: { url: string; alt: string };
 };
 
 /**
@@ -37,14 +39,16 @@ export function pageMetadata({
   type = "website",
   noindex = false,
   absoluteTitle = false,
+  image,
 }: PageMetadataInput): Metadata {
   const fullTitle = absoluteTitle ? title : `${title} · ${SITE_NAME}`;
+  const images = [image ? { ...image, width: 1200, height: 630, type: "image/jpeg" } : OG_IMAGE];
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
     alternates: { canonical: path },
-    openGraph: { type, siteName: SITE_NAME, locale: "en_US", url: path, title: fullTitle, description, images: [OG_IMAGE] },
-    twitter: { card: "summary_large_image", title: fullTitle, description, images: [OG_IMAGE] },
+    openGraph: { type, siteName: SITE_NAME, locale: "en_US", url: path, title: fullTitle, description, images },
+    twitter: { card: "summary_large_image", title: fullTitle, description, images },
     ...(noindex ? { robots: { index: false, follow: true } } : {}),
   };
 }

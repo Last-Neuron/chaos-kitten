@@ -18,6 +18,8 @@ export function generateMetadata(): Metadata {
   const index = getDocBySlug([]);
   return pageMetadata({
     title: index?.title && index.title !== "Documentation" ? index.title : "Documentation",
+    // "Chaos Kitten documentation" already names the site.
+    absoluteTitle: index?.title?.includes("Chaos Kitten") ?? false,
     description: index?.description || DESCRIPTION,
     path: "/docs/",
   });

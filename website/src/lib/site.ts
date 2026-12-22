@@ -18,10 +18,10 @@ export const TAGLINE =
   "Open-source API security scanner for the agentic era. It finds broken authorization, injection and leaks in the APIs AI helps you write, gates agent-authored pull requests in CI, runs inside your coding agent, and tests MCP servers and LLM endpoints. Deterministic, safe by default, works offline. AI optional.";
 
 /** The home page's <title>, also the default title and the share-card title. */
-export const HOME_TITLE = `${SITE_NAME} — open-source API, MCP and LLM security scanner`;
+export const HOME_TITLE = `${SITE_NAME}: open-source API, MCP and LLM security scanner`;
 
 export const SHORT_DESCRIPTION =
-  "Open-source API security scanner for REST, GraphQL, MCP servers and LLM endpoints. Gates agent-authored PRs in CI and runs inside coding agents. Deterministic, safe by default, AI optional.";
+  "Free, open-source security scanner for REST and GraphQL APIs, MCP servers and LLM endpoints. Runs locally, safe by default, with evidence for every finding.";
 
 export const REPO_OWNER = "Last-Neuron";
 export const REPO_NAME = "chaos-kitten";
@@ -258,7 +258,7 @@ export const PRIMARY_NAV: readonly NavLink[] = [
   { href: "/docs/", label: "Docs" },
   { href: "/compare/", label: "Compare" },
   { href: "/demo/", label: "Live demo" },
-  { href: "/changelog/", label: "Changelog" },
+  { href: "/learn/", label: "Learn" },
 ];
 
 export const FOOTER_NAV: ReadonlyArray<{ title: string; links: ReadonlyArray<NavLink & { external?: boolean }> }> = [
@@ -278,6 +278,7 @@ export const FOOTER_NAV: ReadonlyArray<{ title: string; links: ReadonlyArray<Nav
     title: "Resources",
     links: [
       { href: "/docs/", label: "Documentation" },
+      { href: "/learn/", label: "Security guides" },
       { href: "/changelog/", label: "Changelog" },
       { href: "/llms.txt", label: "llms.txt" },
       { href: LINKS.releases, label: "Releases", external: true },
