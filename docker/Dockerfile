@@ -2,7 +2,7 @@
 #
 # Chaos Kitten container image: ghcr.io/last-neuron/chaos-kitten
 #
-#   docker build -t chaos-kitten .
+#   docker build -f docker/Dockerfile -t chaos-kitten .   # from the repository root
 #   docker run --rm chaos-kitten version
 #   docker run --rm -v "$PWD:/work" chaos-kitten scan --target https://staging.example.com \
 #       --spec /work/openapi.yaml -o /work/chaos-kitten-reports

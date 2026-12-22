@@ -258,11 +258,11 @@ The longer version: [Comparison](https://chaos-kitten.vercel.app/docs/project/co
 
 Contributions are welcome, from a typo fix to a new check. A good first step is an attack
 profile: a YAML file with payloads, which you can test against the lab. Start with
-[CONTRIBUTING.md](https://github.com/Last-Neuron/chaos-kitten/blob/main/CONTRIBUTING.md) and the
-[code of conduct](https://github.com/Last-Neuron/chaos-kitten/blob/main/CODE_OF_CONDUCT.md).
+[CONTRIBUTING.md](https://github.com/Last-Neuron/chaos-kitten?tab=contributing-ov-file) and the
+[code of conduct](https://github.com/Last-Neuron/chaos-kitten?tab=coc-ov-file).
 
 Found a hole in Chaos Kitten itself? Please report it privately, as the
-[security policy](https://github.com/Last-Neuron/chaos-kitten/blob/main/SECURITY.md) describes.
+[security policy](https://github.com/Last-Neuron/chaos-kitten/security/policy) describes.
 
 <p align="center">
   <a href="https://github.com/Last-Neuron/chaos-kitten/graphs/contributors">

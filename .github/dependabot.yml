@@ -82,7 +82,7 @@ updates:
 
   # Dockerfile base images (digest-pinned) and the demo lab image.
   - package-ecosystem: docker
-    directories: [/, /examples/demo_api]
+    directories: [/docker, /examples/demo_api]
     schedule:
       interval: weekly
       day: monday

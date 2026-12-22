@@ -1,18 +1,18 @@
-# Chaos Kitten + the Vulnerable Kitten Lab, locally.
+# Chaos Kitten + the Vulnerable Kitten Lab, locally. Run these from the repository root:
 #
-#   docker compose up -d demo                                  # the lab on http://127.0.0.1:5000
-#   docker compose --profile scan run --rm scan                # scan it -> ./chaos-kitten-reports/
-#   docker compose --profile dashboard up -d dashboard         # dashboard on http://127.0.0.1:8484
-#   docker compose logs dashboard | grep Dashboard             # the sign-in link (.../#token=...)
-#   docker compose --profile scan --profile dashboard down
+#   docker compose -f docker/docker-compose.yaml up -d demo   # the lab on http://127.0.0.1:5000
+#   docker compose -f docker/docker-compose.yaml --profile scan run --rm scan   # scan it -> ./chaos-kitten-reports/
+#   docker compose -f docker/docker-compose.yaml --profile dashboard up -d dashboard   # dashboard on http://127.0.0.1:8484
+#   docker compose -f docker/docker-compose.yaml logs dashboard | grep Dashboard   # the sign-in link (.../#token=...)
+#   docker compose -f docker/docker-compose.yaml --profile scan --profile dashboard down
 #
-# On Linux the scan container must be able to write to this directory: run it as
-# your own user with  CK_UID=$(id -u) CK_GID=$(id -g) docker compose --profile scan run --rm scan
+# On Linux the scan container must be able to write to the repository: run it as
+# your own user with  CK_UID=$(id -u) CK_GID=$(id -g) docker compose -f docker/docker-compose.yaml --profile scan run --rm scan
 # (`make compose-scan` does this for you).
 #
 # The dashboard API always needs a token: a random one is generated at every start and
 # printed in that link, unless you set a stable one (CHAOS_KITTEN_SERVER_TOKEN=$(openssl
-# rand -hex 32) docker compose --profile dashboard up -d dashboard).
+# rand -hex 32) docker compose -f docker/docker-compose.yaml --profile dashboard up -d dashboard).
 #
 # WARNING: the demo lab is intentionally vulnerable. Every port below is published
 # on 127.0.0.1 only -- never change that to 0.0.0.0 or expose the lab to a network.
@@ -28,7 +28,7 @@ x-hardening: &hardening
 services:
   demo:
     build:
-      context: .
+      context: ..
       dockerfile: examples/demo_api/Dockerfile
     image: chaos-kitten-lab:local
     <<: *hardening
@@ -55,7 +55,8 @@ services:
   scan:
     profiles: [scan]
     build:
-      context: .
+      context: ..
+      dockerfile: docker/Dockerfile
     image: chaos-kitten:local
     <<: *hardening
     user: "${CK_UID:-10001}:${CK_GID:-10001}"
@@ -64,7 +65,7 @@ services:
       # Run data (scan history, audit log) next to the reports, owned by you.
       CHAOS_KITTEN_HOME: /work/.chaos-kitten
     volumes:
-      - ./:/work
+      - ../:/work
     command:
       - scan
       - --config
@@ -88,7 +89,8 @@ services:
   dashboard:
     profiles: [dashboard]
     build:
-      context: .
+      context: ..
+      dockerfile: docker/Dockerfile
     image: chaos-kitten:local
     <<: *hardening
     # Token auth is always on: `serve` generates a random token unless

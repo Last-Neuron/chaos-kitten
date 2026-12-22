@@ -31,7 +31,7 @@ expected_version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' chaos_kitten/_versi
 
 if [[ -z "${SKIP_BUILD:-}" ]]; then
   echo "==> Building $IMAGE"
-  docker build -t "$IMAGE" .
+  docker build -f docker/Dockerfile -t "$IMAGE" .
 fi
 
 echo "==> Image facts"
