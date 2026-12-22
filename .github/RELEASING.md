@@ -68,9 +68,8 @@ Versions follow [SemVer](https://semver.org) and are written in PEP 440 form
    the GitHub release page, and that `v1` points at the new tag. Add a fresh
    `## [Unreleased]` section to `CHANGELOG.md` for the next cycle.
 
-For 1.0.0 only, also remove the "not on PyPI yet" notes in the same PR: `README.md`,
-`docs/getting-started/installation.md`, `website/public/llms.txt`, and
-`PRE_RELEASE_INSTALL` in `website/src/lib/site.ts` (set it to `null`).
+The GitHub release shows the version's `CHANGELOG.md` section. For a big release, write a
+short summary in `.github/release-notes/<version>.md` instead (use absolute links).
 
 If a job fails after PyPI accepted the upload, do **not** re-tag the same version (PyPI
 and npm never accept a version twice): fix forward with `X.Y.(Z+1)`. A failed `npm`,
