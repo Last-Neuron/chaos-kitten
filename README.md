@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Last-Neuron/chaos-kitten/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1c2233&color=2f8f63" alt="Tests"></a>
-  <a href="https://pypi.org/project/chaos-kitten/"><img src="https://img.shields.io/pypi/v/chaos-kitten?style=flat-square&label=pypi&labelColor=1c2233&color=b5d3f5" alt="PyPI version"></a>
+  <a href="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Last-Neuron/chaos-kitten/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1c2233" alt="Tests"></a>
+  <a href="https://pypi.org/project/chaos-kitten/"><img src="https://img.shields.io/pypi/v/chaos-kitten?label=pypi&style=flat-square&labelColor=1c2233&color=b5d3f5" alt="PyPI version"></a>
   <a href="https://www.npmjs.com/package/chaos-kitten"><img src="https://img.shields.io/npm/v/chaos-kitten?style=flat-square&label=npm&labelColor=1c2233&color=b5d3f5" alt="npm version"></a>
   <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-b5d3f5?style=flat-square&labelColor=1c2233" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.10%20to%203.13-f5e198?style=flat-square&labelColor=1c2233" alt="Python 3.10 to 3.13">

@@ -1,0 +1,61 @@
+name: macOS
+
+# Apart from ci.yml, because GitHub cancels a job that finds no macOS runner in time.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: "1"
+  PYTHONUTF8: "1"
+  UV_SYSTEM_PYTHON: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  test:
+    name: Tests and clean install (py3.12, macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: false
+      - name: Install
+        run: uv pip install -e ".[dev,ai,mfa,mcp]"
+      - name: pytest
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Build the dashboard and the wheel
+        run: |
+          (cd dashboard && npm ci --no-audit --no-fund && npm run build)
+          uv build --wheel
+      - name: Test and pack the npm launcher
+        working-directory: npm
+        run: |
+          npm test
+          npm pack --pack-destination ..
+      - name: Run it through npx, with the wheel built from this commit
+        env:
+          UV_FIND_LINKS: dist
+        run: |
+          tarball="./$(ls chaos-kitten-*.tgz)"
+          npx --yes --package="$tarball" chaos-kitten --version
+          npx --yes --package="$tarball" chaos-kitten doctor
