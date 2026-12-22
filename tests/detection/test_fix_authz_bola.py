@@ -462,6 +462,24 @@ class TestNonIdObjectKeys:
         assert findings == []
         assert seen == ["/documents/q3-plan"]
 
-    def test_public_non_id_endpoint_does_not_apply(self) -> None:
+    async def test_public_non_id_endpoint_is_left_alone(self) -> None:
+        """Declared public while other operations need a login: a normal page."""
+        seen: list[str | None] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(_caller(request))
+            return json_response({"slug": "intro", "text": "hello"})
+
         ep = _ep("GET", "/docs/{slug}", "slug", requires_auth=False)
-        assert not BolaCheck().applies_to(ep, None, profile("bola"))
+        findings = await run_active(
+            BolaCheck(),
+            target=FakeTarget(handler=handler, config=make_config(auth=TWO_IDS)),
+            endpoint=ep,
+            base_request=_spec("GET", "/docs/{slug}", "slug", "intro"),
+            point=None,
+            profile=profile("bola"),
+            surface=ApiSurface(endpoints=[ep, ME]),
+            identities=("default", "user_b"),
+        )
+        assert findings == []
+        assert seen == ["alice"]  # the baseline only

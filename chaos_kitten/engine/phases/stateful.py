@@ -45,6 +45,7 @@ from typing import Any, Final
 from urllib.parse import unquote, urlsplit
 
 from chaos_kitten.config.schema import ChaosKittenConfig
+from chaos_kitten.detection.active.access_control import second_user_refused
 from chaos_kitten.detection.base import (
     is_success,
     make_finding,
@@ -655,6 +656,16 @@ class StatefulPhase:
         if chain.updates and not ctx.should_stop():
             await self._cross_user_write(ctx, run, other, chain.updates[0])
 
+    async def _refused(
+        self, ctx: EngineContext, key: str, other: str, answer: Exchange
+    ) -> None:
+        """A refusal answers the question, if the API knows the second user."""
+        status = response_status(answer)
+        if status in (401, 403, 404, 410) and await second_user_refused(
+            ctx.require_check_ctx(), other, status
+        ):
+            ctx.set_answered(key, "bola")
+
     async def _cross_user_read(
         self, ctx: EngineContext, run: _ChainRun, other: str
     ) -> None:
@@ -665,9 +676,8 @@ class StatefulPhase:
         if read is None:
             return
         as_other = await ctx.send(with_identity(read, other))
-        if response_status(as_other) in (200, 403, 404):
-            ctx.set_answered(chain.reader.key, "bola")
         if not same_object(as_other, run.owner_read):
+            await self._refused(ctx, chain.reader.key, other, as_other)
             self._note(
                 ctx,
                 chain.reader.key,
@@ -684,6 +694,7 @@ class StatefulPhase:
                 "(public resource or missing authentication); not reported as BOLA",
             )
             return
+        ctx.set_answered(chain.reader.key, "bola")
         sim = similarity(response_text(as_other), response_text(run.owner_read))
         await self._add(
             ctx,
@@ -745,9 +756,8 @@ class StatefulPhase:
             return
         spec = spec.model_copy(update={"body": JsonBody(value=value)})
         write = await ctx.send(with_identity(spec, other))
-        if response_status(write) in (*APPLIED, 403, 404):
-            ctx.set_answered(update.key, "bola")
         if response_status(write) not in APPLIED:
+            await self._refused(ctx, update.key, other, write)
             self._note(
                 ctx,
                 update.key,
@@ -773,6 +783,7 @@ class StatefulPhase:
                 "resource, but the change was not persisted",
             )
             return
+        ctx.set_answered(update.key, "bola")
         await self._add(
             ctx,
             _bola_finding(

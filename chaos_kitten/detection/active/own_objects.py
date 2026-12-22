@@ -2,7 +2,7 @@
 
 An API description rarely has an example id that belongs to the scan's first
 user. This module looks for one in what the API itself says, with ``GET``
-requests to operations that are part of the scan:
+requests to operations that the user did not exclude:
 
 * the first user's own record (``/users/{id}``), from ``GET /me`` and the like;
 * the pages that list the objects (``GET /orders`` for ``/orders/{id}``), read
@@ -19,8 +19,11 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import islice
 from typing import Any, Final
 
+from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.detection.base import (
     CheckContext,
     is_success,
@@ -37,6 +40,8 @@ from chaos_kitten.planning.requests import build_baseline_request, with_identity
 MAX_OBJECTS: Final = 3
 #: Listed objects looked at per page.
 MAX_ITEMS: Final = 200
+#: Members looked at per listed object.
+MAX_KEYS: Final = 100
 #: Other pages tried when the collection itself lists nothing.
 MAX_OTHER_LISTS: Final = 2
 
@@ -50,6 +55,16 @@ _LIST_WORDS: Final = frozenset({"mine", "my", "all", "list", "recent", "latest"}
 def normalized(name: str) -> str:
     """``orderId`` / ``Order-ID`` → ``order_id``."""
     return "_".join(name_tokens(name)) or name.lower()
+
+
+@lru_cache(maxsize=4096)
+def _short_key(key: str) -> str:
+    return normalized(key)
+
+
+def _key(key: object) -> str:
+    """A JSON member name, normalized. The target chooses it: long ones are cut."""
+    return _short_key(str(key)[:100])
 
 
 def _singular(word: str) -> str:
@@ -70,6 +85,20 @@ def _id_text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text if _ID_VALUE.match(text) else None
+
+
+def may_read(endpoint: Endpoint, config: ChaosKittenConfig) -> bool:
+    """Whether the scan may ask ``endpoint`` for help with testing another one.
+
+    Never what the user excluded. ``scan.include_endpoints`` only picks what is
+    tested, so an operation outside it may still be read.
+    """
+    from chaos_kitten.planning.planner import endpoint_skip_reason
+
+    scan = config.scan.model_copy(update={"include_endpoints": []})
+    return (
+        endpoint_skip_reason(endpoint, config.model_copy(update={"scan": scan})) is None
+    )
 
 
 def _json(exchange: Exchange | None) -> Any:
@@ -102,7 +131,7 @@ def object_id(item: Any, parameter: str, resource: str) -> str | None:
     names = [wanted, "id", f"{noun}_id", "uuid", "guid"]
     if wanted.startswith(noun + "_"):
         names.insert(1, wanted[len(noun) + 1 :])  # orderNumber: "number"
-    values = {normalized(str(key)): value for key, value in item.items()}
+    values = {_key(key): value for key, value in islice(item.items(), MAX_KEYS)}
     for name in names:
         found = _id_text(values.get(name))
         if found is not None:
@@ -124,6 +153,8 @@ class OwnObject:
     listed_to_other: bool | None = None
     #: What the page lists to each user.
     listed: tuple[tuple[Any, ...], tuple[Any, ...]] = ((), ())
+    #: The request for the page that listed it.
+    page: RequestSpec | None = None
 
 
 @dataclass
@@ -134,6 +165,7 @@ class _Value:
     created: bool = False
     listed_to_other: bool | None = None
     listed: tuple[tuple[Any, ...], tuple[Any, ...]] = ((), ())
+    page: RequestSpec | None = None
 
 
 @dataclass
@@ -146,11 +178,6 @@ class _Search:
     reasons: list[str] = field(default_factory=list)
 
     # -------------------------------------------------------------- operations
-
-    def _in_scan(self, endpoint: Endpoint) -> bool:
-        from chaos_kitten.planning.planner import endpoint_skip_reason
-
-        return endpoint_skip_reason(endpoint, self.ctx.config) is None
 
     def _operations(self, method: str) -> list[Endpoint]:
         return [
@@ -242,9 +269,19 @@ class _Search:
     # ------------------------------------------------------------------ values
 
     async def values(
-        self, target: Endpoint, prefix: str, name: str, known: dict[str, str]
+        self,
+        target: Endpoint,
+        prefix: str,
+        name: str,
+        known: dict[str, str],
+        example: str | None,
     ) -> list[_Value]:
-        """Values of the path parameter ``name`` that follows ``prefix``."""
+        """Values of the path parameter ``name`` that follows ``prefix``.
+
+        First those that only the first user is listed. ``example`` is the id
+        in the API description: when a page lists it, it is among them, so that
+        what the page says about it can settle a doubt.
+        """
         resource = prefix.rsplit("/", 1)[-1]
         principal = self.is_principal(resource)
         found: dict[str, _Value] = {}
@@ -259,13 +296,13 @@ class _Search:
         for endpoint in self._lists(target, prefix, resource):
             if found and principal and endpoint.path.rstrip("/") != prefix:
                 break  # only the directory itself says who may see the record
-            if not self._in_scan(endpoint):
-                self.reasons.append(f"{endpoint.key} is not part of this scan")
+            if not may_read(endpoint, self.ctx.config):
+                self.reasons.append(f"{endpoint.key} is excluded from this scan")
                 continue
             page = await self._page(endpoint, known)
             if page is None:
                 continue
-            if await self._add_page(found, endpoint, page, name, resource, bool(known)):
+            if await self._add_page(found, endpoint, page, name, resource):
                 break
         if principal and own is not None:
             found = {own: found[own]}  # the other records are other people's
@@ -273,7 +310,9 @@ class _Search:
             found.values(),
             key=lambda v: (v.listed_to_other is True, v.listed_to_other is None),
         )
-        return ranked[:MAX_OBJECTS]
+        first = [v for v in ranked if v.text == example and v.documents]
+        rest = [v for v in ranked if v not in first]
+        return [*rest[: MAX_OBJECTS - len(first)], *first]
 
     def _created(
         self,
@@ -328,7 +367,6 @@ class _Search:
         page: tuple[RequestSpec, Exchange, list[Any]],
         name: str,
         resource: str,
-        nested: bool,
     ) -> bool:
         spec, _answer, items = page
         ids = {t: i for i in items if (t := object_id(i, name, resource)) is not None}
@@ -339,22 +377,21 @@ class _Search:
             return False
         theirs: list[Any] = []
         known_to_other: set[str] | None = None
-        if not nested:  # below another object, the parent decides whose it is
-            reply = await self.ctx.send(with_identity(spec, self.other))
-            status = response_status(reply)
-            if is_success(reply):
-                theirs = listed_items(_json(reply))
-                known_to_other = {
-                    t for i in theirs if (t := object_id(i, name, resource)) is not None
-                }
-            elif status in (401, 403, 404):
-                known_to_other = set()
+        reply = await self.ctx.send(with_identity(spec, self.other))
+        if is_success(reply):
+            theirs = listed_items(_json(reply))
+            known_to_other = {
+                t for i in theirs if (t := object_id(i, name, resource)) is not None
+            }
+        elif response_status(reply) in (401, 403, 404):
+            known_to_other = set()
         for text, item in ids.items():
             value = found.setdefault(
                 text, _Value(text, f"{endpoint.key} lists it to {self.mine!r}")
             )
             value.documents.append(item)
             value.listed = (tuple(items), tuple(theirs))
+            value.page = spec
             if known_to_other is not None:
                 value.listed_to_other = text in known_to_other
         return True
@@ -395,7 +432,8 @@ async def find_own_objects(
     for position, (name, prefix) in enumerate(names):
         if prefix == "/":
             return [], "nothing in its path says what the id stands for"
-        values = await search.values(endpoint, prefix, name, known)
+        example = base.path_params.get(name)
+        values = await search.values(endpoint, prefix, name, known, example)
         if position < len(names) - 1:
             if values:
                 parents.append(values[0])
@@ -403,20 +441,25 @@ async def find_own_objects(
             else:
                 known[name] = base.path_params.get(name, "1")
     objects: list[OwnObject] = []
+    own_parents = [p for p in parents if p.listed_to_other is not True]
     for value in values:
         spec = search._request(endpoint, {**known, names[-1][0]: value.text})
         if spec is None:
             continue
+        listed_to_other = value.listed_to_other
+        if parents and listed_to_other and parents[-1].listed_to_other is not True:
+            # The second user is listed the contents of an object that they are
+            # not listed: that may be the bug itself, and is no sign of sharing.
+            listed_to_other = None
         objects.append(
             OwnObject(
                 request=spec,
                 source=value.source,
-                documents=tuple(d for v in (*parents, value) for d in v.documents),
-                created=value.created or any(p.created for p in parents),
-                listed_to_other=value.listed_to_other
-                if not parents
-                else parents[0].listed_to_other,
-                listed=value.listed if not parents else parents[0].listed,
+                documents=tuple(d for v in (*own_parents, value) for d in v.documents),
+                created=value.created,
+                listed_to_other=listed_to_other,
+                listed=value.listed,
+                page=value.page,
             )
         )
     if objects:
@@ -431,5 +474,6 @@ __all__ = [
     "OwnObject",
     "find_own_objects",
     "listed_items",
+    "may_read",
     "object_id",
 ]

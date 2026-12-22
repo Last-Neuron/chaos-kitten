@@ -185,11 +185,21 @@ class TestOrdersApi:
         assert await check(api, LIST, ME) == ([], [])
         assert ("GET", "/orders/1041", "ben") in api.requests
 
-    async def test_owner_field_proves_it_without_a_who_am_i_endpoint(self) -> None:
-        findings, untested = await check(Api(broken=True, me=False), LIST)
-        assert [f.confidence for f in findings] == [Confidence.FIRM]
-        assert "'owner' field" in findings[0].evidence.matched[1]
-        assert untested == []
+    @pytest.mark.parametrize("orders_each", [1, 2])
+    async def test_owner_field_without_a_who_am_i_endpoint(
+        self, orders_each: int
+    ) -> None:
+        """It proves whose the objects are once each user has two of them."""
+        more = [{**o, "id": o["id"] + 10} for o in ORDERS]
+        rows = ORDERS + more if orders_each == 2 else ORDERS
+        findings, untested = await check(Api(broken=True, me=False, rows=rows), LIST)
+        if orders_each == 2:
+            assert [f.confidence for f in findings] == [Confidence.FIRM]
+            assert "'owner' field" in findings[0].evidence.matched[1]
+            assert untested == []
+        else:
+            assert [f.confidence for f in findings] == [Confidence.TENTATIVE]
+            assert [u.outcome for u in untested] == ["unclear"]
 
     async def test_without_proof_of_ownership_it_is_unclear(self) -> None:
         api = Api(broken=True, me=False, hide_owner=True)
@@ -260,7 +270,7 @@ class TestNoAnswer:
         scan = {"scan": {"exclude_endpoints": ["GET /orders"]}}
         findings, untested = await check(api, LIST, ME, config=scan)
         assert findings == []
-        assert "GET /orders is not part of this scan" in untested[0].reason
+        assert "GET /orders is excluded from this scan" in untested[0].reason
         assert not [r for r in api.requests if r[1] == "/orders"]
 
     async def test_expired_credentials_of_the_second_user(self) -> None:
@@ -268,26 +278,7 @@ class TestNoAnswer:
         api = Api(broken=True, tokens={"asha-token": "asha"})
         findings, untested = await check(api, LIST, ME, values={"order_id": "1041"})
         assert findings == []
-        assert "refused the credentials of 'user_b'" in untested[0].reason
-
-    @pytest.mark.parametrize("status", [401, 403])
-    async def test_a_refusal_counts_when_the_credentials_work(
-        self, status: int
-    ) -> None:
-        inner = Api()
-
-        def api(request: httpx.Request) -> httpx.Response:
-            answer = inner(request)
-            if answer.status_code == 404 and request.url.path == "/orders/1041":
-                return json_response({"detail": "no"}, status=status)
-            return answer
-
-        endpoints = (LIST, ME)
-        # The scan has the baselines of the other operations: seed them.
-        findings, untested = await check(api, *endpoints)
-        assert findings == []
-        # Without a baseline to repeat, a 401 alone proves nothing.
-        assert [u.outcome for u in untested] == (["unclear"] if status == 401 else [])
+        assert "no operation that accepts their credentials" in untested[0].reason
 
     async def test_server_errors_for_the_second_user(self) -> None:
         inner = Api(broken=True)
