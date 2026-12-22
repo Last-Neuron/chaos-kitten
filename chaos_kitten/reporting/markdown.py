@@ -153,6 +153,13 @@ def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> s
     if links:
         meta.append(f"**Classification:** {links}")
     lines += [" · ".join(meta), ""]
+    if finding.accepted is not None:
+        until = finding.accepted.until
+        lines += [
+            f"**Accepted{f' until {until.isoformat()}' if until else ''}:** "
+            + md_inline(finding.accepted.reason, 1_000),
+            "",
+        ]
     if finding.description:
         lines += [_md_prose(finding.description), ""]
     lines.append(f"**Evidence:** {md_inline(finding.evidence.summary, 1_000)}")
@@ -203,6 +210,7 @@ def _header(result: ScanResult) -> list[str]:
     stats = result.stats
     status = result.status
     skipped = sum(1 for c in result.coverage if c.skipped_reason)
+    accepted = result.accepted_count()
     endpoints = stats.endpoints or len(result.coverage)
     lines = [
         "## 🐾 Chaos Kitten security report",
@@ -231,6 +239,7 @@ def _header(result: ScanResult) -> list[str]:
             f" · {stats.requests_failed:,} failed |",
         ]
     lines += [
+        *([f"| **Accepted** | {accepted} (see below) |"] if accepted else []),
         f"| **Scan ID** | {md_code(result.id)} |",
         "",
     ]
@@ -257,7 +266,8 @@ def _top_table(findings: list[Finding], limit: int, place: str) -> list[str]:
     ]
     for i, f in enumerate(findings[:limit], start=1):
         lines.append(
-            f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} | {md_inline(f.title, 120)} "
+            f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} "
+            f"| {md_inline(f.title, 120)}{' _(accepted)_' if f.accepted else ''} "
             f"| {md_code(_place(f), 120)} |"
         )
     if len(findings) > limit:

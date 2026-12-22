@@ -10,6 +10,7 @@ import typer
 from chaos_kitten._version import __version__
 from chaos_kitten.cli.commands import profiles as profiles_cmd
 from chaos_kitten.cli.commands import scans as scans_cmd
+from chaos_kitten.cli.commands.accept import accept
 from chaos_kitten.cli.commands.audit import audit
 from chaos_kitten.cli.commands.demo import demo
 from chaos_kitten.cli.commands.diff import diff
@@ -111,6 +112,7 @@ app.command("init")(init)
 app.command("audit", cls=JsonOutputCommand)(audit)
 app.add_typer(profiles_cmd.app, name="profiles")
 app.command("report")(report)
+app.command("accept")(accept)
 app.add_typer(scans_cmd.app, name="scans")
 app.command("diff")(diff)
 app.command("doctor")(doctor)

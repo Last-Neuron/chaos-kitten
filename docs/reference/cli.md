@@ -71,6 +71,7 @@ chaos-kitten scan [OPTIONS]
 | `--format`, `-f` | text, repeatable |   | Report format: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: html and json. |
 | `--output`, `-o` | path |   | Report directory. Default: ./chaos-kitten-reports. |
 | `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--accepted` | path |   | Accepted findings: reported, but not counted by --fail-on (see 'chaos-kitten accept'). |
 | `--min-confidence` | `tentative` \| `firm` \| `certain` |   | Drop findings below this confidence. Default: tentative. |
 | `--name` | text |   | Label for this scan in the history. |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
@@ -142,6 +143,28 @@ chaos-kitten report [OPTIONS] SOURCE
 | `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | JUnit only: findings at or above this severity become failures. Default: low. |
 | `--no-poc` | flag |   | Leave out curl reproductions. |
 | `--no-exchanges` | flag |   | Leave out request/response evidence. |
+| `--data-dir` | path |   | Scan history directory (for scan ids). |
+
+## `chaos-kitten accept`
+
+Accept known findings, so that builds fail only on new ones.
+
+```bash
+chaos-kitten accept [OPTIONS] SCAN
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `SCAN` | yes | Scan id from the history, or a JSON report file. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--reason`, `-r` | text |   | Why this is fine for now. Shown in every report. |
+| `--id` | text, repeatable |   | Finding to accept; the start of its id is enough (repeatable). |
+| `--rule` | text, repeatable |   | Accept every finding of this rule in the scan (repeatable). |
+| `--all` | flag |   | Accept every finding of the scan, to start from today. |
+| `--until` | datetime |   | Last day it is accepted, YYYY-MM-DD. Default: no end. |
+| `--file`, `-f` | path | `chaos-kitten-accepted.yaml` | The file to add them to. |
 | `--data-dir` | path |   | Scan history directory (for scan ids). |
 
 ## `chaos-kitten diff`
@@ -345,7 +368,7 @@ chaos-kitten profiles new [OPTIONS] PROFILE_ID
 
 ## `chaos-kitten scans`
 
-List, show, open and delete stored scans.
+List, show, compare, open and delete stored scans.
 
 ```bash
 chaos-kitten scans [OPTIONS] COMMAND [ARGS]...
@@ -381,6 +404,25 @@ chaos-kitten scans show [OPTIONS] SCAN_ID
 | --- | --- | --- | --- |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
 | `--json` | flag |   | Print the full scan result as JSON. |
+
+### `chaos-kitten scans compare`
+
+Compare two scans: new, fixed and remaining findings.
+
+```bash
+chaos-kitten scans compare [OPTIONS] OLD NEW
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `OLD` | yes | Earlier scan: id or JSON report file. |
+| `NEW` | yes | Later scan: id or JSON report file. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a new or worse finding is at or above this severity. Default: none. |
+| `--json` | flag |   | Print JSON instead of text. |
 
 ### `chaos-kitten scans open`
 

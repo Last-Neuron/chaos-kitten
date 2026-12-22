@@ -156,6 +156,8 @@ export interface Finding {
   poc: string | null;
   tags: string[];
   detected_at: string;
+  /** Known and accepted for now: it does not fail a build. */
+  accepted?: { reason: string; until: string | null } | null;
   /** Computed field: `"GET /users/{id}"` (or the bare path). */
   endpoint: string | null;
 }
