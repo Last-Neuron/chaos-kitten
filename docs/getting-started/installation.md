@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Install Chaos Kitten with pipx, pip, Docker or from source, choose optional extras, and check the install with chaos-kitten doctor.
+description: Install Chaos Kitten with pipx, pip, npx, Docker or from source, choose optional extras, and check the install with chaos-kitten doctor.
 order: 1
 ---
 
@@ -8,6 +8,10 @@ order: 1
 
 Chaos Kitten needs **Python 3.10, 3.11, 3.12 or 3.13**. It runs on Linux,
 macOS and Windows. The Docker image needs nothing but Docker.
+
+> [!NOTE]
+> 1.0.0 is not on PyPI, npm or the container registry yet. Until it is,
+> [install from source](#from-source).
 
 ## pipx (recommended)
 
@@ -34,6 +38,26 @@ Use a virtual environment:
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install "chaos-kitten[ai]"
+```
+
+## npx (Node.js)
+
+If you already have Node.js, the `chaos-kitten` npm package starts the same
+scanner without a separate install step:
+
+```bash
+npx chaos-kitten --version
+```
+
+The package is a small launcher with no dependencies and no install script. It
+runs the PyPI release with the same version number through
+[uv](https://docs.astral.sh/uv/getting-started/installation/) or, if uv is
+missing, pipx, so you need one of the two. uv also fetches Python when you have
+none. The `demo` and `mcp` commands add the extra they need. Name any others in
+`CHAOS_KITTEN_EXTRAS`:
+
+```bash
+CHAOS_KITTEN_EXTRAS=ai npx chaos-kitten scan
 ```
 
 ## Optional extras
@@ -138,6 +162,22 @@ machine-readable output and `--no-network` to skip reachability checks.
 chaos-kitten --version
 python -m chaos_kitten --version   # same CLI, without the script on PATH
 ```
+
+## Check where a release came from
+
+Releases are built by a public
+[GitHub Actions workflow](https://github.com/Last-Neuron/chaos-kitten/blob/main/.github/workflows/release.yml),
+not on anyone's laptop, and no publishing password is stored for PyPI or npm.
+Each file carries a signed statement of the commit and workflow that built it:
+
+```bash
+gh attestation verify chaos_kitten-1.0.0-py3-none-any.whl --repo Last-Neuron/chaos-kitten
+gh attestation verify oci://ghcr.io/last-neuron/chaos-kitten:1.0.0 --repo Last-Neuron/chaos-kitten
+npm audit signatures   # in a project that has chaos-kitten installed from npm
+```
+
+The [release page](https://github.com/Last-Neuron/chaos-kitten/releases) also
+lists a `SHA256SUMS` file.
 
 ## Upgrade and uninstall
 
