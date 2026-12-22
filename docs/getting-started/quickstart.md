@@ -75,7 +75,7 @@ The lab has twenty-three documented vulnerabilities, labelled `VULN-01` to
 A default scan finds all but two: VULN-22 (notes without an owner check) needs
 `--stateful` and VULN-23 (a coupon race) needs `--race --allow-destructive`;
 see [Advanced modes](../guides/advanced-modes.md). Our run of the default scan
-took 28 seconds and 1,403 requests and reported 25 findings (4 critical, 12
+took 28 seconds and 1,411 requests and reported 26 findings (4 critical, 13
 high, 5 medium, 2 low, 2 info). Expect findings such as:
 
 | Lab issue | Rule id | Where |
@@ -83,6 +83,7 @@ high, 5 medium, 2 low, 2 info). Expect findings such as:
 | SQL injection | `sqli.error` | `GET /api/search`, `POST /api/login` |
 | Reflected XSS | `xss.reflected` | `GET /api/greet` |
 | BOLA | `bola.cross_user` | `GET /api/users/{user_id}` |
+| Administrator function open to every user | `bfla.admin_function` | `GET /api/admin/stats` |
 | Missing authentication | `auth.missing` | `GET /api/admin/users` |
 | Mass assignment | `mass_assignment.reflected` | `POST /api/register` |
 | Path traversal | `path_traversal.file` | `GET /api/files` |

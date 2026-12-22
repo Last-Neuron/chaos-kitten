@@ -197,6 +197,7 @@ class IdentityConfig(_Section):
     """Credentials for one user/role. Secrets accept ``${ENV_VAR}`` references."""
 
     type: IdentityType = "none"
+    role: Literal["user", "admin"] = "user"
     token: SecretStr | None = None  # bearer
     username: str | None = None  # basic
     password: SecretStr | None = None  # basic
@@ -247,9 +248,18 @@ class IdentityConfig(_Section):
 
 class AuthConfig(_Section):
     """Named identities. ``default`` is used for normal requests; a second
-    identity (conventionally ``user_b``) enables cross-user BOLA checks."""
+    identity (conventionally ``user_b``) enables cross-user BOLA checks. One
+    with ``role: admin`` confirms what only administrators may call."""
 
     identities: dict[str, IdentityConfig] = Field(default_factory=dict)
+    admin_only: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Operations that only administrators may call, as endpoint globs such as "
+            "`* /internal/*`. Operations with `admin` in their path, scope or tag are "
+            "found without it."
+        ),
+    )
 
     @property
     def default(self) -> IdentityConfig:

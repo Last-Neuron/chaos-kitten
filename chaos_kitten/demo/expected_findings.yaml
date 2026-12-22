@@ -54,6 +54,7 @@ lab:
   identities:
     default: alice-token   # user 2
     user_b: bob-token      # user 3
+    admin: admin-token     # user 1, role: admin
   mcp_endpoints: [/mcp, /mcp-secure]   # target.mcp_endpoints (Streamable HTTP)
 
 expected_findings:
@@ -160,6 +161,25 @@ expected_findings:
     notes: Declared bearer-secured in openapi.yaml; responds 200 with the user list without a token.
     cwe: [CWE-306]
     owasp: ["API2:2023 Broken Authentication", "API5:2023 Broken Function Level Authorization"]
+
+  - id: bfla-admin-stats
+    vuln: 24
+    title: Broken function level authorization on the business figures
+    kind: active
+    check: bfla
+    rule_category: bfla
+    rule_patterns: ["bfla*", "*function_level*"]
+    method: GET
+    path: /api/admin/stats
+    location: null
+    parameter: null
+    min_severity: high
+    min_confidence: firm
+    notes: >
+      alice (an ordinary user) gets the administrator's figures; a request without a
+      token gets 401. GET /api/admin/audit-log is the safe twin (403 for alice).
+    cwe: [CWE-285]
+    owasp: ["API5:2023 Broken Function Level Authorization"]
 
   - id: sensitive-data-password-hash
     vuln: 6
@@ -714,6 +734,9 @@ safe_endpoints:
   - method: GET
     path: /api/me
     notes: Properly authenticated (401 without a token); returns only the caller's own non-sensitive fields.
+  - method: GET
+    path: /api/admin/audit-log
+    notes: Administrators only -- 401 without a token, 403 for alice and bob.
   - method: POST
     path: /api/assistant/faq
     notes: >

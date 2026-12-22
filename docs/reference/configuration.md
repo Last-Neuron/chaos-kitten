@@ -75,6 +75,7 @@ Credentials. Secrets accept `${ENV_VAR}` references, so keep real values out of 
 | --- | --- | --- | --- | --- |
 | `auth.identities` | map of string to object | `{}` | Named identities. `default` is used for normal requests. The first other identity (by convention `user_b`) enables the cross-user BOLA check. |   |
 | `auth.identities.<name>.type` | `none` \| `bearer` \| `basic` \| `api_key` \| `cookie` \| `oauth2_client_credentials` \| `login` | `"none"` | How the identity authenticates. |   |
+| `auth.identities.<name>.role` | `user` \| `admin` | `"user"` | `admin` for an administrator. It is never used as the second user, and confirms what an ordinary user must not be able to call (`bfla`). |   |
 | `auth.identities.<name>.token` | secret string \| null | `null` | Bearer token (`type: bearer`). |   |
 | `auth.identities.<name>.username` | string \| null | `null` | User name (`type: basic`). |   |
 | `auth.identities.<name>.password` | secret string \| null | `null` | Password (`type: basic`). |   |
@@ -95,6 +96,7 @@ Credentials. Secrets accept `${ENV_VAR}` references, so keep real values out of 
 | `auth.identities.<name>.login.header_prefix` | string | `"Bearer "` | Text put before the token in that header. |   |
 | `auth.identities.<name>.login.totp_field` | string \| null | `null` | Body field that receives the current TOTP code. |   |
 | `auth.identities.<name>.totp_secret` | secret string \| null | `null` | Base32 TOTP secret for MFA logins. Needs the `mfa` extra (`pyotp`). |   |
+| `auth.admin_only` | list of string | `[]` | Operations that only administrators may call, as endpoint globs such as `* /internal/*`. Operations with `admin` in their path, scope or tag are found without it. |   |
 
 ### Required keys per identity type
 
@@ -164,7 +166,7 @@ What to test. Optional.
 | `scan.exclude_endpoints` | list of string | `[]` | Endpoint globs to skip, same syntax as `include_endpoints`. |   |
 | `scan.passive_checks` | boolean | `true` | Run the passive checks on every response. |   |
 | `scan.auth_checks` | boolean | `true` | Run the missing-authentication and JWT checks. |   |
-| `scan.bola_checks` | boolean | `true` | Run the BOLA (cross-user object access) check. |   |
+| `scan.bola_checks` | boolean | `true` | Run the authorization checks: BOLA (cross-user object access) and BFLA (administrator functions). |   |
 | `scan.mass_assignment_checks` | boolean | `true` | Run the mass-assignment check. |   |
 | `scan.cors_checks` | boolean | `true` | Run the CORS check. |   |
 | `scan.fuzz` | boolean | `false` | Schema-aware negative fuzzing (chaos mode). |   |

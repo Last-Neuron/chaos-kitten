@@ -40,6 +40,7 @@ Scopes:
 | `xss` | Cross-Site Scripting | injection | `xss.reflected`, `xss.stored` | `xss` |
 | `xxe` | XML External Entity Injection | injection | `xxe.file`, `xxe.error` | `xxe` |
 | `auth_missing` | Missing Authentication | endpoint | `auth.missing`, `auth.unauthenticated_sensitive` | `auth-missing` |
+| `bfla` | Broken Function Level Authorization | endpoint | `bfla.admin_function` | `bfla` |
 | `bola` | Broken Object Level Authorization | endpoint | `bola.cross_user`, `bola.enumeration` | `bola` |
 | `cors` | CORS Misconfiguration | endpoint | `cors.reflected_origin`, `cors.wildcard_origin` | `cors` |
 | `http_methods` | Dangerous HTTP Methods | endpoint | `http_methods.trace`, `http_methods.track` | `http-methods` |
@@ -75,6 +76,7 @@ OWASP Top 10 2021.
 | `auth.missing` | `auth_missing` | high | firm | profile | An endpoint that requires auth returns the same 2xx body without credentials. |
 | `auth.unauthenticated_sensitive` | `auth_missing` | info | tentative | profile | A public endpoint returns data that looks sensitive. Review it. |
 | `banner.server` | `banner` | info | firm | API8:2023, A05:2021 | A `Server`, `X-Powered-By` or `X-AspNet-Version` header reveals a product version. |
+| `bfla.admin_function` | `bfla` | high or medium | firm or tentative | profile | An identity without the admin role calls an administrator operation and gets its data, while an anonymous request does not. High/firm when `auth.admin_only` lists the operation or an identity with `role: admin` gets the same data, else medium/tentative. |
 | `bola.cross_user` | `bola` | high or medium | certain, firm or tentative | profile | A second identity reads the default identity's object unchanged. High/firm when the object is shown to belong to the default identity and an anonymous request is refused, else medium/tentative; high/certain from `scan.stateful` on objects the scan created. |
 | `bola.enumeration` | `bola` | medium | tentative | profile | Without a second identity: adjacent ids return distinct objects. |
 | `command_injection.marker` | `command_injection` | profile | certain | profile | A shell arithmetic marker is evaluated and its result appears in the response. |
@@ -155,7 +157,7 @@ These categories have a label of their own in reports and the dashboard:
 
 ## Built-in profiles
 
-21 profiles ship in `chaos_kitten/profiles/builtin/`. A profile
+22 profiles ship in `chaos_kitten/profiles/builtin/`. A profile
 with "Default: no" runs only when you select it by id, category, check or tag
 (`scan.profiles`), or when its engine phase is turned on (`scan.fuzz`,
 `scan.race`).
@@ -163,6 +165,7 @@ with "Default: no" runs only when you select it by id, category, check or tag
 | Id | Name | Category | Check | Severity | Confidence | CWE | OWASP | Default | Experimental |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `auth-missing` | Missing Authentication | authentication | `auth_missing` | high | firm | CWE-306 | API2:2023 Broken Authentication, A01:2021 Broken Access Control | yes | no |
+| `bfla` | Broken Function Level Authorization | access-control | `bfla` | high | firm | CWE-285, CWE-862 | API5:2023 Broken Function Level Authorization, A01:2021 Broken Access Control | yes | no |
 | `bola` | Broken Object Level Authorization | access-control | `bola` | high | tentative | CWE-639, CWE-285 | API1:2023 Broken Object Level Authorization, A01:2021 Broken Access Control | yes | no |
 | `command-injection` | OS Command Injection | injection | `command_injection` | critical | certain | CWE-78 | API8:2023 Security Misconfiguration, A03:2021 Injection | yes | no |
 | `cors` | CORS Misconfiguration | misconfiguration | `cors` | medium | firm | CWE-942 | API8:2023 Security Misconfiguration, A05:2021 Security Misconfiguration | yes | no |

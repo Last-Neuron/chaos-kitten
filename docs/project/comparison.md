@@ -28,7 +28,7 @@ you run on your own machine, in CI or from a coding agent:
   baseline response, every finding has a confidence level, and a status code
   alone is never reported above `info`.
 - **Authorization checks built in.** Missing authentication, BOLA with two
-  identities, mass assignment and JWT validation, which map to the top
+  identities, administrator functions (BFLA), mass assignment and JWT validation, which map to the top
   entries of the OWASP API Security Top 10 (2023).
 - **Safe defaults.** Target-only scope, non-destructive mode, rate limits,
   request and time budgets, and an audit log of every request.

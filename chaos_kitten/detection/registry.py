@@ -46,6 +46,7 @@ _INJECTION_CHECKS: tuple[type[ActiveCheck], ...] = (
 _ENDPOINT_CHECKS: tuple[type[ActiveCheck], ...] = (
     active.AuthMissingCheck,
     active.BolaCheck,
+    active.BflaCheck,
     active.MassAssignmentCheck,
     active.CorsCheck,
     active.HttpMethodsCheck,

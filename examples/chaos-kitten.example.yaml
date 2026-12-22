@@ -52,6 +52,11 @@ auth:
     # user_b:
     #   type: bearer
     #   token: ${API_TOKEN_USER_B}
+    # An administrator -- confirms what ordinary users must not be able to call.
+    # admin:
+    #   type: bearer
+    #   token: ${API_TOKEN_ADMIN}
+    #   role: admin
     # More examples (one identity per name):
     #
     # basic_user:
@@ -149,7 +154,7 @@ scan:
     - "GET /health"
   passive_checks: true        # headers, verbose errors, leaked secrets, sensitive data, cookies
   auth_checks: true           # endpoints that work without credentials
-  bola_checks: true           # cross-user object access (needs a second identity)
+  bola_checks: true           # other users' objects (second identity) and admin functions
   mass_assignment_checks: true
   cors_checks: true
   fuzz: false                 # schema-aware negative fuzzing

@@ -148,11 +148,29 @@ class CheckContext:
         return [await self.send(s) for s in specs]
 
     def secondary_identity(self) -> str | None:
-        """The first configured identity that is not ``default`` (for BOLA)."""
+        """The first configured identity that is neither ``default`` nor an admin.
+
+        For cross-user checks: an administrator may read everybody's objects.
+        """
         for name in self.identities:
-            if name != "default":
+            if name != "default" and not self._is_admin(name):
                 return name
         return None
+
+    def ordinary_identity(self) -> str | None:
+        """``default``, or else the first identity, without the ``admin`` role."""
+        for name in ("default", *self.identities):
+            if name in self.identities and not self._is_admin(name):
+                return name
+        return None
+
+    def admin_identity(self) -> str | None:
+        """The first identity with ``role: admin``."""
+        return next((n for n in self.identities if self._is_admin(n)), None)
+
+    def _is_admin(self, name: str) -> bool:
+        config = self.config.auth.identities.get(name)
+        return config is not None and config.role == "admin"
 
     def canary(self, case: AttackCase, index: int = 0) -> str:
         """A deterministic, unique marker token for ``case`` (xss/ssti/cmd markers)."""

@@ -8,6 +8,7 @@ from chaos_kitten.detection.active.access_control import (
     MassAssignmentCheck,
 )
 from chaos_kitten.detection.active.file_read import PathTraversalCheck, XxeCheck
+from chaos_kitten.detection.active.function_access import BflaCheck
 from chaos_kitten.detection.active.generic import GenericCheck
 from chaos_kitten.detection.active.injection_markers import (
     CommandInjectionCheck,
@@ -28,6 +29,7 @@ from chaos_kitten.detection.active.xss import XssCheck
 
 __all__ = [
     "AuthMissingCheck",
+    "BflaCheck",
     "BolaCheck",
     "CommandInjectionCheck",
     "CorsCheck",

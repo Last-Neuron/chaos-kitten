@@ -153,6 +153,10 @@ CONFIG_NOTES: dict[str, str] = {
         "identity (by convention `user_b`) enables the cross-user BOLA check."
     ),
     "auth.identities.<name>.type": "How the identity authenticates.",
+    "auth.identities.<name>.role": (
+        "`admin` for an administrator. It is never used as the second user, and "
+        "confirms what an ordinary user must not be able to call (`bfla`)."
+    ),
     "auth.identities.<name>.token": "Bearer token (`type: bearer`).",
     "auth.identities.<name>.username": "User name (`type: basic`).",
     "auth.identities.<name>.password": "Password (`type: basic`).",
@@ -222,7 +226,8 @@ CONFIG_NOTES: dict[str, str] = {
     "scan.exclude_endpoints": "Endpoint globs to skip, same syntax as `include_endpoints`.",
     "scan.passive_checks": "Run the passive checks on every response.",
     "scan.auth_checks": "Run the missing-authentication and JWT checks.",
-    "scan.bola_checks": "Run the BOLA (cross-user object access) check.",
+    "scan.bola_checks": "Run the authorization checks: BOLA (cross-user object access) "
+    "and BFLA (administrator functions).",
     "scan.mass_assignment_checks": "Run the mass-assignment check.",
     "scan.cors_checks": "Run the CORS check.",
     "scan.fuzz_level": "How many negative inputs fuzzing tries per field (1 = few, 5 = many).",
@@ -725,6 +730,16 @@ RULES: tuple[Rule, ...] = (
         "medium",
         "tentative",
         "Without a second identity: adjacent ids return distinct objects.",
+    ),
+    Rule(
+        "bfla.admin_function",
+        "bfla",
+        "high or medium",
+        "firm or tentative",
+        "An identity without the admin role calls an administrator operation and gets its "
+        "data, while an anonymous request does not. High/firm when `auth.admin_only` lists "
+        "the operation or an identity with `role: admin` gets the same data, else "
+        "medium/tentative.",
     ),
     Rule(
         "mass_assignment.reflected",

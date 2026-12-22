@@ -100,7 +100,7 @@ def _parse_json(text: str) -> Any:
         return None
 
 
-def _mark_write(spec: RequestSpec, unsafe: bool) -> RequestSpec:
+def mark_write(spec: RequestSpec, unsafe: bool) -> RequestSpec:
     """Flag a replay of a state-changing request so the executor's safety policy sees it."""
     if unsafe and not spec.destructive:
         spec = spec.model_copy(update={"destructive": True})
@@ -454,14 +454,14 @@ class BolaCheck(ActiveCheck):
     ) -> list[Finding]:
         base = case.base_request
         base_body = response_text(baseline)
-        other = await ctx.send(_mark_write(with_identity(base, secondary), unsafe))
+        other = await ctx.send(mark_write(with_identity(base, secondary), unsafe))
         if not is_success(other):
             return []
         sim = similarity(response_text(other), base_body)
         if sim < _SAME_OBJECT:
             return []  # user_b gets its own / a different object: authorization holds
 
-        public, anon = await _anonymous_control(ctx, base, base_body, unsafe)
+        public, anon = await anonymous_control(ctx, base, base_body, unsafe)
         if public is True:
             return []  # anyone may fetch it: public data (auth_missing covers declared-secured ones)
         owner = await self._ownership(ctx, endpoint, base, base_body, secondary, point)
@@ -615,7 +615,7 @@ class BolaCheck(ActiveCheck):
                 continue  # the same representation: the id is ignored or a soft error
             if not _same_object_type(base_json, _parse_json(text)):
                 continue  # a soft "not found" / error body served with 2xx
-            public, _anon = await _anonymous_control(ctx, spec, text, False)
+            public, _anon = await anonymous_control(ctx, spec, text, False)
             if public is True:
                 continue  # anyone may read the neighbour: public data
             distinct.append(ex)
@@ -706,7 +706,7 @@ class BolaCheck(ActiveCheck):
             return None
 
 
-async def _anonymous_control(
+async def anonymous_control(
     ctx: CheckContext, spec: RequestSpec, auth_body: str, unsafe: bool
 ) -> tuple[bool | None, Exchange | None]:
     """Fetch ``spec`` without credentials.
@@ -718,7 +718,7 @@ async def _anonymous_control(
     """
     anon: Exchange | None = None
     for _attempt in range(2):
-        anon = await ctx.send(_mark_write(without_auth(spec), unsafe))
+        anon = await ctx.send(mark_write(without_auth(spec), unsafe))
         status = response_status(anon)
         if is_success(anon):
             return similarity(response_text(anon), auth_body) >= _SAME_OBJECT, anon
@@ -1329,4 +1329,11 @@ def _value_eq(found: Any, wanted: Any) -> bool:
     return str(found).strip().lower() == str(wanted).strip().lower()
 
 
-__all__ = ["SAFE_METHODS", "AuthMissingCheck", "BolaCheck", "MassAssignmentCheck"]
+__all__ = [
+    "SAFE_METHODS",
+    "AuthMissingCheck",
+    "BolaCheck",
+    "MassAssignmentCheck",
+    "anonymous_control",
+    "mark_write",
+]

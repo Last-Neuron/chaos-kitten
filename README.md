@@ -72,10 +72,10 @@ The scan takes about half a minute and ends like this (our run, shortened):
 
 ```text
 ╭─ =^..^= ───────────────────────────────────────────────────────────────────────────────╮
-│ Scan 20261220-120538-5930c2  completed  in 27.8s                                       │
+│ Scan 20261222-153337-8a1ae0  completed  in 27.9s                                       │
 │ target   http://127.0.0.1:5000  (Vulnerable Kitten Lab)                                │
-│ coverage 38 endpoint(s), 238 attack case(s), 1403 request(s) sent, 0 blocked, 0 failed │
-│ findings 25  4 critical · 12 high · 5 medium · 2 low · 2 info                          │
+│ coverage 40 endpoint(s), 272 attack case(s), 1411 request(s) sent, 0 blocked, 0 failed │
+│ findings 26  4 critical · 13 high · 5 medium · 2 low · 2 info                          │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
  Severity   Confidence   Rule                                    Endpoint
  CRITICAL   certain      command_injection.marker                POST /mcp · tool run_diagnostics [host]
@@ -134,6 +134,7 @@ Every rule, with its oracle and options, is in the
 | Family | Rules | OWASP |
 | --- | --- | --- |
 | Broken object level authorization | `bola.cross_user` (two users), `bola.enumeration` | API1:2023 |
+| Broken function level authorization | `bfla.admin_function`: an ordinary user calls an administrator function | API5:2023 |
 | Broken authentication | `auth.missing`, `jwt.alg_none`, `jwt.signature_strip`, `jwt.signature_corrupt`, `jwt.weak_secret` | API2:2023 |
 | Property-level authorization and data exposure | `mass_assignment.reflected`, `mass_assignment.persisted`, `sensitive_data.exposure` | API3:2023 |
 | Resource consumption | `rate_limit.missing` (`high` intensity) | API4:2023 |
@@ -298,18 +299,18 @@ that matters. See [LLM assistant](https://github.com/Last-Neuron/chaos-kitten/bl
 ## Benchmark
 
 The repository ships the Vulnerable Kitten Lab, a deliberately insecure API
-(REST, an MCP server and a chat assistant) with 26 expected findings and safe
+(REST, an MCP server and a chat assistant) with 27 expected findings and safe
 control endpoints and tools that must stay clean. Each run is scored only
-against the expectations its modes can reach: 23 need no opt-in mode, 2 more
+against the expectations its modes can reach: 24 need no opt-in mode, 2 more
 need `--stateful`, and 1 needs `--race` with destructive mode. Our runs on
-2026-12-20:
+2026-12-22:
 
 | Run | Expected findings found | Findings on safe controls | Total findings | Requests | Time |
 | --- | --- | --- | --- | --- | --- |
-| `chaos-kitten scan --demo` | 23 of 23 | 0 | 25 | 1,403 | 28 s |
-| `--stateful` | 25 of 25 | 0 | 27 | 1,412 | 28 s |
-| `--fuzz --fuzz-level 3` | 23 of 23 | 0 | 33 | 1,901 | 38 s |
-| `--race --allow-destructive` | 24 of 24 | 0 | 26 | 1,479 | 29 s |
+| `chaos-kitten scan --demo` | 24 of 24 | 0 | 26 | 1,411 | 28 s |
+| `--stateful` | 26 of 26 | 0 | 28 | 1,423 | 28 s |
+| `--fuzz --fuzz-level 3` | 24 of 24 | 0 | 34 | 1,912 | 38 s |
+| `--race --allow-destructive` | 25 of 25 | 0 | 27 | 1,492 | 30 s |
 
 The totals include findings the lab file lists as likely extras, such as
 missing security headers and, with `--fuzz`, server errors on invalid input.

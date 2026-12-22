@@ -200,7 +200,7 @@ tool call or a data change.
 `mcp.tool-poisoning` and `mcp.dangerous-capability` are passive: they read
 every `tools/list` the scan receives. The MCP server's own endpoint (the
 `POST /mcp` row) also gets the CORS and HTTP-method checks. The checks for
-missing authentication on REST endpoints, BOLA, mass assignment, JWT and rate
+missing authentication on REST endpoints, BOLA, BFLA, mass assignment, JWT and rate
 limiting do not run on MCP tools.
 
 All rules, with their options, are in the [Rules reference](../reference/rules.md).
