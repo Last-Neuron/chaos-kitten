@@ -239,11 +239,6 @@ def _header(result: ScanResult) -> list[str]:
             f" · {stats.requests_failed:,} failed |",
         ]
     lines += [
-        f"| **Endpoints** | {endpoints:,}"
-        + (f" ({skipped} skipped)" if skipped else "")
-        + " |",
-        f"| **Requests** | {stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked"
-        f" · {stats.requests_failed:,} failed |",
         *([f"| **Accepted** | {accepted} (see below) |"] if accepted else []),
         f"| **Scan ID** | {md_code(result.id)} |",
         "",
@@ -271,11 +266,9 @@ def _top_table(findings: list[Finding], limit: int, place: str) -> list[str]:
     ]
     for i, f in enumerate(findings[:limit], start=1):
         lines.append(
-            f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} | {md_inline(f.title, 120)} "
-            f"| {md_code(_place(f), 120)} |"
             f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} "
             f"| {md_inline(f.title, 120)}{' _(accepted)_' if f.accepted else ''} "
-            f"| {md_code(location_label(f.method, f.path) or '(scan-wide)', 120)} |"
+            f"| {md_code(_place(f), 120)} |"
         )
     if len(findings) > limit:
         lines.append(f"| | | | _…and {len(findings) - limit} more_ | |")
