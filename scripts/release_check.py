@@ -13,7 +13,8 @@ Usage::
 * CHANGELOG.md must have a ``## [<version>] - YYYY-MM-DD`` section -- for a
   pre-release (``a``/``b``/``rc``) the section of the final version is accepted
   and may still say ``Unreleased``;
-* ``--notes`` writes that section's body (the GitHub release notes).
+* ``--notes`` writes the GitHub release notes: ``.github/release-notes/<version>.md``
+  when that file exists (a short summary for a big release), else that section's body.
 
 Prints ``version=...`` and ``prerelease=true|false`` lines (append them to
 ``$GITHUB_OUTPUT``); exits 1 with an explanation when a check fails.
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "chaos_kitten" / "_version.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
 NPM_PACKAGE = ROOT / "npm" / "package.json"
+RELEASE_NOTES = ROOT / ".github" / "release-notes"
 
 _VERSION_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _PEP440_RE = re.compile(
@@ -123,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error title=Release check::{err}", file=sys.stderr)
         return 1
 
+    summary = RELEASE_NOTES / f"{version}.md"
+    if summary.is_file():
+        notes = summary.read_text(encoding="utf-8")
     if args.notes:
         args.notes.write_text(notes, encoding="utf-8")
     print(f"version={version}")

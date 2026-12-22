@@ -19,7 +19,7 @@ def check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    for name in ("VERSION_FILE", "CHANGELOG", "NPM_PACKAGE"):
+    for name in ("VERSION_FILE", "CHANGELOG", "NPM_PACKAGE", "RELEASE_NOTES"):
         monkeypatch.setattr(module, name, tmp_path / name)
     return module
 
@@ -60,3 +60,16 @@ def test_rejects_a_mismatch(
     _write(check, "1.0.0", npm, heading)
     assert check.main(["v1.0.0"]) == 1
     assert message in capsys.readouterr().err
+
+
+def test_a_written_summary_replaces_the_changelog_section(
+    check: ModuleType, tmp_path: Path
+) -> None:
+    _write(check, "1.0.0", "1.0.0", "1.0.0] - 2027-01-04")
+    notes = tmp_path / "notes.md"
+    assert check.main(["v1.0.0", "--notes", str(notes)]) == 0
+    assert notes.read_text(encoding="utf-8") == "- A change.\n"
+    check.RELEASE_NOTES.mkdir()
+    (check.RELEASE_NOTES / "1.0.0.md").write_text("In short.\n", encoding="utf-8")
+    assert check.main(["v1.0.0", "--notes", str(notes)]) == 0
+    assert notes.read_text(encoding="utf-8") == "In short.\n"

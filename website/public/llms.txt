@@ -19,7 +19,7 @@ Safe defaults: only the target host is in scope, cloud metadata addresses are al
 pipx install "chaos-kitten[demo,mcp]"   # or: uv tool install / pip install
 ```
 
-1.0.0 is not on PyPI yet. Until it is, install from a clone: `git clone https://github.com/Last-Neuron/chaos-kitten && pip install "./chaos-kitten[demo,mcp]"`. Extras: `demo` (the vulnerable lab), `mcp` (the MCP server for coding agents; scanning MCP servers does not need it), `ai` (optional assistant), `mfa`, `pdf`, `all`. Container image: `ghcr.io/last-neuron/chaos-kitten:1`. Check the install with `chaos-kitten doctor`.
+Extras: `demo` (the vulnerable lab), `mcp` (the MCP server for coding agents; scanning MCP servers does not need it), `ai` (optional assistant), `mfa`, `pdf`, `all`. Container image: `ghcr.io/last-neuron/chaos-kitten:1`. Check the install with `chaos-kitten doctor`.
 
 ## Key commands
 
@@ -35,7 +35,7 @@ chaos-kitten serve                                   # local dashboard and REST 
 chaos-kitten mcp                                     # MCP server for coding agents (stdio)
 ```
 
-Exit codes: 0 nothing at or above --fail-on, 1 findings at or above --fail-on, 2 usage or setup error, 3 incomplete scan, 130 interrupted. Reports: HTML, JSON, Markdown, SARIF 2.1.0, JUnit and PDF (with the `pdf` extra).
+Exit codes: 0 nothing at or above --fail-on, 1 findings at or above --fail-on, 2 usage or setup error, 3 incomplete scan or an endpoint that got no answer on BOLA, 130 interrupted. Reports: HTML, JSON, Markdown, SARIF 2.1.0, JUnit and PDF (with the `pdf` extra).
 
 ## MCP server for coding agents
 

@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Last-Neuron/chaos-kitten/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1c2233&color=2f8f63" alt="Tests"></a>
+  <a href="https://pypi.org/project/chaos-kitten/"><img src="https://img.shields.io/pypi/v/chaos-kitten?style=flat-square&label=pypi&labelColor=1c2233&color=b5d3f5" alt="PyPI version"></a>
+  <a href="https://www.npmjs.com/package/chaos-kitten"><img src="https://img.shields.io/npm/v/chaos-kitten?style=flat-square&label=npm&labelColor=1c2233&color=b5d3f5" alt="npm version"></a>
   <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-b5d3f5?style=flat-square&labelColor=1c2233" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.10%20to%203.13-f5e198?style=flat-square&labelColor=1c2233" alt="Python 3.10 to 3.13">
   <img src="https://img.shields.io/badge/account-not%20needed-f9c0a4?style=flat-square&labelColor=1c2233" alt="No account needed">
@@ -47,16 +49,11 @@ chaos-kitten demo          # terminal 1
 chaos-kitten scan --demo   # terminal 2
 ```
 
-> [!NOTE]
-> 1.0.0 is not released yet. Until it is, install from a clone:
-> `git clone https://github.com/Last-Neuron/chaos-kitten && pip install "./chaos-kitten[demo]"`.
-> The `@v1` GitHub Action below arrives with the release.
-
 Half a minute later you have a report that opens in any browser, with nothing to
 sign up for:
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/report.webp" width="860" alt="The HTML report of a scan of the lab: risk score 99 of 100 and 26 findings (4 critical, 13 high, 5 medium, 2 low, 2 info) on 40 endpoints, from 1,411 requests in 28 seconds.">
+  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/report.webp" width="860" alt="The HTML report of a scan of the lab: risk score 100 of 100 and 27 findings (4 critical, 14 high, 5 medium, 2 low, 2 info) on 40 endpoints, from 1,418 requests in 28 seconds.">
 </p>
 
 Next: [install options](https://chaos-kitten.vercel.app/docs/getting-started/installation/), with pip, npx and
@@ -220,7 +217,7 @@ needs `--stateful`, and 1 needs `--race` with destructive mode. Our runs on
 | Run | Expected findings found | Findings on safe controls | Total findings | Requests | Time |
 | --- | --- | --- | --- | --- | --- |
 | `chaos-kitten scan --demo` | 25 of 25 | 0 | 27 | 1,418 | 28 s |
-| `--stateful` | 26 of 26 | 0 | 28 | 1,430 | 28 s |
+| `--stateful` | 26 of 26 | 0 | 28 | 1,432 | 28 s |
 | `--fuzz --fuzz-level 3` | 25 of 25 | 0 | 35 | 1,919 | 38 s |
 | `--race --allow-destructive` | 26 of 26 | 0 | 28 | 1,505 | 30 s |
 

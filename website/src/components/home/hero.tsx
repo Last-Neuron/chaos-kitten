@@ -178,4 +178,4 @@ export function Hero() {
 }
 
 const REPORT_ALT =
-  "The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,404 requests in 27.8 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.";
+  "The HTML report of a scan of the bundled lab: risk score 100 of 100, 27 findings (4 critical, 14 high, 5 medium, 2 low, 2 info), 40 endpoints, 1,418 requests in 28.1 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.";

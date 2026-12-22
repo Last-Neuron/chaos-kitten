@@ -317,8 +317,9 @@ async def test_the_connect_timeout_bounds_the_whole_race() -> None:
     )
     started = time.monotonic()
     with pytest.raises(httpcore.ConnectTimeout, match="connecting to api.test"):
-        await backend.connect_tcp("api.test", 443, timeout=0.6)
-    assert time.monotonic() - started < 1.5
+        # The third attempt starts at 0.5 s; leave a slow machine time to get there.
+        await backend.connect_tcp("api.test", 443, timeout=1.5)
+    assert 1.4 <= time.monotonic() - started < 3
     assert sorted(inner.cancelled) == ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
     assert inner.streams == {}
 

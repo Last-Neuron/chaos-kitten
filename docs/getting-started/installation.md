@@ -9,10 +9,6 @@ order: 1
 Chaos Kitten needs **Python 3.10, 3.11, 3.12 or 3.13**. It runs on Linux,
 macOS and Windows. The Docker image needs nothing but Docker.
 
-> [!NOTE]
-> 1.0.0 is not on PyPI, npm or the container registry yet. Until it is,
-> [install from source](#from-source).
-
 ## pipx (recommended)
 
 [pipx](https://pipx.pypa.io/) installs the `chaos-kitten` command in its own

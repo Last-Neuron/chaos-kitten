@@ -27,7 +27,7 @@ endpoints:
 | --- | --- | --- | --- |
 | Default scan | 27 | 1,418 | 28 s |
 | `--fuzz --fuzz-level 3` | 35 (8 `fuzz.unhandled-error`) | 1,919 | 38 s |
-| `--stateful` | 28 (1 more `bola.cross_user`: notes can be changed too) | 1,430 | 28 s |
+| `--stateful` | 28 (1 more `bola.cross_user`: notes can be changed too) | 1,432 | 28 s |
 | `--race --allow-destructive` | 28 (1 `race.condition`, coupon redeem) | 1,505 | 30 s |
 
 ## Fuzzing
