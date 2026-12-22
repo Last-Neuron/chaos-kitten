@@ -23,6 +23,9 @@ env:
 
 # Actions are pinned to commit SHAs (zizmor checks it); Dependabot keeps them current.
 
+# macOS runs in macos.yml: its runners can be scarce, and a job that never starts would
+# otherwise turn this whole workflow red.
+
 jobs:
   # ------------------------------------------------------------------ lint / types
   lint:
@@ -79,7 +82,6 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13"]
         extras: ["dev,ai,mfa,mcp"]
         include:
-          - { os: macos-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
           - { os: windows-latest, python: "3.12", extras: "dev,ai,mfa,mcp" }
           # Core install only: the optional AI/MFA/MCP extras must degrade gracefully.
           - { os: ubuntu-latest, python: "3.12", extras: "dev" }
@@ -116,7 +118,7 @@ jobs:
   # ------------------------------------------------------- end-to-end benchmark
   e2e:
     name: E2E benchmark (demo lab)
-    needs: lint   # not `test`: a macOS runner that never starts must not skip the benchmark
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -380,7 +382,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         shell: bash
