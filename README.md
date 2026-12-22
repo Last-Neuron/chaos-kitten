@@ -182,7 +182,7 @@ again."* You decide what it may touch:
 - An agent can scan only your own machine and private network, unless you add
   `--allow-target` yourself.
 - Destructive checks stay off, and every scan has a request budget and a time limit.
-- Text from the scanned app is marked as untrusted, so it is not read as instructions.
+- Text from the scanned app is labelled as data, not instructions.
 
 Setup for [Cursor, VS Code and others](https://chaos-kitten.vercel.app/docs/guides/coding-agents/).
 
