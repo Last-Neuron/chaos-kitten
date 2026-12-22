@@ -234,6 +234,8 @@ def findings_table(
             where.append(f" · tool {clean(tool, 60, single_line=True)}")
         if parameter:
             where.append(f" [{clean(parameter, 60, single_line=True)}]", style="dim")
+        if finding.accepted is not None:
+            where.append(" (accepted)", style="dim")
         rows.append(
             (
                 severity_text(finding.severity),

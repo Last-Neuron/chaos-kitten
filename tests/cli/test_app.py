@@ -23,6 +23,7 @@ COMMANDS = (
     "audit",
     "profiles",
     "report",
+    "accept",
     "scans",
     "diff",
     "doctor",

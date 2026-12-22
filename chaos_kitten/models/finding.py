@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -81,6 +81,15 @@ class SourceLocation(BaseModel):
     line: int = Field(default=1, ge=1)
 
 
+class Acceptance(BaseModel):
+    """Why a finding does not count towards ``--fail-on`` for now."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    reason: str
+    until: date | None = None
+
+
 class Finding(BaseModel):
     """A security issue found during a scan.
 
@@ -114,6 +123,7 @@ class Finding(BaseModel):
     poc: str | None = None  # reproducible curl command (shell-safe)
     tags: list[str] = Field(default_factory=list)
     detected_at: datetime = Field(default_factory=_utcnow)
+    accepted: Acceptance | None = None  # set from the accepted-findings file
 
     def model_post_init(self, __context: object) -> None:
         if not self.id:

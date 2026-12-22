@@ -366,6 +366,17 @@ def scan(
             rich_help_panel=_OUTPUT_PANEL,
         ),
     ] = None,
+    accepted: Annotated[
+        Path | None,
+        typer.Option(
+            "--accepted",
+            metavar="FILE",
+            dir_okay=False,
+            help="Accepted findings: reported, but not counted by --fail-on "
+            "(see 'chaos-kitten accept').",
+            rich_help_panel=_OUTPUT_PANEL,
+        ),
+    ] = None,
     min_confidence: Annotated[
         MinConfidence | None,
         typer.Option(
@@ -467,6 +478,7 @@ def scan(
         formats=list(report_format or []),
         output=output,
         fail_on=fail_on,
+        accepted=accepted,
         min_confidence=min_confidence,
         allow_destructive=allow_destructive,
         dry_run=dry_run,
