@@ -18,10 +18,11 @@ No network access happens in this module.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
-import tempfile
+import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -252,20 +253,17 @@ def write_lock(path: str | Path, servers: Mapping[str, Mapping[str, Any]]) -> Pa
         ConfigError: the file cannot be written.
     """
     file = Path(path).expanduser()
-    tmp: str | None = None
+    # Not a ``tempfile``: those are private, and this file gets the permissions
+    # of any other file the user creates.
+    tmp = file.with_name(f".{file.name}.{secrets.token_hex(8)}.tmp")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", newline="\n", dir=file.parent, delete=False
-        ) as handle:
-            tmp = handle.name
+        with tmp.open("x", encoding="utf-8", newline="\n") as handle:
             handle.write(render_lock(servers))
-        # Temporary files are private; the lock file is meant to be shared.
-        os.chmod(tmp, 0o644)
         os.replace(tmp, file)
     except OSError as exc:
-        if tmp is not None:
-            Path(tmp).unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp.unlink()
         raise ConfigError(
             f"cannot write the MCP lock file {str(file)!r}: {exc.strerror or exc}"
         ) from exc

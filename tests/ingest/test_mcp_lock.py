@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
 from pathlib import Path
 from typing import Any
 
@@ -107,8 +105,9 @@ def test_the_file_round_trips_and_shows_hidden_characters(tmp_path: Path) -> Non
     assert text == render_lock({"/mcp": entry})
     assert text.index('"a"') < text.index('"b"')
     assert list(path.parent.iterdir()) == [path]  # no temporary file left
-    if os.name == "posix":
-        assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    ordinary = tmp_path / "ordinary"
+    ordinary.touch()  # same permissions as any file the user creates
+    assert path.stat().st_mode == ordinary.stat().st_mode
 
 
 @pytest.mark.parametrize(
