@@ -117,8 +117,10 @@
 
     <div class="stat-grid">
       <div class="card stat"><span class="stat-value">{{ v.findings|length }}</span><span class="stat-label">Findings</span></div>
-      <div class="card stat"><span class="stat-value">{{ "{:,}".format(v.endpoints) }}</span><span class="stat-label">Endpoints</span></div>
+      <div class="card stat"><span class="stat-value">{{ "{:,}".format(v.endpoints) }}</span><span class="stat-label">{{ "Files" if v.result.kind == "audit" else "Endpoints" }}</span></div>
+      {%- if v.result.kind != "audit" %}
       <div class="card stat"><span class="stat-value">{{ "{:,}".format(v.result.stats.requests_sent) }}</span><span class="stat-label">Requests</span></div>
+      {%- endif %}
       <div class="card stat"><span class="stat-value">{{ v.duration }}</span><span class="stat-label">Duration</span></div>
     </div>
 
@@ -203,16 +205,22 @@
           <span class="badge sev-badge-{{ fv.severity }}">{{ fv.severity }}</span>
           <span class="f-head">
             <span class="f-title">{{ fv.title }}</span>
-            <span class="f-endpoint mono">{% if fv.method %}<span class="method m-{{ fv.method_class }}">{{ fv.method }}</span> {% endif %}{{ fv.path }}{% if fv.tool %} <span class="f-tool">· tool {{ fv.tool }}</span>{% endif %}{% if fv.parameter %} <span class="f-param">· {{ fv.parameter }}</span>{% endif %}</span>
+            <span class="f-endpoint mono">{% if fv.method %}<span class="method m-{{ fv.method_class }}">{{ fv.method }}</span> {% endif %}{{ fv.path }}{% if fv.finding.source %}:{{ fv.finding.source.line }}{% endif %}{% if fv.tool %} <span class="f-tool">· tool {{ fv.tool }}</span>{% endif %}{% if fv.parameter %} <span class="f-param">· {{ fv.parameter }}</span>{% endif %}</span>
           </span>
           <span class="f-tags">
             <span class="conf conf-{{ fv.confidence }}" title="Confidence: {{ fv.confidence }}">{{ fv.confidence }}</span>
             <span class="cat">{{ fv.category }}</span>
+            {%- if fv.accepted %}
+            <span class="cat">accepted</span>
+            {%- endif %}
           </span>
           <svg class="chevron no-print" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </summary>
         <div class="f-body">
           <div class="f-main">
+            {% if fv.accepted %}
+            <section class="f-section"><h3>Accepted</h3><p>{{ fv.accepted }}</p></section>
+            {% endif %}
             {% if fv.description %}
             <section class="f-section"><h3>Description</h3><div class="prose">{{ prose(fv.description) }}</div></section>
             {% endif %}
@@ -283,7 +291,7 @@
       </svg>
       <h3>No vases were harmed 🐱</h3>
       {% if v.result.status.value == "completed" %}
-      <p>The kitten prowled {{ v.endpoints }} endpoint{{ "s" if v.endpoints != 1 }} and found nothing to knock over.</p>
+      <p>The kitten {{ "read" if v.result.kind == "audit" else "prowled" }} {{ v.endpoints }} {{ "agent file" if v.result.kind == "audit" else "endpoint" }}{{ "s" if v.endpoints != 1 }} and found nothing to knock over.</p>
       {% else %}
       <p>No findings — but the scan is <strong>{{ v.status }}</strong>, so coverage may be partial. Check the notices above.</p>
       {% endif %}

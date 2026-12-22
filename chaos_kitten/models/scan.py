@@ -86,6 +86,9 @@ class ScanResult(BaseModel):
 
     id: str
     name: str | None = None
+    #: ``audit``: agent files were read (``chaos-kitten audit``), no API was
+    #: scanned; ``stats.endpoints`` counts those files.
+    kind: Literal["scan", "audit"] = "scan"
     status: ScanStatus = ScanStatus.PENDING
     target: str
     spec_source: str | None = None
@@ -150,10 +153,19 @@ class ScanResult(BaseModel):
         return max((f.severity for f in self.findings), key=lambda s: s.rank)
 
     def exceeds(self, threshold: Severity | None) -> bool:
-        """True when any finding is at or above ``threshold`` (CI gating)."""
+        """True when any finding is at or above ``threshold`` (CI gating).
+
+        Accepted findings do not count.
+        """
         if threshold is None:
             return False
-        return any(f.severity.rank >= threshold.rank for f in self.findings)
+        return any(
+            f.severity.rank >= threshold.rank and f.accepted is None
+            for f in self.findings
+        )
+
+    def accepted_count(self) -> int:
+        return sum(1 for f in self.findings if f.accepted is not None)
 
 
 EventType = Literal[

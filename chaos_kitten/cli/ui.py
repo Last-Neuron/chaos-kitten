@@ -227,11 +227,15 @@ def findings_table(
         endpoint = " ".join(
             part for part in ((finding.method or "").upper(), path or "") if part
         )
+        if finding.source is not None:
+            endpoint = f"{endpoint}:{finding.source.line}"
         where = Text(clean(endpoint, 120, single_line=True) or "(host-wide)")
         if tool:
             where.append(f" · tool {clean(tool, 60, single_line=True)}")
         if parameter:
             where.append(f" [{clean(parameter, 60, single_line=True)}]", style="dim")
+        if finding.accepted is not None:
+            where.append(" (accepted)", style="dim")
         rows.append(
             (
                 severity_text(finding.severity),

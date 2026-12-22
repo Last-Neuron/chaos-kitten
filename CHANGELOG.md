@@ -28,6 +28,9 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   environments, inherited auth), GraphQL (SDL, an introspection result or live
   introspection) and MCP servers over Streamable HTTP (`target.mcp_endpoints`, `--mcp`).
   With no spec and no MCP endpoints, well-known spec locations on the target are probed.
+- **MCP revision 2026-07-28**: servers without the `initialize` handshake and sessions
+  are scanned too. The client tries the handshake first and falls forward to
+  `server/discover`; requests then carry `_meta` and the mirrored `Mcp-*` headers.
 - **Active checks**: SQL injection (error-based and boolean-based; time-based only at
   `high` intensity), reflected and stored XSS, path traversal, OS command injection,
   SSTI, NoSQL injection, XXE, open redirect, SSRF (signature-based), missing
@@ -43,12 +46,26 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   prompt-injection oracle needs a token the model can only produce by joining two
   fragments, so an echo of the payload never matches. Findings map to the OWASP Top 10
   for LLM Applications 2025 (LLM01, LLM03, LLM06, LLM07).
+- **MCP lock file**: `chaos-kitten mcp-lock` records the tool definitions you approve;
+  `--check`, `scan --mcp-lock` and `target.mcp_lock` report tools and server
+  instructions that changed since (`mcp.tool-changed`, `mcp.tool-added`).
+- **Agent file audit** (`chaos-kitten audit`): reads the files that steer coding agents
+  (`AGENTS.md`, `CLAUDE.md`, rules, skills, hooks, settings and MCP configs) and reports
+  hidden text, instructions against the user, commands that run downloaded code,
+  credentials, settings without an approval prompt, and MCP servers without a fixed
+  version, over plain HTTP or with access to the whole machine. It runs nothing and uses
+  no network. Findings point at a file and line in SARIF and GitHub annotations.
 - **Opt-in phases**: schema fuzzing (`--fuzz`, `--fuzz-level`), stateful
   create-read-update flows with cross-user checks on created objects (`--stateful`),
   and race conditions on single-use operations (`--race`, destructive mode only).
 - **Passive checks**: security headers, verbose errors and stack traces, secrets in
   responses (the report shows the type, never the secret), sensitive data exposure,
   server and version banners, and insecure cookies.
+- **Accepted findings** (`chaos-kitten accept`, `--accepted`, `reporting.accepted`): a file
+  in the repository lists known findings with a reason and an optional last day. They stay
+  in every report but do not count towards `--fail-on`, until they get more severe or the
+  day passes. `chaos-kitten scans compare` shows what is new, fixed or not tested between
+  two scans.
 - **Findings** with request and response evidence, CWE, OWASP API Security Top 10 2023,
   OWASP Top 10 2021 and OWASP LLM Top 10 2025 ids where they apply, remediation,
   references, a `curl` reproduction (credentials redacted) and a stable fingerprint for

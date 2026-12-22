@@ -10,6 +10,7 @@ from chaos_kitten.detection.passive.mcp import (
     McpDangerousCapabilityCheck,
     McpToolPoisoningCheck,
 )
+from chaos_kitten.detection.passive.mcp_lock import McpToolChangeCheck
 from chaos_kitten.detection.passive.secrets import SecretsCheck
 from chaos_kitten.detection.passive.sensitive import SensitiveDataCheck
 
@@ -17,6 +18,7 @@ __all__ = [
     "BannerCheck",
     "InsecureCookiesCheck",
     "McpDangerousCapabilityCheck",
+    "McpToolChangeCheck",
     "McpToolPoisoningCheck",
     "SecretsCheck",
     "SecurityHeadersCheck",

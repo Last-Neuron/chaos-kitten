@@ -48,6 +48,7 @@ chaos-kitten scan [OPTIONS]
 | `--target`, `-t` | text |   | Base URL of the API to scan. Env: `CHAOS_KITTEN_TARGET`. |
 | `--spec`, `-s` | text |   | OpenAPI, Postman or GraphQL spec: a file path or URL. Env: `CHAOS_KITTEN_SPEC`. |
 | `--mcp` | text, repeatable |   | Streamable HTTP MCP endpoint to scan, a path such as /mcp or an in-scope URL (repeatable; works without --spec). |
+| `--mcp-lock` | path |   | Report MCP tools that differ from this lock file (see 'chaos-kitten mcp-lock'). |
 | `--header`, `-H` | text, repeatable |   | Extra header for every request, "Name: value" (repeatable). |
 | `--token` | text |   | Bearer token for the default identity (replaces auth.identities.default). Prefer the environment variable over the command line. Env: `CHAOS_KITTEN_TOKEN`. |
 | `--demo` | flag |   | Scan the local demo lab (start it first with 'chaos-kitten demo'). |
@@ -70,6 +71,7 @@ chaos-kitten scan [OPTIONS]
 | `--format`, `-f` | text, repeatable |   | Report format: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: html and json. |
 | `--output`, `-o` | path |   | Report directory. Default: ./chaos-kitten-reports. |
 | `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--accepted` | path |   | Accepted findings: reported, but not counted by --fail-on (see 'chaos-kitten accept'). |
 | `--min-confidence` | `tentative` \| `firm` \| `certain` |   | Drop findings below this confidence. Default: tentative. |
 | `--name` | text |   | Label for this scan in the history. |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
@@ -99,6 +101,28 @@ chaos-kitten init [OPTIONS]
 | `--yes`, `-y` | flag |   | Do not ask questions; use flags and defaults. |
 | `--force` | flag |   | Overwrite an existing file. |
 
+## `chaos-kitten audit`
+
+Check agent files for hidden instructions, unsafe commands and risky MCP servers.
+
+```bash
+chaos-kitten audit [OPTIONS] [PATH]
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `PATH` | no | Project folder, or one file such as a downloaded SKILL.md. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--format`, `-f` | text, repeatable |   | Also write reports: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: none. |
+| `--output`, `-o` | path | `chaos-kitten-reports` | Report directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--min-confidence` | `tentative` \| `firm` \| `certain` | `tentative` | Drop findings below this confidence. |
+| `--quiet`, `-q` | flag |   | One summary line. For CI. |
+| `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
+| `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
+
 ## `chaos-kitten report`
 
 Render a past scan again, in any report format, without rescanning.
@@ -119,6 +143,28 @@ chaos-kitten report [OPTIONS] SOURCE
 | `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | JUnit only: findings at or above this severity become failures. Default: low. |
 | `--no-poc` | flag |   | Leave out curl reproductions. |
 | `--no-exchanges` | flag |   | Leave out request/response evidence. |
+| `--data-dir` | path |   | Scan history directory (for scan ids). |
+
+## `chaos-kitten accept`
+
+Accept known findings, so that builds fail only on new ones.
+
+```bash
+chaos-kitten accept [OPTIONS] SCAN
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `SCAN` | yes | Scan id from the history, or a JSON report file. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--reason`, `-r` | text |   | Why this is fine for now. Shown in every report. |
+| `--id` | text, repeatable |   | Finding to accept; the start of its id is enough (repeatable). |
+| `--rule` | text, repeatable |   | Accept every finding of this rule in the scan (repeatable). |
+| `--all` | flag |   | Accept every finding of the scan, to start from today. |
+| `--until` | datetime |   | Last day it is accepted, YYYY-MM-DD. Default: no end. |
+| `--file`, `-f` | path | `chaos-kitten-accepted.yaml` | The file to add them to. |
 | `--data-dir` | path |   | Scan history directory (for scan ids). |
 
 ## `chaos-kitten diff`
@@ -226,6 +272,24 @@ chaos-kitten mcp [OPTIONS]
 | `--config`, `-c` | path |   | chaos-kitten.yaml used as defaults for every scan (headers, identities with ${ENV} secrets, rate limits). Its identities and headers are only sent to the origin of its target.base_url. Its safety and llm sections are replaced by these options. |
 | `--loopback-only` | flag |   | Allow only loopback targets by default (not private networks). |
 
+## `chaos-kitten mcp-lock`
+
+Record the MCP tool definitions you approve, or check them for changes.
+
+```bash
+chaos-kitten mcp-lock [OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--config`, `-c` | path |   | Config file. Default: ./chaos-kitten.yaml when it exists. Env: `CHAOS_KITTEN_CONFIG`. |
+| `--target`, `-t` | text |   | Base URL the MCP paths belong to. Env: `CHAOS_KITTEN_TARGET`. |
+| `--mcp` | text, repeatable |   | MCP endpoint, a path such as /mcp or an in-scope URL (repeatable). |
+| `--token` | text |   | Bearer token for the default identity. Env: `CHAOS_KITTEN_TOKEN`. |
+| `--file`, `-f` | path |   | The lock file. Default: target.mcp_lock of the config, else ./chaos-kitten.mcp-lock.json. |
+| `--check` | flag |   | Write nothing; exit 1 when a tool was changed or added. |
+| `--json` | flag |   | Print the changes as one JSON object on stdout. |
+
 ## `chaos-kitten profiles`
 
 List, show, validate and create attack profiles.
@@ -304,7 +368,7 @@ chaos-kitten profiles new [OPTIONS] PROFILE_ID
 
 ## `chaos-kitten scans`
 
-List, show, open and delete stored scans.
+List, show, compare, open and delete stored scans.
 
 ```bash
 chaos-kitten scans [OPTIONS] COMMAND [ARGS]...
@@ -340,6 +404,25 @@ chaos-kitten scans show [OPTIONS] SCAN_ID
 | --- | --- | --- | --- |
 | `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
 | `--json` | flag |   | Print the full scan result as JSON. |
+
+### `chaos-kitten scans compare`
+
+Compare two scans: new, fixed and remaining findings.
+
+```bash
+chaos-kitten scans compare [OPTIONS] OLD NEW
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `OLD` | yes | Earlier scan: id or JSON report file. |
+| `NEW` | yes | Later scan: id or JSON report file. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--data-dir` | path |   | Scan history directory. Default: $CHAOS_KITTEN_HOME, else the platform user-data directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a new or worse finding is at or above this severity. Default: none. |
+| `--json` | flag |   | Print JSON instead of text. |
 
 ### `chaos-kitten scans open`
 

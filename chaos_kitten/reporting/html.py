@@ -126,6 +126,7 @@ class FindingView:
     owasp: list[TaxonomyRef]
     search: str
     detected_at: str
+    accepted: str | None
 
 
 @dataclass(frozen=True)
@@ -335,7 +336,16 @@ def _finding_view(
         owasp=[owasp_ref(o) for o in finding.owasp],
         search=shorten(" ".join(search_bits), 2_000).lower(),
         detected_at=_fmt_dt(finding.detected_at),
+        accepted=_accepted_text(finding),
     )
+
+
+def _accepted_text(finding: Finding) -> str | None:
+    if finding.accepted is None:
+        return None
+    until = finding.accepted.until
+    end = f" (until {until.isoformat()})" if until else ""
+    return neutralize(finding.accepted.reason) + end
 
 
 def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
@@ -389,13 +399,18 @@ def _meta(result: ScanResult, duration: str) -> list[tuple[str, str, bool]]:
         ("Started", _fmt_dt(result.started_at), False),
         ("Finished", _fmt_dt(result.finished_at), False),
         ("Duration", duration, False),
-        (
-            "Requests",
-            f"{stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked · "
-            f"{stats.requests_failed:,} failed",
-            False,
-        ),
-        ("Attack cases", f"{stats.attack_cases:,}", False),
+    ]
+    if result.kind != "audit":
+        rows += [
+            (
+                "Requests",
+                f"{stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked · "
+                f"{stats.requests_failed:,} failed",
+                False,
+            ),
+            ("Attack cases", f"{stats.attack_cases:,}", False),
+        ]
+    rows += [
         ("Tool version", result.tool_version or "unknown", True),
     ]
     if result.config_digest:

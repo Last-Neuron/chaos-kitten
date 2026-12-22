@@ -4,6 +4,10 @@ Active when ``$GITHUB_ACTIONS == "true"``:
 
 * one ``::error`` / ``::warning`` / ``::notice`` annotation per finding
   (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
+  at the line of an audited file, or at the operation in the spec file when the
+  spec is a local file inside the workspace;
+* one ``::error`` / ``::warning`` / ``::notice`` annotation per finding that is
+  not accepted (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
   at the operation in the spec file when the spec is a local file inside the
   workspace;
 * the Markdown report appended to ``$GITHUB_STEP_SUMMARY`` (unless
@@ -152,17 +156,24 @@ def build_annotations(
     spec_file: str | None = None,
     spec_lines: Sequence[str] = (),
     limit: int = MAX_ANNOTATIONS,
+    env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """The workflow-command lines for ``result`` (most severe findings first)."""
     findings = sorted(
-        result.findings, key=lambda f: (-f.severity.rank, -f.confidence.rank)
+        (f for f in result.findings if f.accepted is None),
+        key=lambda f: (-f.severity.rank, -f.confidence.rank),
     )
     out: list[str] = []
     for finding in findings[:limit]:
         props = [
             f"title={escape_property('Chaos Kitten: ' + clean(finding.title, 120, single_line=True))}"
         ]
-        if spec_file:
+        if finding.source is not None:
+            file = workspace_relative(Path(finding.source.file), env)
+            if file is not None:
+                props.insert(0, f"file={escape_property(file)}")
+                props.insert(1, f"line={finding.source.line}")
+        elif spec_file:
             props.insert(0, f"file={escape_property(spec_file)}")
             line = operation_line(spec_lines, finding.method, finding.path)
             if line is not None:
@@ -206,7 +217,7 @@ def emit_annotations(
 ) -> int:
     """Write the annotations for ``result`` to ``stream``; returns how many."""
     spec_file, lines = spec_location(result, env)
-    written = build_annotations(result, spec_file=spec_file, spec_lines=lines)
+    written = build_annotations(result, spec_file=spec_file, spec_lines=lines, env=env)
     for line in written:
         stream.write(line + "\n")
     stream.flush()

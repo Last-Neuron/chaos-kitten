@@ -130,7 +130,7 @@ def _links(finding: Finding) -> str:
 
 
 def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> str:
-    endpoint = location_label(finding.method, finding.path) or "(scan-wide)"
+    endpoint = _place(finding)
     lines = [
         "<details>",
         f"<summary><strong>{index}. {SEVERITY_ICON[finding.severity.value]} "
@@ -153,6 +153,13 @@ def _detail(finding: Finding, index: int, include_poc: bool, base_url: str) -> s
     if links:
         meta.append(f"**Classification:** {links}")
     lines += [" · ".join(meta), ""]
+    if finding.accepted is not None:
+        until = finding.accepted.until
+        lines += [
+            f"**Accepted{f' until {until.isoformat()}' if until else ''}:** "
+            + md_inline(finding.accepted.reason, 1_000),
+            "",
+        ]
     if finding.description:
         lines += [_md_prose(finding.description), ""]
     lines.append(f"**Evidence:** {md_inline(finding.evidence.summary, 1_000)}")
@@ -203,6 +210,7 @@ def _header(result: ScanResult) -> list[str]:
     stats = result.stats
     status = result.status
     skipped = sum(1 for c in result.coverage if c.skipped_reason)
+    accepted = result.accepted_count()
     endpoints = stats.endpoints or len(result.coverage)
     lines = [
         "## 🐾 Chaos Kitten security report",
@@ -219,11 +227,24 @@ def _header(result: ScanResult) -> list[str]:
     lines += [
         f"| **Status** | {STATUS_ICON.get(status, '')} {status.value} |",
         f"| **Duration** | {format_duration(duration_seconds(result))} |",
+    ]
+    if result.kind == "audit":
+        lines.append(f"| **Files** | {endpoints:,} |")
+    else:
+        lines += [
+            f"| **Endpoints** | {endpoints:,}"
+            + (f" ({skipped} skipped)" if skipped else "")
+            + " |",
+            f"| **Requests** | {stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked"
+            f" · {stats.requests_failed:,} failed |",
+        ]
+    lines += [
         f"| **Endpoints** | {endpoints:,}"
         + (f" ({skipped} skipped)" if skipped else "")
         + " |",
         f"| **Requests** | {stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked"
         f" · {stats.requests_failed:,} failed |",
+        *([f"| **Accepted** | {accepted} (see below) |"] if accepted else []),
         f"| **Scan ID** | {md_code(result.id)} |",
         "",
     ]
@@ -241,22 +262,30 @@ def _counts(result: ScanResult) -> list[str]:
     return lines
 
 
-def _top_table(findings: list[Finding], limit: int) -> list[str]:
+def _top_table(findings: list[Finding], limit: int, place: str) -> list[str]:
     lines = [
         "### Top findings",
         "",
-        "| # | Severity | Confidence | Finding | Endpoint |",
+        f"| # | Severity | Confidence | Finding | {place} |",
         "|--:|:--|:--|:--|:--|",
     ]
     for i, f in enumerate(findings[:limit], start=1):
         lines.append(
             f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} | {md_inline(f.title, 120)} "
+            f"| {md_code(_place(f), 120)} |"
+            f"| {i} | {_sev(f)} | {md_inline(f.confidence.value)} "
+            f"| {md_inline(f.title, 120)}{' _(accepted)_' if f.accepted else ''} "
             f"| {md_code(location_label(f.method, f.path) or '(scan-wide)', 120)} |"
         )
     if len(findings) > limit:
         lines.append(f"| | | | _…and {len(findings) - limit} more_ | |")
     lines.append("")
     return lines
+
+
+def _place(finding: Finding) -> str:
+    where = location_label(finding.method, finding.path) or "(scan-wide)"
+    return f"{where}:{finding.source.line}" if finding.source else where
 
 
 def _notes(result: ScanResult) -> list[str]:
@@ -282,13 +311,13 @@ def render_markdown(
 ) -> str:
     """Render an already prepared ``result`` as GitHub-flavoured Markdown."""
     findings = list(result.findings)
+    audit = result.kind == "audit"
     parts = _header(result) + _notes(result)
     if not findings:
         parts += ["### 🐱 No vases were harmed", ""]
         if result.status == ScanStatus.COMPLETED:
-            parts.append(
-                "The kitten prowled every endpoint and found nothing to knock over."
-            )
+            what = "read every agent file" if audit else "prowled every endpoint"
+            parts.append(f"The kitten {what} and found nothing to knock over.")
         else:
             parts.append(
                 f"No findings — but the scan is **{result.status.value}**, "
@@ -296,7 +325,9 @@ def render_markdown(
             )
         parts.append("")
     else:
-        parts += _counts(result) + _top_table(findings, top)
+        parts += _counts(result) + _top_table(
+            findings, top, "File" if audit else "Endpoint"
+        )
 
     footer = (
         f"<sub>Knocked over by [Chaos Kitten]({PROJECT_URL}) 🐾"

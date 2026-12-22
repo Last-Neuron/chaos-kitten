@@ -137,6 +137,12 @@ export function FindingDrawer({
       }
     >
       <div className="space-y-7">
+        {full.accepted ? (
+          <Section title={full.accepted.until ? `Accepted until ${full.accepted.until}` : "Accepted"} icon={<ShieldCheck className="size-4" aria-hidden />}>
+            <p className="text-body-regular">{full.accepted.reason}</p>
+          </Section>
+        ) : null}
+
         {full.description ? (
           <Section title="What the kitten found" icon={<Microscope className="size-4" aria-hidden />}>
             <RichText text={full.description} />

@@ -64,6 +64,7 @@ _PASSIVE_CHECKS: tuple[type[PassiveCheck], ...] = (
     passive.InsecureCookiesCheck,
     passive.McpToolPoisoningCheck,
     passive.McpDangerousCapabilityCheck,
+    passive.McpToolChangeCheck,
 )
 
 

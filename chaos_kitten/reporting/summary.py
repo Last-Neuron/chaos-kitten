@@ -116,10 +116,14 @@ def risk_score(findings: Iterable[Finding]) -> RiskScore:
 
 
 def sort_findings(findings: Iterable[Finding]) -> list[Finding]:
-    """Most severe and most confident first, then stable by rule and endpoint."""
+    """Most severe and most confident first, then stable by rule and endpoint.
+
+    Accepted findings come last.
+    """
     return sorted(
         findings,
         key=lambda f: (
+            f.accepted is not None,
             -f.severity.rank,
             -f.confidence.rank,
             f.rule_id,

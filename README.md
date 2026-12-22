@@ -186,6 +186,21 @@ VS Code setup, the scan, fix, re-scan loop and a CI gate for agent-authored
 pull requests are in
 [Coding agents](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/coding-agents.md).
 
+## Check the files that steer your agent
+
+Coding agents obey the `AGENTS.md`, skills, hooks and MCP configs they find in a
+project. `chaos-kitten audit` reads those files before an agent does and reports
+hidden text, instructions against the user, commands that run downloaded code,
+credentials, and MCP servers without a fixed version or with too much access. It
+runs nothing and uses no network.
+
+```bash
+chaos-kitten audit                    # this project
+chaos-kitten audit path/to/new-skill  # before you install it
+```
+
+See [Agent files](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/agent-files.md).
+
 ## Gate pull requests in CI
 
 ```yaml
@@ -221,6 +236,12 @@ with `--scan` it scans only the endpoints that are new or changed. See
 [a gate for agent-authored pull requests](https://github.com/Last-Neuron/chaos-kitten/blob/main/examples/ci/agent-pr-gate.yml),
 [spec diff](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/spec-diff.md),
 and [GitLab, Jenkins, Azure and plain Docker](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/gitlab-and-others.md).
+
+Already have findings? `chaos-kitten accept <scan> --all --reason "..."` notes them in a
+file. With `--accepted` a scan still reports them, but fails only on new or more severe
+ones. See
+[Accept findings](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/tuning-false-positives.md#accept-findings-fail-only-on-new-ones).
+
 Exit codes are stable: `0` clean, `1` findings at or above `--fail-on`, `2`
 usage or setup error, `3` incomplete scan, `130` interrupted.
 

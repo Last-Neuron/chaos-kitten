@@ -20,8 +20,10 @@ from chaos_kitten.exceptions import ConfigError
 COMMANDS = (
     "init",
     "scan",
+    "audit",
     "profiles",
     "report",
+    "accept",
     "scans",
     "diff",
     "doctor",

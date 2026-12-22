@@ -6,7 +6,7 @@ The JSON document is a CI contract (``action.yml`` reads it)::
      "stats": {...ScanStats}, "counts": {"critical", "high", "medium", "low", "info"},
      "findings": int, "max_severity": str | null, "reports": {"html": path, ...},
      "exit_code": int, "data_dir": str, "fail_on": str | null, "errors": [str],
-     "failure": str | null}
+     "failure": str | null, "accepted": int}
 
 ``failure`` is ``ScanResult.failure`` for a ``failed`` scan (``auth``, ``spec``,
 ``config``, ``target_unreachable``, ``no_endpoints``, ``internal``); when the
@@ -56,6 +56,7 @@ SUMMARY_KEYS: tuple[str, ...] = (
     "fail_on",
     "errors",
     "failure",
+    "accepted",
 )
 
 
@@ -85,6 +86,7 @@ def json_summary(
         "fail_on": fail_on.value if fail_on is not None else None,
         "errors": list(result.errors),
         "failure": result.failure,
+        "accepted": result.accepted_count(),
     }
 
 
@@ -117,6 +119,7 @@ def error_summary(
         "fail_on": None,
         "errors": [message],
         "failure": {2: "usage", 3: "internal"}.get(int(exit_code)),
+        "accepted": 0,
     }
 
 
@@ -176,14 +179,14 @@ def render_summary(
             f"  ({clean(result.api_title, 80, single_line=True)})", style="dim"
         )
     lines.append(target)
-    lines.append(
-        Text.assemble(
-            ("coverage ", "dim"),
-            f"{stats.endpoints} endpoint(s), {stats.attack_cases} attack case(s), "
-            f"{stats.requests_sent} request(s) sent, {stats.requests_blocked} blocked, "
-            f"{stats.requests_failed} failed",
-        )
+    coverage = (
+        f"{stats.endpoints} agent file(s) read, nothing was run or sent"
+        if result.kind == "audit"
+        else f"{stats.endpoints} endpoint(s), {stats.attack_cases} attack case(s), "
+        f"{stats.requests_sent} request(s) sent, {stats.requests_blocked} blocked, "
+        f"{stats.requests_failed} failed"
     )
+    lines.append(Text.assemble(("coverage ", "dim"), coverage))
     if dry_run:
         lines.append(
             Text.assemble(
@@ -196,6 +199,9 @@ def render_summary(
         ("findings ", "dim"), (f"{len(result.findings)}  ", "bold")
     )
     findings_line.append_text(counts_text(result.counts()))
+    accepted = result.accepted_count()
+    if accepted:
+        findings_line.append(f"  ({accepted} accepted)", style="dim")
     lines.append(findings_line)
     console.print(
         Panel(
@@ -214,7 +220,8 @@ def render_summary(
             if shown < len(result.findings)
             else "Findings"
         )
-        console.print(findings_table(result.findings, limit=limit, title=title))
+        ordered = sorted(result.findings, key=lambda f: f.accepted is not None)
+        console.print(findings_table(ordered, limit=limit, title=title))
     for error in result.errors[:10]:
         console.print(
             Text.assemble(("error: ", "bold red"), clean(error, 500, single_line=True))
@@ -251,7 +258,8 @@ def gate_text(result: ScanResult, *, exit_code: int, fail_on: Severity | None) -
     if exit_code == 0:
         if fail_on is None:
             return Text("exit 0 (no --fail-on threshold set)", style="green")
-        return Text(f"exit 0: nothing at or above {fail_on.value}", style="green")
+        new = "new " if result.accepted_count() else ""
+        return Text(f"exit 0: nothing {new}at or above {fail_on.value}", style="green")
     if exit_code == 1:
         threshold = fail_on.value if fail_on is not None else "?"
         return Text(f"exit 1: findings at or above {threshold}", style="bold red")
@@ -286,6 +294,8 @@ def quiet_line(
     )
     if parts:
         text.append(f" ({parts})")
+    if result.accepted_count():
+        text.append(f", {result.accepted_count()} accepted")
     directories = sorted({str(Path(p).parent) for p in reports.values()})
     if directories:
         text.append(f"; reports in {clean(', '.join(directories), 300)}")

@@ -501,6 +501,19 @@
           "title": "Min Confidence",
           "type": "string"
         },
+        "accepted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "File with accepted findings, written by `chaos-kitten accept`. They stay in the reports but do not count towards `fail_on`.",
+          "title": "Accepted"
+        },
         "include_poc": {
           "default": true,
           "title": "Include Poc",
@@ -827,6 +840,19 @@
           },
           "title": "Mcp Endpoints",
           "type": "array"
+        },
+        "mcp_lock": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "MCP lock file written by `chaos-kitten mcp-lock`. The scan reports tools that changed or appeared since it was approved.",
+          "title": "Mcp Lock"
         }
       },
       "required": [

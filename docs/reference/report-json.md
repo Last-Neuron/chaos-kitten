@@ -78,6 +78,7 @@ The top-level object of the JSON report.
 | --- | --- | --- | --- |
 | `id` | string | yes | Scan id. |
 | `name` | string \| null | no | Optional scan name. |
+| `kind` | `scan` \| `audit` | no | `scan`, or `audit` for a report of `chaos-kitten audit`, where `stats.endpoints` counts files. |
 | `status` | `pending` \| `running` \| `completed` \| `incomplete` \| `failed` \| `cancelled` | no | Final status, see `ScanStatus`. |
 | `target` | string | yes | Base URL that was scanned. |
 | `spec_source` | string \| null | no | Path or URL of the spec, if one was used. |
@@ -143,6 +144,7 @@ One security issue.
 | `parameter` | string \| null | no | Injected parameter, if any. MCP tool arguments are `params.arguments.<name>`. |
 | `location` | `path` \| `query` \| `header` \| `cookie` \| `body` \| null | no | Where the parameter lives: `path`, `query`, `header`, `cookie`, `body`. |
 | `payload` | string \| null | no | The payload that triggered the finding, if any. |
+| `source` | object \| null | no | File and line, see `SourceLocation`. Only findings of `chaos-kitten audit` have one. |
 | `evidence` | object | yes | Proof, see `Evidence`. |
 | `remediation` | string | no | How to fix it. |
 | `references` | list of string | no | Links for further reading. |
@@ -152,7 +154,26 @@ One security issue.
 | `poc` | string \| null | no | A `curl` command that reproduces it, with credentials replaced by placeholders. |
 | `tags` | list of string | no | Free-form tags, for example `ai-triaged`. |
 | `detected_at` | string | no | When it was detected (ISO 8601, UTC). |
+| `accepted` | object \| null | no | Set when the finding is in the accepted-findings file, see `Acceptance`. It then does not count towards `--fail-on`. |
 | `endpoint` | string \| null | yes | Read-only: `METHOD /path`, or the path alone. |
+
+### `SourceLocation`
+
+The line of a file a finding is about.
+
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| `file` | string | yes | Path, relative to the directory the command ran in when inside it. |
+| `line` | integer | no | Line number, from 1. |
+
+### `Acceptance`
+
+Why a finding does not fail a build for now.
+
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| `reason` | string | yes | The reason someone gave. |
+| `until` | string \| null | no | Last day it is accepted (`YYYY-MM-DD`), or `null`. |
 
 ### `Evidence`
 

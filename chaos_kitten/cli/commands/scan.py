@@ -152,6 +152,17 @@ def scan(
             rich_help_panel=_TARGET_PANEL,
         ),
     ] = None,
+    mcp_lock: Annotated[
+        Path | None,
+        typer.Option(
+            "--mcp-lock",
+            metavar="FILE",
+            dir_okay=False,
+            help="Report MCP tools that differ from this lock file "
+            "(see 'chaos-kitten mcp-lock').",
+            rich_help_panel=_TARGET_PANEL,
+        ),
+    ] = None,
     header: Annotated[
         list[str] | None,
         typer.Option(
@@ -355,6 +366,17 @@ def scan(
             rich_help_panel=_OUTPUT_PANEL,
         ),
     ] = None,
+    accepted: Annotated[
+        Path | None,
+        typer.Option(
+            "--accepted",
+            metavar="FILE",
+            dir_okay=False,
+            help="Accepted findings: reported, but not counted by --fail-on "
+            "(see 'chaos-kitten accept').",
+            rich_help_panel=_OUTPUT_PANEL,
+        ),
+    ] = None,
     min_confidence: Annotated[
         MinConfidence | None,
         typer.Option(
@@ -449,12 +471,14 @@ def scan(
         target=target,
         spec=spec,
         mcp_endpoints=list(mcp or []),
+        mcp_lock=mcp_lock,
         profiles=list(profile or []),
         exclude_profiles=list(exclude_profile or []),
         intensity=intensity,
         formats=list(report_format or []),
         output=output,
         fail_on=fail_on,
+        accepted=accepted,
         min_confidence=min_confidence,
         allow_destructive=allow_destructive,
         dry_run=dry_run,

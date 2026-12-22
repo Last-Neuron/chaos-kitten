@@ -65,9 +65,6 @@ real use cases decide what comes next.
 
 ### Workflow
 
-- **Suppressing findings.** There is no ignore file and no "accepted risk"
-  state. Use `min_confidence`, profile and endpoint exclusions, or filter by
-  the stable finding `id`; see [Tuning false positives](../guides/tuning-false-positives.md).
 - **Per-check passive toggles.** `scan.passive_checks` turns all passive
   checks on or off together.
 - **Resuming an interrupted scan.** Checkpoint and resume (`--resume`) were
@@ -79,6 +76,8 @@ real use cases decide what comes next.
 
 ## Directions being considered
 
+- More authorization coverage: function-level authorization (BFLA) with role
+  identities, and property-level checks on responses.
 - More authorization coverage: property-level checks on responses, and
   administrator functions behind GraphQL and MCP tools.
 - An ignore file keyed by finding id, and a comparison between two scans.

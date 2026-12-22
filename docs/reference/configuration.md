@@ -66,6 +66,7 @@ What to scan, and where the API description comes from. Required.
 | `target.allow_remote_refs` | boolean | `false` | Resolve $refs that point at other hosts (off by default: SSRF risk). |   |
 | `target.headers` | map of string to string | `{}` | Extra headers sent with every request. |   |
 | `target.mcp_endpoints` | list of string | `[]` | Streamable HTTP MCP server endpoints to scan: paths on the target (e.g. /mcp) or absolute in-scope URLs. A scan may use only these. |   |
+| `target.mcp_lock` | string \| null | `null` | MCP lock file written by `chaos-kitten mcp-lock`. The scan reports tools that changed or appeared since it was approved. |   |
 
 ## `auth`
 
@@ -201,5 +202,6 @@ Report files and filtering. Optional.
 | `reporting.output_dir` | string | `"./chaos-kitten-reports"` | Directory for report files. |   |
 | `reporting.fail_on` | `info` \| `low` \| `medium` \| `high` \| `critical` \| null | `null` | Exit non-zero when a finding is at or above this severity. |   |
 | `reporting.min_confidence` | `tentative` \| `firm` \| `certain` | `"tentative"` | Drop findings below this confidence from reports. |   |
+| `reporting.accepted` | string \| null | `null` | File with accepted findings, written by `chaos-kitten accept`. They stay in the reports but do not count towards `fail_on`. |   |
 | `reporting.include_poc` | boolean | `true` | Add a reproducible `curl` command to each finding. |   |
 | `reporting.include_exchanges` | boolean | `true` | Keep request/response evidence in reports. |   |
