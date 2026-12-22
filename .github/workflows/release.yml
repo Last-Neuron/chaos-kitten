@@ -348,7 +348,11 @@ jobs:
   major-tag:
     name: Move the major tag (vN) for the GitHub Action
     needs: [verify, github-release]
-    if: ${{ needs.verify.outputs.prerelease == 'false' }}
+    # `!cancelled()`: without it, the skipped TestPyPI job upstream skips this one too.
+    if: >-
+      ${{ !cancelled()
+          && needs.github-release.result == 'success'
+          && needs.verify.outputs.prerelease == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
