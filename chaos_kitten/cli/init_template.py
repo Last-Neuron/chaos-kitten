@@ -54,7 +54,7 @@ COMMENTS: Final[dict[str, str]] = {
     "scan.exclude_endpoints": "Glob patterns of endpoints to skip.",
     "scan.passive_checks": "Response checks on every exchange (headers, secrets, errors).",
     "scan.auth_checks": "Replay requests without credentials (missing authentication).",
-    "scan.bola_checks": "Cross-user object access (needs a second identity for the strongest test).",
+    "scan.bola_checks": "Other users' objects (best with a second identity) and administrator functions.",
     "scan.mass_assignment_checks": "Privileged fields added to write requests.",
     "scan.cors_checks": "CORS policy probes.",
     "scan.fuzz_level": "1-5: how many invalid inputs are tried per field.",
@@ -161,7 +161,8 @@ def _auth_block(answers: InitAnswers) -> list[str]:
         lines,
         "  ",
         "Named identities: 'default' is used for normal requests; a second, "
-        "ordinary user (e.g. user_b) enables cross-user BOLA checks. Types: none, "
+        "ordinary user (e.g. user_b) enables cross-user BOLA checks, and one with 'role: admin' "
+        "confirms what ordinary users must not be able to call. Types: none, "
         "bearer, basic, api_key, cookie, oauth2_client_credentials, login.",
     )
     if answers.auth == "bearer":

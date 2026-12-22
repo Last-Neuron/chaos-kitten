@@ -89,6 +89,7 @@ VALID_CHECKS: frozenset[str] = frozenset(
         # endpoint-level
         "auth_missing",
         "bola",
+        "bfla",
         "mass_assignment",
         "cors",
         "http_methods",

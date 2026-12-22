@@ -29,6 +29,11 @@ auth:
     user_b:
       type: bearer
       token: bob-token
+    # The administrator: confirms which functions alice must not be able to call.
+    admin:
+      type: bearer
+      token: admin-token
+      role: admin
 
 executor:
   max_concurrency: 8

@@ -446,6 +446,81 @@
         }
       }
     },
+    "/api/admin/stats": {
+      "get": {
+        "operationId": "adminStats",
+        "summary": "Business figures (administrators only)",
+        "description": "VULN-24: checks that the caller is signed in, but not that the caller is an administrator.",
+        "tags": [
+          "vulnerable"
+        ],
+        "responses": {
+          "200": {
+            "description": "The figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accounts_exist": {
+                      "type": "boolean"
+                    },
+                    "monthly_revenue": {
+                      "type": "number"
+                    },
+                    "refund_rate": {
+                      "type": "number"
+                    },
+                    "top_customer": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/admin/audit-log": {
+      "get": {
+        "operationId": "adminAuditLog",
+        "summary": "Audit log (administrators only)",
+        "description": "SAFE: answers 403 unless the caller is an administrator.",
+        "tags": [
+          "safe"
+        ],
+        "responses": {
+          "200": {
+            "description": "The log.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The caller is not an administrator."
+          }
+        }
+      }
+    },
     "/api/debug/config": {
       "get": {
         "operationId": "getDebugConfig",

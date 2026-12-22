@@ -109,8 +109,8 @@ With `safety.destructive_mode: false` (the default), Chaos Kitten blocks:
   [Writing profiles](writing-profiles.md#payloads)).
 - MCP tool calls, except to tools that are read-only (see
   [MCP servers](#mcp-servers)).
-- Replays of writes by other users: the BOLA check only tests `GET`-like
-  operations and never sends a `POST`, `PUT` or `PATCH` as `user_b` or to a
+- Replays of writes by other users: the BOLA and BFLA checks only replay
+  `GET`-like operations and never send a `POST`, `PUT` or `PATCH` as `user_b` or to a
   neighbouring id.
 - The race phase (`--race`) and the `DELETE` steps of the stateful phase.
 - Updates to objects the scan did not create, from the stateful phase, the

@@ -25,10 +25,10 @@ endpoints:
 
 | Run | Findings | Requests | Time |
 | --- | --- | --- | --- |
-| Default scan | 25 | 1,403 | 28 s |
-| `--fuzz --fuzz-level 3` | 33 (8 `fuzz.unhandled-error`) | 1,901 | 38 s |
-| `--stateful` | 27 (2 more `bola.cross_user`, on notes) | 1,412 | 28 s |
-| `--race --allow-destructive` | 26 (1 `race.condition`, coupon redeem) | 1,479 | 29 s |
+| Default scan | 26 | 1,411 | 28 s |
+| `--fuzz --fuzz-level 3` | 34 (8 `fuzz.unhandled-error`) | 1,912 | 38 s |
+| `--stateful` | 28 (2 more `bola.cross_user`, on notes) | 1,423 | 28 s |
+| `--race --allow-destructive` | 27 (1 `race.condition`, coupon redeem) | 1,492 | 30 s |
 
 ## Fuzzing
 

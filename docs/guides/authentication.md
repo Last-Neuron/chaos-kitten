@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: Configure identities (bearer, basic, API key, cookie, OAuth2 client credentials, scripted login with TOTP) and a second user for BOLA checks.
+description: Configure identities (bearer, basic, API key, cookie, OAuth2 client credentials, scripted login with TOTP) a second user for BOLA checks and an administrator for BFLA checks.
 order: 1
 ---
 
@@ -13,6 +13,8 @@ Chaos Kitten sends requests as one or more **identities**, defined under
 - `default` is used for normal requests and baselines.
 - The first other identity (by convention `user_b`) enables the cross-user
   BOLA check: it tries to read objects that belong to `default`.
+- An identity with `role: admin` is an administrator. It confirms which
+  functions the others must not be able to call, and is never the second user.
 - The missing-authentication check sends requests with no identity at all.
 
 Keep secrets out of the file with `${ENV_VAR}` references. If a required
@@ -151,7 +153,44 @@ finding: high and `firm` when the response shows the object belongs to
 (`bola.enumeration`, `tentative`), which cannot prove who owns what.
 
 Use two users with the same role. An admin as `user_b` reads everything by
-design and makes every object look vulnerable.
+design and makes every object look vulnerable. Give it `role: admin` instead.
+
+## An administrator for BFLA
+
+Broken function level authorization (OWASP API5) is the other classic: the API
+checks that a caller is signed in, but not whether they may use an administrator
+function. The `bfla` check calls such functions as an ordinary user. Tell it who
+the administrator is, and which functions are for administrators:
+
+```yaml
+auth:
+  identities:
+    default:
+      type: bearer
+      token: ${ALICE_TOKEN}
+    admin:
+      type: bearer
+      token: ${ADMIN_TOKEN}
+      role: admin
+  admin_only:
+    - "* /internal/*"
+    - "POST /users/{id}/ban"
+```
+
+Both are optional. Without `admin_only`, operations count as administrator-only
+when their path, OAuth scope or tag has the word `admin` (or `backoffice`,
+`superuser` and the like), or their operation id starts with it.
+
+If the ordinary user gets data and an anonymous request does not, that is a
+`bfla.admin_function` finding. It is high and `firm` when `admin_only` lists the
+operation or the administrator gets the same data, otherwise medium and
+`tentative`, since `default` may be an administrator. Nothing is reported when the
+two get different data: then each role has its own view. The administrator's
+credentials are used only for this comparison, on operations found this way.
+
+In the default non-destructive mode, operations that change something are not
+replayed as another user. Their baseline request, which the scan sends as
+`default` anyway, can still give a `tentative` finding.
 
 ## How credentials are handled
 
@@ -209,6 +248,7 @@ same. Headers with secret-sounding names are redacted in reports.
 | --- | --- |
 | `auth_missing` | A `default` identity, and endpoints the spec marks as secured. |
 | `bola` (cross-user) | `default` plus a second identity. |
+| `bfla` | An identity without `role: admin`. One with it, or `auth.admin_only`, for a `firm` result. |
 | `jwt` | A `default` identity of type `bearer` whose token is a JWT. |
 | `mass_assignment` | Usually a `default` identity, to reach write endpoints. |
 

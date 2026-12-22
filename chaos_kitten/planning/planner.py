@@ -73,6 +73,7 @@ CHECK_TOGGLES: Final[Mapping[str, str]] = {
     "auth_missing": "auth_checks",
     "jwt": "auth_checks",
     "bola": "bola_checks",
+    "bfla": "bola_checks",
     "mass_assignment": "mass_assignment_checks",
     "cors": "cors_checks",
 }

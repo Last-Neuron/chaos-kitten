@@ -5,7 +5,7 @@
   "$defs": {
     "AuthConfig": {
       "additionalProperties": false,
-      "description": "Named identities. ``default`` is used for normal requests; a second\nidentity (conventionally ``user_b``) enables cross-user BOLA checks.",
+      "description": "Named identities. ``default`` is used for normal requests; a second\nidentity (conventionally ``user_b``) enables cross-user BOLA checks. One\nwith ``role: admin`` confirms what only administrators may call.",
       "properties": {
         "identities": {
           "additionalProperties": {
@@ -13,6 +13,14 @@
           },
           "title": "Identities",
           "type": "object"
+        },
+        "admin_only": {
+          "description": "Operations that only administrators may call, as endpoint globs such as `* /internal/*`. Operations with `admin` in their path, scope or tag are found without it.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Admin Only",
+          "type": "array"
         }
       },
       "title": "AuthConfig",
@@ -139,6 +147,15 @@
             "login"
           ],
           "title": "Type",
+          "type": "string"
+        },
+        "role": {
+          "default": "user",
+          "enum": [
+            "user",
+            "admin"
+          ],
+          "title": "Role",
           "type": "string"
         },
         "token": {

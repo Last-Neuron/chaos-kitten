@@ -26,7 +26,7 @@ real use cases decide what comes next.
   only when a metadata or internal-service signature shows up in the response.
 - **Time-based checks below `high` intensity.** Time-based SQL injection and
   the rate-limit check run only at `--intensity high`.
-- **Business logic beyond the built-in checks.** BOLA, missing auth, mass
+- **Business logic beyond the built-in checks.** BOLA, BFLA, missing auth, mass
   assignment and (opt-in) race conditions are covered; multi-step workflow
   abuse is not.
 - **Spec hygiene audits.** 1.0 tests the running API. It does not grade the
@@ -78,6 +78,9 @@ real use cases decide what comes next.
 
 - More authorization coverage: function-level authorization (BFLA) with role
   identities, and property-level checks on responses.
+- More authorization coverage: property-level checks on responses, and
+  administrator functions behind GraphQL and MCP tools.
+- An ignore file keyed by finding id, and a comparison between two scans.
 - Optional out-of-band detection with a self-hosted callback server.
 - More built-in profiles from the community, each with lab coverage in the
   benchmark.
