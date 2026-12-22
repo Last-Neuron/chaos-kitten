@@ -37,11 +37,22 @@ export default defineConfig(({ mode }) => {
     // so it uses relative asset URLs + hash routing; the real app lives at "/".
     base: isDemo ? (env.VITE_BASE ?? "./") : "/",
     plugins: [react(), tailwindcss(), ...(isDemo ? [] : [keepGitkeep(SERVER_STATIC_DIR)])],
+    // Components copied from BoardUI keep its import paths (see src/boardui/README.md).
+    resolve: { alias: { "@": path.join(here, "src/boardui") } },
+    // The sample-data switches live here, not in `.env.demo` / `.env.mock` files:
+    // `.env.*` is git-ignored, so a clean checkout would silently call a missing server.
+    define: {
+      ...(isDemo || mode === "mock" ? { "import.meta.env.VITE_MOCK": JSON.stringify("1") } : {}),
+      ...(isDemo ? { "import.meta.env.VITE_ROUTER": JSON.stringify("hash") } : {}),
+    },
     build: {
       outDir: isDemo ? DEMO_DIR : SERVER_STATIC_DIR,
       emptyOutDir: true,
       sourcemap: false,
       chunkSizeWarningLimit: 700,
+      // Libraries change less often than the app: a chunk of their own stays cached.
+      // (The font the demo's sample report embeds belongs with the demo data instead.)
+      rolldownOptions: { output: { codeSplitting: { groups: [{ name: "vendor", test: /node_modules(?!.*\.woff2)/ }] } } },
     },
     server: {
       port: 5173,

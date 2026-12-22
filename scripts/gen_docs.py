@@ -896,6 +896,26 @@ RULES: tuple[Rule, ...] = (
         owasp=("LLM01:2025", "LLM03:2025"),
     ),
     Rule(
+        "mcp.tool-changed",
+        "mcp_tool_change",
+        "high or medium",
+        "certain",
+        "Only with `target.mcp_lock`: a tool's definition, or the server's "
+        "`instructions`, differ from the lock file. High when the change adds "
+        "instructions for the model or a high-impact capability, or changes a safety "
+        "annotation.",
+        owasp=("LLM03:2025",),
+    ),
+    Rule(
+        "mcp.tool-added",
+        "mcp_tool_change",
+        "medium or low",
+        "certain",
+        "Only with `target.mcp_lock`: a tool, or a whole server, is not in the lock "
+        "file. Medium when the tool has a high-impact capability or hidden instructions.",
+        owasp=("LLM03:2025",),
+    ),
+    Rule(
         "mcp.dangerous-capability",
         "mcp_dangerous_capability",
         "medium or low",

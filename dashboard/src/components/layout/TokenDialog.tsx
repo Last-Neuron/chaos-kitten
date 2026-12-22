@@ -56,7 +56,7 @@ export function TokenDialog() {
       onClose={close}
       size="sm"
       icon={
-        <div className="grid size-9 place-items-center rounded-xl bg-brand/15 text-brand-strong">
+        <div className="grid size-9 place-items-center rounded-full bg-surface-2 text-fg">
           <KeyRound className="size-5" aria-hidden />
         </div>
       }
@@ -65,8 +65,8 @@ export function TokenDialog() {
         <>
           The API needs a token. Open the link that <code className="font-mono text-fg">chaos-kitten serve</code> printed (it ends in{" "}
           <code className="font-mono text-fg">#token=…</code>), or paste that link or the token here: the value of{" "}
-          <code className="font-mono text-fg">--token</code> or <code className="font-mono text-fg">$CHAOS_KITTEN_SERVER_TOKEN</code> if you set
-          one.
+          <code className="font-mono text-fg">--token</code> or <code className="font-mono text-fg">$CHAOS_KITTEN_SERVER_TOKEN</code> if you
+          set one.
         </>
       }
       footer={
@@ -81,11 +81,14 @@ export function TokenDialog() {
       }
     >
       <form id="token-form" onSubmit={submit}>
-        <Field label="API token or dashboard link" hint="Kept for this tab only (sessionStorage) and sent as a bearer header. Clear it any time from Settings.">
+        <Field
+          label="API token or dashboard link"
+          hint="Kept for this tab only (sessionStorage) and sent as a bearer header. Clear it any time from Settings."
+        >
           {(props) => (
             <input
               {...props}
-              data-autofocus
+              autoFocus
               type="password"
               autoComplete="off"
               spellCheck={false}

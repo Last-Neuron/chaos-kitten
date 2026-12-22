@@ -5,17 +5,15 @@ import { COMMANDS, LINKS, PRE_RELEASE_INSTALL, VERSION } from "@/lib/site";
 import { ButtonLink, ExternalButton } from "../button";
 import { Command } from "../command";
 import { GitHubIcon } from "../icons";
-import { LogoMark } from "../logo";
+import { Kitten } from "../kitten";
 
 export function FinalCta() {
   return (
     <section aria-labelledby="cta-title" className="pb-24">
       <div className="container-page">
-        <div className="relative isolate overflow-hidden rounded-3xl border border-brand-line bg-surface px-6 py-14 text-center shadow-float sm:px-12 sm:py-20">
-          <div className="hero-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
-          <div className="grid-bg pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
-          <LogoMark size={72} className="mx-auto" lazy />
-          <h2 id="cta-title" className="mx-auto mt-6 max-w-2xl text-3xl font-semibold tracking-tight text-balance text-fg sm:text-4xl">
+        <div className="card overflow-hidden px-6 py-12 text-center sm:px-12 sm:py-16">
+          <Kitten className="mx-auto w-52" />
+          <h2 id="cta-title" className="mx-auto mt-6 max-w-2xl text-3xl font-semibold tracking-[-0.03em] text-balance text-fg sm:text-4xl">
             Let the kitten knock things off your API&apos;s table before someone else does.
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-lg text-muted">Install it, write a config for your staging API, then scan it.</p>

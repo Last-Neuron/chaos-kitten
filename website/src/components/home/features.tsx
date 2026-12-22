@@ -103,18 +103,18 @@ export function Features() {
       title="Catches the bugs AI-written APIs ship"
       lede="Coding agents write endpoints fast and repeat the classic mistakes: a missing ownership check, a query built from strings, a debug endpoint left open. Chaos Kitten reads your OpenAPI, Postman or GraphQL spec, sends targeted requests to the running API and maps each finding to the OWASP API Security Top 10."
     >
-      <ul className="mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="tiles mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {CAPABILITIES.map(({ code, title, body, checks, icon: Icon }) => (
-          <li key={title} className="card group flex flex-col p-6 transition-colors hover:border-brand/40">
+          <li key={title} className="card flex flex-col p-6">
             <div className="flex items-center justify-between gap-3">
-              <span className="flex size-10 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
+              <span className="icon-tile">
                 <Icon className="size-5" aria-hidden="true" />
               </span>
-              <span className="rounded-full border border-line px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">{code}</span>
+              <span className="font-mono text-xs text-subtle">{code}</span>
             </div>
-            <h3 className="mt-5 text-base font-semibold text-fg">{title}</h3>
-            <p className="mt-2 text-sm leading-6 text-muted">{body}</p>
-            <p className="mt-auto pt-4 font-mono text-[11.5px] text-subtle">
+            <h3 className="mt-4 text-lg font-semibold tracking-tight text-fg">{title}</h3>
+            <p className="mt-1.5 text-[15px] leading-6 text-muted">{body}</p>
+            <p className="mt-auto pt-4 font-mono text-xs leading-5 text-subtle">
               <span className="sr-only">Checks: </span>
               {checks}
             </p>
@@ -124,7 +124,7 @@ export function Features() {
       <p className="mt-8 max-w-3xl text-sm leading-6 text-muted">
         Every finding carries its CWE and OWASP ids, a confidence (tentative, firm or certain) and its evidence. No rule maps to API9
         (inventory management) or API10 (unsafe consumption of APIs).{" "}
-        <Link href={DOCS.rules} className="font-medium text-brand-strong underline-offset-4 hover:underline">
+        <Link href={DOCS.rules} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
           All rules and their oracles
         </Link>
         .

@@ -63,6 +63,8 @@ const go = async (route) => {
 };
 const shot = async (name, { fullPage = false } = {}) => {
   const file = path.join(out, `${name}${theme === "light" ? "-light" : ""}.png`);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (overflow > 0) problems.push(`${name}: the page scrolls sideways by ${overflow}px at ${width}px`);
   await page.screenshot({ path: file, fullPage });
   console.log("saved", file);
 };
@@ -123,6 +125,6 @@ await shot("settings");
 
 await browser.close();
 if (problems.length) {
-  console.error(`\n${problems.length} console error(s):\n- ${problems.join("\n- ")}`);
+  console.error(`\n${problems.length} problem(s):\n- ${problems.join("\n- ")}`);
   process.exit(1);
 }

@@ -12,11 +12,14 @@ export function FindingFilters({
   filter,
   onChange,
   resultCount,
+  showSeverity = true,
 }: {
   findings: readonly Finding[];
   filter: FindingFilter;
   onChange: (filter: FindingFilter) => void;
   resultCount: number;
+  /** Off where the page already filters by severity above the table. */
+  showSeverity?: boolean;
 }) {
   const counts = facetCounts(findings);
   const categories = Object.keys(counts.category).sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)));
@@ -36,7 +39,7 @@ export function FindingFilters({
         {categories.length > 1 ? (
           <select
             aria-label="Category"
-            className="field-input h-9 py-0 text-[13px] md:w-60"
+            className="field-input h-9 py-0 md:w-60"
             value={filter.categories[0] ?? ""}
             onChange={(e) => {
               onChange({ ...filter, categories: e.target.value ? [e.target.value] : [] });
@@ -50,7 +53,7 @@ export function FindingFilters({
             ))}
           </select>
         ) : null}
-        <div className="flex items-center gap-3 text-[13px] text-subtle md:ml-auto">
+        <div className="flex items-center gap-3 text-body-2-regular text-subtle md:ml-auto">
           <span aria-live="polite">
             {active ? `${String(resultCount)} of ${String(findings.length)}` : findings.length} finding{findings.length === 1 ? "" : "s"}
           </span>
@@ -60,7 +63,7 @@ export function FindingFilters({
               onClick={() => {
                 onChange({ severities: [], confidences: [], categories: [], q: "" });
               }}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-brand-strong hover:bg-brand/10"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-medium text-fg hover:bg-surface-2"
             >
               <FilterX className="size-3.5" aria-hidden />
               Clear filters
@@ -69,25 +72,27 @@ export function FindingFilters({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Severity">
-          <span className="mr-0.5 text-xs font-medium text-subtle">Severity</span>
-          {SEVERITIES.map((s) => (
-            <FilterChip
-              key={s}
-              pressed={filter.severities.includes(s)}
-              count={counts.severity[s]}
-              className={cn(counts.severity[s] === 0 && !filter.severities.includes(s) && "opacity-50")}
-              onClick={() => {
-                onChange({ ...filter, severities: toggle(filter.severities, s) });
-              }}
-            >
-              <span aria-hidden className={cn("size-2 rounded-full", SEVERITY_META[s].dot)} />
-              {SEVERITY_META[s].label}
-            </FilterChip>
-          ))}
-        </div>
+        {showSeverity ? (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Severity">
+            <span className="mr-0.5 text-caption-1-regular font-medium text-subtle">Severity</span>
+            {SEVERITIES.map((s) => (
+              <FilterChip
+                key={s}
+                pressed={filter.severities.includes(s)}
+                count={counts.severity[s]}
+                className={cn(counts.severity[s] === 0 && !filter.severities.includes(s) && "opacity-50")}
+                onClick={() => {
+                  onChange({ ...filter, severities: toggle(filter.severities, s) });
+                }}
+              >
+                <span aria-hidden className={cn("size-2 rounded-full", SEVERITY_META[s].dot)} />
+                {SEVERITY_META[s].label}
+              </FilterChip>
+            ))}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Confidence">
-          <span className="mr-0.5 text-xs font-medium text-subtle">Confidence</span>
+          <span className="mr-0.5 text-caption-1-regular font-medium text-subtle">Confidence</span>
           {CONFIDENCES.map((c) => (
             <FilterChip
               key={c}

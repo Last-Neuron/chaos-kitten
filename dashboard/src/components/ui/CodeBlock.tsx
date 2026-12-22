@@ -43,10 +43,10 @@ export function CodeBlock({
   const matches = useMemo(() => countMatches(code, highlight, MAX_HIGHLIGHTS + 1), [code, highlight]);
   return (
     <div className={cn("overflow-hidden rounded-xl border border-line bg-code", className)}>
-      <div className="flex items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-1.5">
-        <div className="min-w-0 flex-1 truncate text-xs font-medium text-muted">{label}</div>
+      <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5">
+        <div className="min-w-0 flex-1 truncate text-caption-1-regular font-medium text-muted">{label}</div>
         {matches > 0 ? (
-          <span className="rounded-full bg-sev-medium/15 px-2 py-px text-[11px] font-medium text-fg ring-1 ring-sev-medium/40 ring-inset">
+          <span className="rounded-md bg-sev-medium-bg px-1.5 py-0.5 text-caption-2-medium text-sev-medium-fg">
             {matches > MAX_HIGHLIGHTS ? `${MAX_HIGHLIGHTS}+ matches` : `${matches} match${matches === 1 ? "" : "es"}`}
           </span>
         ) : null}
@@ -58,8 +58,8 @@ export function CodeBlock({
             setWrap((w) => !w);
           }}
           className={cn(
-            "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-surface-3 hover:text-fg",
-            wrap ? "text-brand-strong" : "text-muted",
+            "inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption-1-regular font-medium transition-colors hover:bg-surface-3 hover:text-fg",
+            wrap ? "text-fg" : "text-muted",
           )}
           title="Toggle line wrapping"
         >
@@ -70,7 +70,7 @@ export function CodeBlock({
       </div>
       <pre
         className={cn(
-          "overflow-auto px-3.5 py-3 font-mono text-[12.5px] leading-relaxed text-fg/90",
+          "overflow-auto px-3.5 py-3 font-mono text-body-2-regular leading-relaxed text-fg/90",
           wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre",
         )}
         style={{ maxHeight }}
@@ -89,7 +89,7 @@ export function CodeBlock({
         </code>
       </pre>
       {preview.omitted > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-2/60 px-3 py-1.5 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface-2 px-3 py-1.5 text-caption-1-regular text-muted">
           <span>
             Showing a preview: {preview.omitted.toLocaleString("en-US")} of {code.length.toLocaleString("en-US")} characters hidden.
           </span>
@@ -98,7 +98,7 @@ export function CodeBlock({
             onClick={() => {
               setExpanded(true);
             }}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-brand-strong hover:bg-surface-3"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-fg hover:bg-surface-3"
           >
             <ChevronsDown className="size-3.5" aria-hidden />
             Show full body

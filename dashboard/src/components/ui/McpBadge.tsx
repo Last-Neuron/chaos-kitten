@@ -46,7 +46,7 @@ export function EndpointLabel({
   return (
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
       <MethodBadge method={method} />
-      <span className={cn("min-w-0 truncate font-mono text-[12.5px]", pathClassName)}>{path}</span>
+      <span className={cn("min-w-0 truncate font-mono text-body-2-regular", pathClassName)}>{path}</span>
       {mcp?.kind === "tool" && mcp.tool ? (
         <>
           <span className="text-subtle" aria-hidden>

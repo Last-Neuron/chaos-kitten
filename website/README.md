@@ -5,7 +5,7 @@ It is a fully static Next.js export: no server, no analytics, no third-party scr
 
 - **Stack:** Next.js 16 (App Router, `output: "export"`), React 19, TypeScript (strict), Tailwind CSS v4, lucide-react icons.
 - **Fonts:** Inter and JetBrains Mono, self-hosted with `next/font/local` from the `@fontsource-variable/*` packages.
-- **Brand:** the design tokens in `src/app/globals.css` mirror `dashboard/src/index.css` (violet `#a855f7`, dark first, with a light theme).
+- **Brand:** the design tokens in `src/app/globals.css` mirror `dashboard/src/index.css`: soft glass panes on a pale backdrop, ink for controls, pastel tiles for numbers, in a dark and a light theme. The kitten's source drawings are in `docs/assets/brand/`.
 
 ## Develop
 
@@ -43,7 +43,7 @@ website/
 ├─ vercel.json               build command, redirects, security headers, caching
 ├─ scripts/                  prebuild copy and check steps, screenshot and social-card generators
 ├─ public/llms.txt           the site summary for LLMs and coding agents (llmstxt.org format)
-├─ public/brand/             logo crops (webp)        public/screenshots/  product screenshots
+├─ public/brand/             kitten drawings (svg)      public/screenshots/  product screenshots
 └─ src/
    ├─ lib/site.ts            ← version, install methods, commands, links, nav: edit copy here
    ├─ lib/docs.ts            docs discovery, sidebar, prev/next, aliases
@@ -149,7 +149,7 @@ NODE_PATH=$(npm root -g) npm run screenshots:report -- --report chaos-kitten-rep
 npm run build && npx serve@14 out -l 4173
 NODE_PATH=$(npm root -g) npm run screenshots:dashboard -- --url http://127.0.0.1:4173/demo/
 
-# Social card: src/app/opengraph-image.png + twitter-image.png (1200x630)
+# Social card: src/app/opengraph-image.png + twitter-image.png (1200x630), from docs/assets/brand/social.svg
 NODE_PATH=$(npm root -g) npm run og-image
 ```
 
@@ -159,8 +159,8 @@ text summary instead.
 
 ### Release checks
 
-The report images (dark and light) come from a 1.0.0 `scan --demo` run; `dashboard.webp` comes from
-`chaos-kitten serve` with a lab scan loaded (`npm run screenshots:live` in `dashboard/`, see
+The report images (dark and light) come from a 1.0.0 `scan --demo` run; `dashboard.webp` and `dashboard-light.webp` come from
+`chaos-kitten serve` with a lab scan loaded (`npm run screenshots:live` in `dashboard/`, with and without `--light`, see
 `dashboard/scripts/screenshots-live.mjs`). Before tagging a release:
 
 - [ ] Install the release, run `chaos-kitten demo` and, in another terminal, `chaos-kitten scan --demo`.
@@ -168,7 +168,6 @@ The report images (dark and light) come from a 1.0.0 `scan --demo` run; `dashboa
   (`scripts/check_benchmark.py` in the repository root scores a run).
 - [ ] Re-capture the report images in both themes (above) and update the alt text in `src/components/home/hero.tsx`,
   `how-it-works.tsx`, `agent-surface.tsx` and `dashboard.tsx` (risk score, counts, request totals).
-- [ ] Re-run `npm run og-image` if the report overview changed.
 - [ ] Re-check every command in `src/lib/site.ts` and `public/llms.txt` against `chaos-kitten --help`, and the
   `ACTION_WORKFLOW` snippet with `actionlint`.
 - [ ] Once the version is on PyPI, GHCR (`ghcr.io/last-neuron/chaos-kitten`) and the Action's major tag, set

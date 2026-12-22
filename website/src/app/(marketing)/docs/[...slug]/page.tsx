@@ -72,7 +72,7 @@ export default async function DocPage({ params }: { params: Promise<Params> }) {
           <h1 className="text-3xl font-semibold tracking-tight">This page has moved</h1>
           <p className="mt-4 text-muted">
             Continue to{" "}
-            <Link href={href} className="font-medium text-brand-strong underline underline-offset-4">
+            <Link href={href} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
               {target?.title ?? "the documentation"}
             </Link>
             .

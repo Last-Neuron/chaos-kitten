@@ -19,6 +19,41 @@ describe("dashboard pages (mock backend)", () => {
     expect(screen.getAllByRole("link", { name: /New scan/ }).length).toBeGreaterThan(0);
   });
 
+  it("Every section is one step away, on wide screens and on phones", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/");
+    await screen.findByRole("heading", { name: "Recent scans" });
+    // jsdom applies no media queries, so the top bar and the phone dock are both here.
+    const navs = screen.getAllByRole("navigation", { name: "Main" });
+    expect(navs).toHaveLength(2);
+    for (const nav of navs) {
+      expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+      for (const name of [/^Scans/, /^(Attack )?[Pp]rofiles/, "Settings"]) expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+    }
+    const tools = screen.getByRole("complementary", { name: "Tools" });
+    expect(within(tools).getByRole("link", { name: /Documentation/ })).toHaveAttribute("href", expect.stringContaining("/docs"));
+    expect(within(tools).getByRole("link", { name: /GitHub/ })).toBeInTheDocument();
+
+    await user.click(within(navs[0]!).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Server" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings");
+  });
+
+  it("Severity tiles filter the findings table", async () => {
+    const user = userEvent.setup();
+    renderApp("/scans");
+    await user.click(await screen.findByRole("link", { name: "Demo lab — full scan" }));
+    const table = await screen.findByRole("table");
+    const tile = within(screen.getByRole("group", { name: "Filter findings by severity" })).getByRole("button", { name: /Critical/ });
+    const count = Number(/\d+/.exec(tile.textContent)?.[0]);
+    expect(within(table).getAllByRole("row").length).toBeGreaterThan(count + 1);
+    await user.click(tile);
+    expect(tile).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => {
+      expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(count + 1);
+    });
+  });
+
   it("Scan detail shows findings and opens the evidence drawer", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/scans");

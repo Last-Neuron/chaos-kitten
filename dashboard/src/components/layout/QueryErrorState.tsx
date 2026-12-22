@@ -31,8 +31,8 @@ export function QueryErrorState({
         title="Can’t reach the Chaos Kitten server"
         description={
           <>
-            The dashboard talks to <code className="font-mono text-fg">chaos-kitten serve</code>. Make sure it is still running,
-            then try again.
+            The dashboard talks to <code className="font-mono text-fg">chaos-kitten serve</code>. Make sure it is still running, then try
+            again.
           </>
         }
         actions={retry}

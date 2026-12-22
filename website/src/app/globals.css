@@ -3,77 +3,80 @@
 /*
  * Chaos Kitten website design tokens.
  *
- * Same semantic token names and brand values as the dashboard
- * (dashboard/src/index.css) so the site, the live demo and the product read as
- * one system. Dark-first: `.dark` on <html> is set before first paint by the
- * inline theme script in app/layout.tsx (shared storage key with the dashboard).
- * Text colours were checked for WCAG AA contrast against --bg and --surface in
- * both themes; --brand-solid carries white button text at >= 4.5:1.
+ * The dashboard's theme (dashboard/src/index.css), so the site, the live demo
+ * and the product read as one system: soft panes of glass on a pale, blurred
+ * backdrop, ink for anything you press, solid pastel tiles for the numbers.
+ * `.dark` on <html> is set before first paint by the inline theme script in
+ * app/layout.tsx (shared storage key with the dashboard).
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f7f6fb;
-  --surface: #ffffff;
-  --surface-2: #f3f1f9;
-  --surface-3: #ebe8f4;
-  --line: #e4e1ee;
-  --line-strong: #d3cfe1;
-  --fg: #17141f;
-  --muted: #514c66;
-  --subtle: #6b6683;
-  --brand: #9333ea;
-  --brand-strong: #7e22ce;
-  --brand-solid: #9333ea;
-  --brand-solid-hover: #7e22ce;
-  --brand-soft: #f3e8ff;
-  --brand-line: #e3cffb;
-  --ring: #a855f7;
-  --code-bg: #f6f4fb;
-  --sev-critical: #e11d48;
-  --sev-high: #c2410c;
-  --sev-medium: #a16207;
-  --sev-low: #2563eb;
-  --sev-info: #6b6683;
-  --ok: #047857;
-  --shadow: 0 1px 2px rgb(23 20 31 / 0.06), 0 4px 16px -4px rgb(23 20 31 / 0.08);
-  --shadow-lg: 0 2px 4px rgb(23 20 31 / 0.04), 0 24px 48px -16px rgb(76 29 149 / 0.22);
-  --grid-line: rgb(23 20 31 / 0.05);
+  --bg: #e9edf3;
+  --mesh-a: #c8d8f7;
+  --mesh-b: #ffdfc8;
+  --mesh-c: #d2ede1;
+  --glass: rgb(255 255 255 / 0.62);
+  --rim: rgb(255 255 255 / 0.85);
+  --float: #fcfdfe;
+  --pane-shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 24px 48px -30px rgb(28 34 51 / 0.3);
+  --surface: rgb(255 255 255 / 0.75);
+  --surface-2: rgb(28 34 51 / 0.055);
+  --surface-3: rgb(28 34 51 / 0.1);
+  --line: rgb(28 34 51 / 0.1);
+  --line-strong: rgb(28 34 51 / 0.2);
+  --fg: #1c2233;
+  --muted: #4a5266;
+  --subtle: #525a6e;
+  --accent: #1c2233;
+  --accent-hover: #2b3349;
+  --on-accent: #f7f9fc;
+  --code-bg: rgb(255 255 255 / 0.6);
+  --kitten-eye: #ffb020;
+  --sev-critical: #b01f39;
+  --sev-medium: #7a4d05;
+  --sev-low: #1f5596;
+  --ok: #14694c;
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0c0a12;
-  --surface: #14121c;
-  --surface-2: #1b1825;
-  --surface-3: #242030;
-  --line: #262233;
-  --line-strong: #353046;
-  --fg: #ece9f5;
-  --muted: #a8a2bd;
-  --subtle: #8a84a0;
-  --brand: #a855f7;
-  --brand-strong: #c084fc;
-  --brand-solid: #9333ea;
-  --brand-solid-hover: #a855f7;
-  --brand-soft: #2a1a40;
-  --brand-line: #4c2a75;
-  --ring: #c084fc;
-  --code-bg: #0f0d16;
-  --sev-critical: #f43f6e;
-  --sev-high: #f7801e;
-  --sev-medium: #f5c518;
-  --sev-low: #60a5fa;
-  --sev-info: #a1a1aa;
-  --ok: #34d399;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 2px 4px rgb(0 0 0 / 0.3), 0 32px 64px -24px rgb(0 0 0 / 0.7);
-  --grid-line: rgb(255 255 255 / 0.035);
+  --bg: #10141d;
+  --mesh-a: rgb(72 108 190 / 0.34);
+  --mesh-b: rgb(214 120 66 / 0.2);
+  --mesh-c: rgb(48 142 110 / 0.2);
+  --glass: rgb(255 255 255 / 0.055);
+  --rim: rgb(255 255 255 / 0.08);
+  --float: #1b212e;
+  --pane-shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 48px -30px rgb(0 0 0 / 0.7);
+  --surface: rgb(255 255 255 / 0.09);
+  --surface-2: rgb(255 255 255 / 0.06);
+  --surface-3: rgb(255 255 255 / 0.11);
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.22);
+  --fg: #e9eef6;
+  --muted: #b0b8c9;
+  --subtle: #99a2b6;
+  --accent: #e6ebf4;
+  --accent-hover: #ffffff;
+  --on-accent: #141925;
+  --code-bg: rgb(0 0 0 / 0.25);
+  --sev-critical: #ff93a4;
+  --sev-medium: #ecc06a;
+  --sev-low: #8fbef5;
+  --ok: #6fd3a9;
   color-scheme: dark;
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-float: var(--float);
+  --color-ink: #1c2233;
+  --color-terminal: #141926;
+  --color-tile-sky: #b5d3f5;
+  --color-tile-mint: #b4e2cb;
+  --color-tile-lemon: #f5e198;
+  --color-tile-coral: #f9c0a4;
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
@@ -82,23 +85,15 @@
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-subtle: var(--subtle);
-  --color-brand: var(--brand);
-  --color-brand-strong: var(--brand-strong);
-  --color-brand-solid: var(--brand-solid);
-  --color-brand-solid-hover: var(--brand-solid-hover);
-  --color-brand-soft: var(--brand-soft);
-  --color-brand-line: var(--brand-line);
-  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
   --color-code: var(--code-bg);
   --color-sev-critical: var(--sev-critical);
-  --color-sev-high: var(--sev-high);
   --color-sev-medium: var(--sev-medium);
   --color-sev-low: var(--sev-low);
-  --color-sev-info: var(--sev-info);
   --color-ok: var(--ok);
-  --shadow-card: var(--shadow);
-  --shadow-float: var(--shadow-lg);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+  --font-sans: var(--font-urbanist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
@@ -114,13 +109,25 @@
   body {
     @apply bg-bg font-sans text-fg antialiased;
     min-height: 100dvh;
-    font-feature-settings: "cv11", "ss01";
+    font-weight: 500;
+  }
+  /* The backdrop: three soft pools of colour behind the glass, painted once. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60vmax 60vmax at 6% -8%, var(--mesh-a), transparent 70%),
+      radial-gradient(48vmax 48vmax at 78% -14%, var(--mesh-c), transparent 70%),
+      radial-gradient(66vmax 66vmax at 104% 108%, var(--mesh-b), transparent 68%),
+      var(--bg);
   }
   ::selection {
-    background: color-mix(in oklab, var(--brand) 35%, transparent);
+    background: color-mix(in oklab, var(--kitten-eye) 45%, transparent);
   }
   :focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--fg);
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -143,38 +150,36 @@
   .container-page {
     @apply mx-auto w-full max-w-6xl px-5 sm:px-6 lg:px-8;
   }
+  /* A pane of glass: the neutral container. */
   .card {
-    @apply rounded-2xl border border-line bg-surface shadow-card;
+    @apply rounded-[22px];
+    background: var(--glass);
+    box-shadow:
+      inset 0 0 0 1px var(--rim),
+      var(--pane-shadow);
   }
-  .eyebrow {
-    @apply text-xs font-semibold tracking-[0.14em] text-brand-strong uppercase;
+  /* A solid tile. Its text is ink in both themes. */
+  .tile {
+    --fg: #1c2233;
+    --muted: rgb(28 34 51 / 0.82);
+    --subtle: rgb(28 34 51 / 0.78);
+    @apply rounded-[22px] text-ink;
   }
-  .brand-text {
-    background-image: linear-gradient(110deg, #a855f7 0%, #d946ef 45%, #f97316 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  /* Icon tiles take the four pastels in turn. */
+  .icon-tile {
+    @apply flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-tile-sky text-ink;
   }
-  .dark .brand-text {
-    background-image: linear-gradient(110deg, #c084fc 0%, #e879f9 50%, #fb923c 100%);
+  .tiles > :nth-child(4n + 2) .icon-tile {
+    @apply bg-tile-lemon;
   }
-  .brand-gradient {
-    background-image: linear-gradient(135deg, #7e22ce 0%, #a21caf 60%, #c2410c 140%);
+  .tiles > :nth-child(4n + 3) .icon-tile {
+    @apply bg-tile-coral;
   }
-  .hero-glow {
-    background:
-      radial-gradient(50% 60% at 20% 0%, rgb(168 85 247 / 0.2), transparent 70%),
-      radial-gradient(40% 50% at 85% 10%, rgb(249 115 22 / 0.1), transparent 70%);
-  }
-  .grid-bg {
-    background-image:
-      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+  .tiles > :nth-child(4n + 4) .icon-tile {
+    @apply bg-tile-mint;
   }
   .skip-link {
-    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-brand-solid focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white;
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-on-accent;
   }
 
   /* Shiki dual-theme code (colours are CSS variables emitted at build time). */
@@ -229,7 +234,7 @@
     opacity: 1;
   }
   .prose-ck a:not(.heading-anchor) {
-    @apply font-medium text-brand-strong underline decoration-brand/40 underline-offset-[3px] transition-colors hover:decoration-brand-strong;
+    @apply font-medium text-fg underline decoration-line-strong underline-offset-[3px] transition-colors hover:decoration-current;
   }
   .prose-ck :where(ul, ol) {
     @apply pl-6;
@@ -260,13 +265,13 @@
     @apply my-10 border-line;
   }
   .prose-ck blockquote {
-    @apply border-l-4 border-line-strong pl-4 text-muted;
+    @apply border-l-2 border-line-strong pl-4 text-muted;
   }
   .prose-ck :not(pre) > code {
     @apply rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[0.86em] font-medium;
   }
   .prose-ck pre {
-    @apply overflow-x-auto rounded-xl border border-line bg-code p-4 text-[13.5px] leading-6;
+    @apply overflow-x-auto rounded-2xl border border-line bg-code p-4 text-[13.5px] leading-6;
   }
   .prose-ck pre code {
     @apply bg-transparent p-0 text-inherit;
@@ -297,8 +302,7 @@
     @apply mt-12 border-t border-line pt-6 text-sm text-muted;
   }
   .prose-ck .callout {
-    @apply rounded-xl border px-4 py-3 text-[15px] text-fg;
-    border-left-width: 4px;
+    @apply rounded-2xl px-4 py-3 text-[15px] text-fg;
   }
   .prose-ck .callout > * + * {
     margin-top: 0.6em;
@@ -307,34 +311,47 @@
     @apply text-sm font-semibold;
   }
   .prose-ck .callout-note {
-    @apply border-sev-low/40 bg-sev-low/5;
+    @apply bg-sev-low/8;
   }
   .prose-ck .callout-note .callout-title {
     @apply text-sev-low;
   }
   .prose-ck .callout-tip {
-    @apply border-ok/40 bg-ok/5;
+    @apply bg-ok/8;
   }
   .prose-ck .callout-tip .callout-title {
     @apply text-ok;
   }
   .prose-ck .callout-important {
-    @apply border-brand/40 bg-brand/5;
+    @apply bg-surface-2;
   }
   .prose-ck .callout-important .callout-title {
-    @apply text-brand-strong;
+    @apply text-fg;
   }
   .prose-ck .callout-warning {
-    @apply border-sev-medium/50 bg-sev-medium/5;
+    @apply bg-sev-medium/8;
   }
   .prose-ck .callout-warning .callout-title {
     @apply text-sev-medium;
   }
   .prose-ck .callout-caution {
-    @apply border-sev-critical/40 bg-sev-critical/5;
+    @apply bg-sev-critical/8;
   }
   .prose-ck .callout-caution .callout-title {
     @apply text-sev-critical;
+  }
+}
+
+/* The vase goes over once, when the page opens. */
+@keyframes vase-fall {
+  from {
+    transform: translate(-3%, -7%) rotate(-46deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vase {
+    transform-origin: 85.4% 78.1%;
+    animation: vase-fall 650ms cubic-bezier(0.5, 0, 0.9, 0.6) 600ms backwards;
   }
 }
 
@@ -350,12 +367,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
-  }
-}
-
-@media (forced-colors: active) {
-  .brand-text {
-    color: CanvasText;
-    background: none;
   }
 }

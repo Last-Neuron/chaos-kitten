@@ -26,7 +26,7 @@ function SortHeader({
   const active = sort.key === sortKey;
   const Icon = active ? (sort.dir === "asc" ? ArrowUp : ArrowDown) : ChevronsUpDown;
   return (
-    <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-3 py-2.5 font-medium", className)}>
+    <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={className}>
       <button
         type="button"
         onClick={() => {
@@ -46,7 +46,7 @@ function SortHeader({
 /** Where a finding is: method + path, plus the MCP tool (`POST /mcp · tool read_file`). */
 export function FindingLocation({ finding, className }: { finding: Finding; className?: string }) {
   if (!finding.method && !finding.path) {
-    return <span className={cn("font-mono text-[12.5px] text-fg/90", className)}>host-wide</span>;
+    return <span className={cn("font-mono text-body-2-regular text-fg/90", className)}>host-wide</span>;
   }
   return (
     <EndpointLabel
@@ -102,19 +102,19 @@ export function FindingsTable({
   newIds?: ReadonlySet<string>;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="relative overflow-x-auto">
+      <table className="bui-table">
         <caption className="sr-only">Findings — select a row to see evidence, proof of concept and remediation</caption>
         <thead>
-          <tr className="border-b border-line text-xs text-subtle">
-            <SortHeader label="Severity" sortKey="severity" sort={sort} onSort={onSort} className="w-28 pl-5" />
+          <tr>
+            <SortHeader label="Severity" sortKey="severity" sort={sort} onSort={onSort} className="w-28 pl-5!" />
             <SortHeader label="Finding" sortKey="title" sort={sort} onSort={onSort} />
             <SortHeader label="Endpoint" sortKey="endpoint" sort={sort} onSort={onSort} className="hidden md:table-cell" />
             <SortHeader label="Confidence" sortKey="confidence" sort={sort} onSort={onSort} className="hidden w-32 sm:table-cell" />
-            <SortHeader label="Category" sortKey="category" sort={sort} onSort={onSort} className="hidden pr-5 xl:table-cell" />
+            <SortHeader label="Category" sortKey="category" sort={sort} onSort={onSort} className="hidden pr-5! xl:table-cell" />
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">
+        <tbody>
           {findings.map((f) => {
             const selected = f.id === selectedId;
             const tool = findingMcpTool(f);
@@ -122,15 +122,15 @@ export function FindingsTable({
               <tr
                 key={f.id}
                 className={cn(
-                  "group relative cursor-pointer transition-colors hover:bg-surface-2/70",
-                  selected && "bg-brand/8 hover:bg-brand/10",
+                  "group relative cursor-pointer transition-colors hover:bg-surface-2",
+                  selected && "bg-surface-2",
                   newIds?.has(f.id) && "motion-safe:animate-pop-in",
                 )}
               >
-                <td className="py-3 pr-3 pl-5 align-top">
+                <td className="pl-5! align-top!">
                   <SeverityBadge severity={f.severity} />
                 </td>
-                <td className="max-w-[28rem] px-3 py-3 align-top">
+                <td className="max-w-[28rem]">
                   <button
                     type="button"
                     onClick={() => {
@@ -141,7 +141,7 @@ export function FindingsTable({
                   >
                     <span className="line-clamp-2">{f.title}</span>
                   </button>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-subtle">
                     <span className="font-mono">{f.rule_id}</span>
                     {f.parameter && !(tool !== null && f.parameter === tool && isMcpFinding(f)) ? (
                       <>
@@ -155,13 +155,13 @@ export function FindingsTable({
                     </span>
                   </div>
                 </td>
-                <td className="hidden max-w-[22rem] px-3 py-3 align-top md:table-cell">
+                <td className="hidden max-w-[22rem] align-top! md:table-cell">
                   <FindingLocation finding={f} />
                 </td>
-                <td className="hidden px-3 py-3 align-top sm:table-cell">
+                <td className="hidden align-top! sm:table-cell">
                   <ConfidenceBadge confidence={f.confidence} />
                 </td>
-                <td className="hidden py-3 pr-5 pl-3 align-top text-[13px] whitespace-nowrap text-muted xl:table-cell">
+                <td className="hidden pr-5! align-top! text-body-regular! whitespace-nowrap text-muted! xl:table-cell">
                   {categoryLabel(f.category)}
                 </td>
               </tr>

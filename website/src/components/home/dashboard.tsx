@@ -19,9 +19,12 @@ const FEATURES = [
   "Binds to 127.0.0.1, and its API needs a token printed in the start-up link",
 ];
 
-// Optional screenshot: dropped in by the release screenshot refresh (see README).
-const SCREENSHOT = "/screenshots/dashboard.webp";
-const hasScreenshot = fs.existsSync(path.join(process.cwd(), "public", SCREENSHOT));
+// Optional screenshots, dark and light: dropped in by the release screenshot refresh (see README).
+const hasScreenshot = ["dashboard.webp", "dashboard-light.webp"].every((name) =>
+  fs.existsSync(path.join(process.cwd(), "public/screenshots", name)),
+);
+const SCREENSHOT_ALT =
+  "The dashboard's scan view for the lab: phases, 38 endpoints, 1,732 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login.";
 
 export function Dashboard() {
   return (
@@ -57,20 +60,27 @@ export function Dashboard() {
         {hasScreenshot ? (
           <BrowserFrame url={DASHBOARD_URL}>
             <Image
-              src={SCREENSHOT}
-              alt="The dashboard's scan view for the lab: phases, 38 endpoints, 1,708 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login."
+              src="/screenshots/dashboard.webp"
+              alt={SCREENSHOT_ALT}
               width={2880}
               height={1800}
               sizes="(min-width: 1024px) 640px, 100vw"
-              className="h-auto w-full"
+              className="hidden h-auto w-full dark:block"
+            />
+            <Image
+              src="/screenshots/dashboard-light.webp"
+              alt={SCREENSHOT_ALT}
+              width={2880}
+              height={1800}
+              sizes="(min-width: 1024px) 640px, 100vw"
+              className="h-auto w-full dark:hidden"
             />
           </BrowserFrame>
         ) : (
           <BrowserFrame url={DASHBOARD_URL}>
-            <div className="relative grid min-h-[22rem] place-items-center overflow-hidden bg-bg p-8">
-              <div className="hero-glow pointer-events-none absolute inset-0" aria-hidden="true" />
-              <div className="relative w-full max-w-md text-center">
-                <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-brand-line bg-brand-soft text-brand-strong">
+            <div className="grid min-h-[22rem] place-items-center p-8">
+              <div className="w-full max-w-md text-center">
+                <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-tile-sky text-ink">
                   <LayoutDashboard className="size-7" aria-hidden="true" />
                 </span>
                 <p className="mt-5 text-lg font-semibold text-fg">Scans, findings and reports in one place</p>

@@ -5,9 +5,9 @@ type Segment = readonly [text: string, tone?: Tone];
 type Line = readonly Segment[];
 
 const toneClass: Record<Tone, string> = {
-  dim: "text-zinc-500",
+  dim: "text-zinc-400",
   fg: "text-zinc-100",
-  brand: "text-violet-300",
+  brand: "text-zinc-100",
   ok: "text-emerald-400",
   crit: "text-[#ff6b8b] font-semibold",
   high: "text-[#ff9a45] font-semibold",
@@ -60,16 +60,16 @@ const TEXT_ALTERNATIVE =
 export function Terminal({ className = "" }: { className?: string }) {
   return (
     <figure className={`relative ${className}`}>
-      <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0d0b14] shadow-float ring-1 ring-black/5">
+      <div className="overflow-hidden rounded-[22px] border border-white/10 bg-terminal shadow-[0_30px_60px_-30px_rgb(28_34_51/0.7)]">
         <div className="flex items-center gap-2 border-b border-white/10 bg-white/[0.03] px-4 py-3" aria-hidden="true">
           <span className="size-3 rounded-full bg-[#ff5f57]" />
           <span className="size-3 rounded-full bg-[#febc2e]" />
           <span className="size-3 rounded-full bg-[#28c840]" />
-          <span className="ml-3 font-mono text-xs text-zinc-500">terminal 2</span>
+          <span className="ml-3 font-mono text-xs text-zinc-400">terminal 2</span>
         </div>
         <div aria-hidden="true" className="overflow-x-auto px-5 py-4 font-mono text-[11.5px] leading-[1.65] text-zinc-300">
           <p className="whitespace-pre">
-            <span className="text-violet-400">$ </span>
+            <span className="text-zinc-400">$ </span>
             <span className="text-zinc-100">{COMMANDS.scanDemo}</span>
           </p>
           {LINES.map((line, index) => (

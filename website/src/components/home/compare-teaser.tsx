@@ -40,7 +40,7 @@ export function CompareTeaser() {
         ))}
       </ul>
       <p className="mt-8">
-        <Link href="/compare/" className="group font-medium text-brand-strong underline-offset-4 hover:underline">
+        <Link href="/compare/" className="group font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
           Where ZAP, Schemathesis, RESTler, Nuclei, Akto, StackHawk and 42Crunch are the better choice
           <ArrowRight
             className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5"

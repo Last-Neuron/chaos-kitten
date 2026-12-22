@@ -40,7 +40,6 @@ export function CodingAgents() {
       id="coding-agents"
       eyebrow="Inside your coding agent"
       title="Scan, fix and re-scan before the pull request"
-      className="border-y border-line bg-surface/40"
       lede={
         <>
           <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em] text-fg">chaos-kitten mcp</code> is an
@@ -64,7 +63,7 @@ export function CodingAgents() {
           <p className="mt-6 text-sm font-medium text-fg">Tools the agent gets</p>
           <ul className="mt-3 flex flex-wrap gap-2" aria-label="MCP tools">
             {MCP_TOOLS.map((tool) => (
-              <li key={tool} className="rounded-lg border border-line bg-surface px-2.5 py-1 font-mono text-[12.5px] text-fg">
+              <li key={tool} className="rounded-full border border-line bg-surface px-3 py-1 font-mono text-[12.5px] text-fg">
                 {tool}
               </li>
             ))}
@@ -76,7 +75,7 @@ export function CodingAgents() {
             {LOOP.map((step, index) => (
               <li key={step} className="grid grid-cols-[1.75rem_1fr] gap-x-3 text-[15px] leading-6 text-muted">
                 <span
-                  className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong"
+                  className="flex size-7 items-center justify-center rounded-full bg-surface-2 text-xs font-semibold text-fg"
                   aria-hidden="true"
                 >
                   {index + 1}
@@ -88,7 +87,7 @@ export function CodingAgents() {
           <p className="mt-5 text-sm leading-6 text-muted">
             Scans started by an agent appear in <code className="font-mono text-[13px] text-fg">{COMMANDS.serve}</code> next
             to your own. To make the agent follow the loop, add the{" "}
-            <a href={LINKS.agentExamples} rel="noopener noreferrer" className="font-medium text-brand-strong underline-offset-4 hover:underline">
+            <a href={LINKS.agentExamples} rel="noopener noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
               ready-made instructions
             </a>{" "}
             to its CLAUDE.md or AGENTS.md.
@@ -96,10 +95,10 @@ export function CodingAgents() {
         </div>
       </div>
 
-      <ul className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-3">
+      <ul className="tiles mt-14 grid grid-cols-1 gap-4 md:grid-cols-3">
         {GUARDS.map(({ icon: Icon, title, body }) => (
           <li key={title} className="card p-6">
-            <span className="flex size-10 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
+            <span className="icon-tile">
               <Icon className="size-5" aria-hidden="true" />
             </span>
             <h3 className="mt-4 font-semibold text-fg">{title}</h3>
@@ -109,7 +108,7 @@ export function CodingAgents() {
       </ul>
       <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <Command command={COMMANDS.mcpAllowTarget} label="Copy allow-target command" className="sm:max-w-xl sm:flex-1" />
-        <Link href={DOCS.codingAgents} className="group shrink-0 font-medium text-brand-strong underline-offset-4 hover:underline">
+        <Link href={DOCS.codingAgents} className="group shrink-0 font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
           Set up Claude Code, Cursor or VS Code
           <ArrowRight className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </Link>

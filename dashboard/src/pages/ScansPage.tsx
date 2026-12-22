@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router";
 
 import { useScans } from "../api/queries";
 import { SCAN_STATUSES, type ScanStatus, type ScanSummary } from "../api/types";
+import { KittenScene } from "../components/layout/Logo";
 import { PageHeader } from "../components/layout/PageHeader";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
 import { DeleteScanDialog } from "../components/scans/DeleteScanDialog";
@@ -53,15 +54,10 @@ export function ScansPage() {
     <>
       <PageHeader
         title="Scans"
-        description="Every run of the kitten — from the dashboard, the CLI or CI — stored in the local data directory."
-        actions={
-          <ButtonLink to="/scans/new" variant="primary" icon={<Plus className="size-4" aria-hidden />}>
-            New scan
-          </ButtonLink>
-        }
+        description="Every run from the dashboard, the CLI or CI, kept in your local data directory."
       />
-      <Card>
-        <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center">
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
           <SearchInput
             value={q}
             onChange={(v) => {
@@ -93,7 +89,7 @@ export function ScansPage() {
               </FilterChip>
             ))}
           </div>
-          <div className="text-[13px] text-subtle lg:ml-auto" aria-live="polite">
+          <div className="text-body-2-regular text-subtle lg:ml-auto" aria-live="polite">
             {scans.data ? `${formatNumber(total)} scan${total === 1 ? "" : "s"}` : null}
           </div>
         </div>
@@ -131,11 +127,11 @@ export function ScansPage() {
             />
           ) : (
             <EmptyState
-              icon={<span aria-hidden>🐾</span>}
+              art={<KittenScene scene="waiting" />}
               title="No vases knocked over yet"
               description={
                 <>
-                  Start a scan here, or run <code className="font-mono text-fg">chaos-kitten scan --demo</code> in a terminal — CLI runs
+                  Start a scan here, or run <code className="font-mono text-fg">chaos-kitten scan --demo</code> in a terminal. CLI runs
                   appear in this list too.
                 </>
               }
@@ -152,7 +148,10 @@ export function ScansPage() {
               <ScanTable scans={items} onDelete={setToDelete} caption="Scans" />
             </div>
             {total > PAGE_SIZE ? (
-              <nav aria-label="Pagination" className="flex items-center justify-between border-t border-line px-5 py-3 text-[13px] text-muted">
+              <nav
+                aria-label="Pagination"
+                className="flex items-center justify-between border-t border-line px-5 py-3 text-body-2-regular text-muted"
+              >
                 <span>
                   {formatNumber(from)}–{formatNumber(to)} of {formatNumber(total)}
                 </span>

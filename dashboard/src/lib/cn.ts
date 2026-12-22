@@ -1,4 +1,6 @@
-/** Join class names, skipping falsy values. */
+import { cx } from "@/utils/cx";
+
+/** Join class names, skipping falsy values; later Tailwind utilities win over earlier ones. */
 export function cn(...parts: (string | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join(" ");
+  return cx(...parts);
 }

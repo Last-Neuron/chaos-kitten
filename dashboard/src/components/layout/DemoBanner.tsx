@@ -1,4 +1,4 @@
-import { Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useState } from "react";
 
 import { REPO_URL } from "../../lib/env";
@@ -19,26 +19,14 @@ export function DemoBanner() {
   const [hidden, setHidden] = useState(wasDismissed);
   if (hidden) return null;
   return (
-    <div
-      role="region"
-      aria-label="Demo notice"
-      className="relative border-b border-brand/25 bg-[linear-gradient(90deg,rgb(168_85_247/0.16),rgb(217_70_239/0.10)_55%,rgb(249_115_22/0.08))]"
-    >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-12 pl-4 text-[13px] sm:pl-6 lg:pl-8">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
-          <Sparkles className="size-4 text-brand-strong" aria-hidden />
-          Live demo — mock data
-        </span>
+    <div role="region" aria-label="Demo notice" className="relative mb-4 rounded-xl bg-surface-2">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-2 pr-11 pl-3.5 text-body-2-regular">
+        <span className="font-semibold text-fg">Live demo with made-up data.</span>
         <span className="text-muted">
-          Scans, findings and reports are simulated in your browser. Run it for real with{" "}
-          <code className="rounded bg-surface-3/80 px-1 py-px font-mono text-[12px] text-fg">pip install chaos-kitten</code>.
+          Scans run in your browser and send nothing. For the real thing:{" "}
+          <code className="font-mono text-caption-1-regular text-fg">pip install chaos-kitten</code>
         </span>
-        <a
-          href={REPO_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 font-medium text-brand-strong underline-offset-2 hover:underline"
-        >
+        <a href={REPO_URL} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1.5">
           <GithubIcon className="size-3.5" />
           Star on GitHub
         </a>
@@ -53,7 +41,7 @@ export function DemoBanner() {
           }
           setHidden(true);
         }}
-        className="absolute top-1/2 right-3 -translate-y-1/2 rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg"
+        className="absolute top-1.5 right-2 grid size-7 place-items-center rounded-md text-muted hover:bg-surface-3 hover:text-fg"
         aria-label="Dismiss demo notice"
       >
         <X className="size-4" aria-hidden />

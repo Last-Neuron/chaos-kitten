@@ -6,16 +6,16 @@ type Variant = "primary" | "secondary" | "ghost";
 type Size = "sm" | "md" | "lg";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "inline-flex items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap transition-colors";
 const variants: Record<Variant, string> = {
-  primary: "bg-brand-solid text-white shadow-sm hover:bg-brand-solid-hover",
-  secondary: "border border-line-strong bg-surface text-fg hover:border-brand/60 hover:bg-surface-2",
+  primary: "bg-accent text-on-accent hover:bg-accent-hover",
+  secondary: "border border-line-strong bg-surface text-fg hover:bg-float",
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
 };
 const sizes: Record<Size, string> = {
-  sm: "h-9 px-3.5 text-sm",
-  md: "h-11 px-5 text-[15px]",
-  lg: "h-12 px-6 text-base",
+  sm: "h-10 px-4 text-[15px]",
+  md: "h-11 px-5 text-base",
+  lg: "h-[52px] px-7 text-[17px]",
 };
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra = "") {

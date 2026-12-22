@@ -47,13 +47,12 @@ export function Safety() {
       eyebrow="Safe by default"
       title="Point it at staging without holding your breath"
       lede="A security tool should not be the incident. Chaos Kitten's defaults are conservative, and loosening them is always explicit."
-      className="border-y border-line bg-surface/40"
     >
       <div className="mt-14 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <ul className="grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2">
+        <ul className="tiles grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2">
           {GUARDS.map(({ icon: Icon, title, body }) => (
             <li key={title}>
-              <span className="flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-brand-strong shadow-card">
+              <span className="icon-tile">
                 <Icon className="size-5" aria-hidden="true" />
               </span>
               <h3 className="mt-4 font-semibold text-fg">{title}</h3>
@@ -65,7 +64,7 @@ export function Safety() {
           <CodeBlock code={SAFETY_CONFIG} lang="yaml" title="chaos-kitten.yaml" />
           <p className="mt-3 text-sm leading-6 text-muted">
             Only scan systems you own or are explicitly authorized to test.{" "}
-            <Link href={DOCS.scopeAndSafety} className="font-medium text-brand-strong underline-offset-4 hover:underline">
+            <Link href={DOCS.scopeAndSafety} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
               What non-destructive mode does and does not prevent
             </Link>
             .

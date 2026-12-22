@@ -82,11 +82,11 @@ export function AgentSurface() {
       title="Tests the surface you expose to AI agents"
       lede="Next to their REST API, apps now ship MCP servers that hand tools to models, and endpoints that pass user text to an LLM. Chaos Kitten tests both in the same scan, with the same safety rails and reports, and maps the findings to the OWASP Top 10 for LLM Applications 2025."
     >
-      <div className="mt-14 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="tiles mt-14 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {SURFACES.map(({ icon: Icon, title, intro, checks, note }) => (
           <div key={title} className="card flex flex-col p-6 lg:p-7">
             <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
+              <span className="icon-tile">
                 <Icon className="size-5" aria-hidden="true" />
               </span>
               <h3 className="text-lg font-semibold text-fg">{title}</h3>
@@ -97,7 +97,7 @@ export function AgentSurface() {
                 <li key={rule} className="py-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <code className="font-mono text-[13px] font-medium break-all text-fg">{rule}</code>
-                    <span className="font-mono text-[11.5px] whitespace-nowrap text-brand-strong">{owasp}</span>
+                    <span className="font-mono text-[11.5px] whitespace-nowrap text-fg">{owasp}</span>
                   </div>
                   <p className="mt-1.5 text-sm leading-6 text-muted">{body}</p>
                 </li>
@@ -111,11 +111,10 @@ export function AgentSurface() {
       <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
         {SHOTS.map((shot) => (
           <figure key={shot.caption}>
-            <div className="relative overflow-hidden rounded-2xl border border-line-strong shadow-float">
+            <div className="relative overflow-hidden rounded-[22px] border border-line bg-float">
               <Image src={shot.dark} alt={shot.alt} width={2032} height={1664} sizes="(min-width: 768px) 540px, 100vw" className="hidden h-auto w-full dark:block" />
               <Image src={shot.light} alt={shot.alt} width={2032} height={1664} sizes="(min-width: 768px) 540px, 100vw" className="h-auto w-full dark:hidden" />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-bg to-transparent" aria-hidden="true" />
-            </div>
+                </div>
             <figcaption className="mt-3 text-center font-mono text-xs text-subtle">{shot.caption}</figcaption>
           </figure>
         ))}
@@ -131,7 +130,7 @@ export function AgentSurface() {
             LLMs is not measured yet, so a clean result is not proof of safety, and MCP resources and prompts are not tested.
           </p>
         </div>
-        <Link href={DOCS.mcpAndLlm} className="group font-medium text-brand-strong underline-offset-4 hover:underline">
+        <Link href={DOCS.mcpAndLlm} className="group font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
           Checks, oracles and limits
           <ArrowRight className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </Link>

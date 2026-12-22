@@ -1,10 +1,10 @@
-import { ArrowRight, Crosshair, FileSearch, Plus, Radar, Send, ShieldAlert, Terminal } from "lucide-react";
+import { ArrowRight, Crosshair, FileSearch, Plus, Radar, Send, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import { useScans } from "../api/queries";
 import type { ScanSummary, Severity } from "../api/types";
-import { LogoMark } from "../components/layout/Logo";
+import { KittenScene } from "../components/layout/Logo";
 import { PageHeader } from "../components/layout/PageHeader";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
 import { DeleteScanDialog } from "../components/scans/DeleteScanDialog";
@@ -17,6 +17,7 @@ import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { SeverityBadge } from "../components/ui/SeverityBadge";
 import { SeverityBar } from "../components/ui/SeverityBar";
 import { Skeleton } from "../components/ui/Spinner";
+import { buttonClasses } from "../components/ui/styles";
 import { StatTile } from "../components/ui/StatTile";
 import { isTerminalStatus } from "../api/types";
 import { useNow } from "../hooks/useNow";
@@ -58,13 +59,13 @@ function SeverityBreakdown({ scans }: { scans: readonly ScanSummary[] }) {
           ]}
         />
         <div className="mt-4 flex items-baseline gap-2">
-          <span className="text-3xl font-semibold tracking-tight tabular-nums">{formatNumber(total)}</span>
-          <span className="text-sm text-muted">findings</span>
+          <span className="text-display-3-semibold tracking-tight tabular-nums">{formatNumber(total)}</span>
+          <span className="text-body-regular text-muted">findings</span>
         </div>
         <SeverityBar counts={counts} className="mt-3" height="h-2.5" />
         <ul className="mt-5 space-y-2.5">
           {SEVERITY_ORDER.map((s) => (
-            <li key={s} className="grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-3 text-sm">
+            <li key={s} className="grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-3 text-body-regular">
               <SeverityBadge severity={s} />
               <span className="h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
                 <span
@@ -84,21 +85,21 @@ function SeverityBreakdown({ scans }: { scans: readonly ScanSummary[] }) {
 function TargetsCard({ scans }: { scans: readonly ScanSummary[] }) {
   const latest = latestPerTarget(scans).slice(0, 6);
   return (
-    <Card aria-labelledby="targets-title">
+    <Card aria-labelledby="targets-title" className="overflow-hidden">
       <CardHeader id="targets-title" title="Targets" description="Where each API stands after its latest scan" />
       <ul className="divide-y divide-line border-t border-line">
         {latest.map((scan) => {
           const sev: Severity | null = SEVERITY_ORDER.find((s) => scan.stats.by_severity[s] > 0) ?? null;
           return (
-            <li key={scan.target} className="relative flex items-center gap-4 px-5 py-3 hover:bg-surface-2/60">
+            <li key={scan.target} className="relative flex items-center gap-4 px-5 py-3 hover:bg-surface-2">
               <div className="min-w-0 flex-1">
                 <Link
                   to={`/scans/${encodeURIComponent(scan.id)}`}
-                  className="block truncate text-sm font-medium after:absolute after:inset-0 after:content-['']"
+                  className="block truncate text-body-regular font-medium after:absolute after:inset-0 after:content-['']"
                 >
                   {scan.api_title ?? hostOf(scan.target)}
                 </Link>
-                <p className="truncate font-mono text-xs text-subtle">
+                <p className="truncate font-mono text-caption-1-regular text-subtle">
                   {hostOf(scan.target)} <span className="font-sans">· {formatRelative(scan.finished_at ?? scan.started_at)}</span>
                 </p>
               </div>
@@ -106,7 +107,7 @@ function TargetsCard({ scans }: { scans: readonly ScanSummary[] }) {
                 <SeverityBar counts={scan.stats.by_severity} height="h-1.5" emptyLabel="No findings" />
               </div>
               <div className="w-20 text-right">
-                {sev ? <SeverityBadge severity={sev} /> : <span className="text-xs font-medium text-ok">Clean 🐾</span>}
+                {sev ? <SeverityBadge severity={sev} /> : <span className="text-caption-1-regular font-medium text-ok">Clean</span>}
               </div>
             </li>
           );
@@ -118,41 +119,35 @@ function TargetsCard({ scans }: { scans: readonly ScanSummary[] }) {
 
 function FirstScanHero() {
   return (
-    <Card className="glow overflow-hidden">
-      <div className="grid gap-8 p-6 sm:p-10 lg:grid-cols-[1fr_minmax(0,26rem)] lg:items-center">
+    <section aria-labelledby="first-scan" className="card p-6 sm:p-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2 lg:items-end">
         <div>
-          <LogoMark size={88} className="mb-5" />
-          <h2 className="text-2xl font-semibold tracking-tight text-balance">No vases knocked over yet 🐾</h2>
-          <p className="mt-2 max-w-xl text-[15px] text-muted">
-            Point Chaos Kitten at an API spec and it will bat every endpoint around — SQL injection, XSS, broken object-level
-            authorization, missing auth, leaked secrets and more — comparing every attack with a benign baseline to keep false
-            positives low.
+          <KittenScene scene="waiting" className="mb-6" />
+          <h2 id="first-scan" className="text-display-4-semibold tracking-tight text-balance">
+            No vases knocked over yet
+          </h2>
+          <p className="mt-2 max-w-xl text-headline-regular text-muted">
+            Point Chaos Kitten at an API and it tries every endpoint: SQL injection, XSS, broken access control, missing auth, leaked
+            secrets and more. Each attack is compared with a normal request first, which keeps false alarms low.
           </p>
-          <ol className="mt-5 space-y-2 text-sm text-muted">
-            <li className="flex gap-2">
-              <span className="font-semibold text-brand-strong">1.</span> Start the intentionally vulnerable demo lab with{" "}
-              <code className="font-mono text-fg">chaos-kitten demo</code>.
-            </li>
-            <li className="flex gap-2">
-              <span className="font-semibold text-brand-strong">2.</span> Run <code className="font-mono text-fg">chaos-kitten scan --demo</code>{" "}
-              or launch a scan right here.
-            </li>
-            <li className="flex gap-2">
-              <span className="font-semibold text-brand-strong">3.</span> Scans from the CLI that use the same data directory appear here too.
-            </li>
-          </ol>
           <div className="mt-6 flex flex-wrap gap-2">
             <ButtonLink to="/scans/new" variant="primary" size="lg" icon={<Plus className="size-4" aria-hidden />}>
               Start your first scan
             </ButtonLink>
-            <a href={DOCS_URL} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-xl px-4 text-[15px] font-medium text-muted hover:bg-surface-2 hover:text-fg">
+            <a href={DOCS_URL} target="_blank" rel="noreferrer" className={buttonClasses("outline", "lg")}>
               Read the docs <ArrowRight className="size-4" aria-hidden />
             </a>
           </div>
         </div>
-        <CodeBlock code={QUICKSTART} label={<span className="inline-flex items-center gap-1.5"><Terminal className="size-3.5" aria-hidden />Terminal</span>} copyLabel="Copy" />
+        <div>
+          <p className="mb-2 text-body-regular text-muted">
+            Or try it on the bundled demo lab, which is vulnerable on purpose. Terminal scans that use the same data directory show up here
+            too.
+          </p>
+          <CodeBlock code={QUICKSTART} label="Terminal" copyLabel="Copy" />
+        </div>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -161,10 +156,7 @@ function OverviewSkeleton() {
     <div className="space-y-6" aria-busy>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="card space-y-3 p-4">
-            <Skeleton className="w-24" />
-            <Skeleton className="h-7 w-16" />
-          </div>
+          <Skeleton key={i} className="h-32 rounded-2xl" />
         ))}
       </div>
       <div className="card space-y-4 p-5">
@@ -194,17 +186,12 @@ export function OverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="Every vase the kitten has knocked over, in one place."
+        description="Where every API you scan stands right now."
         actions={
           items.length > 0 ? (
-            <>
-              <ButtonLink to="/profiles" variant="outline">
-                Browse profiles
-              </ButtonLink>
-              <ButtonLink to="/scans/new" variant="primary" icon={<Plus className="size-4" aria-hidden />}>
-                New scan
-              </ButtonLink>
-            </>
+            <ButtonLink to="/profiles" variant="outline">
+              Browse profiles
+            </ButtonLink>
           ) : null
         }
       />
@@ -229,26 +216,28 @@ export function OverviewPage() {
 
           <section aria-label="Key numbers" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatTile
+              tone="coral"
               label="Open critical & high"
               value={formatNumber(openCounts.critical + openCounts.high)}
               sublabel={`${openCounts.critical} critical · ${openCounts.high} high (latest scans)`}
               icon={<ShieldAlert className="size-4" aria-hidden />}
-              accent={SEVERITY_META.critical.color}
             />
             <StatTile
+              tone="lemon"
               label="Open findings"
               value={formatNumber(totalFindings(openCounts))}
               sublabel={`across ${pluralize(latest.length, "target")}`}
               icon={<FileSearch className="size-4" aria-hidden />}
-              accent="var(--brand)"
             />
             <StatTile
+              tone="sky"
               label="Scans"
               value={formatNumber(scans.data.total)}
               sublabel={`${thisWeek} this week · ${pluralize(targets, "target")}`}
               icon={<Radar className="size-4" aria-hidden />}
             />
             <StatTile
+              tone="mint"
               label="Requests sent"
               value={formatNumber(requests)}
               sublabel={lastScan ? `last scan ${formatRelative(lastScan.started_at)}` : undefined}
@@ -256,22 +245,20 @@ export function OverviewPage() {
             />
           </section>
 
-          <div className="grid gap-6 xl:grid-cols-3">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-3">
             <div className="space-y-6 xl:col-span-2">
-              <Card aria-labelledby="recent-title">
+              <Card aria-labelledby="recent-title" className="overflow-hidden">
                 <CardHeader
                   id="recent-title"
                   title="Recent scans"
                   description="Live and finished runs, newest first"
                   actions={
-                    <Link to="/scans" className="inline-flex items-center gap-1 text-sm font-medium text-brand-strong hover:underline">
+                    <Link to="/scans" className="link inline-flex items-center gap-1 text-body-regular">
                       View all <ArrowRight className="size-4" aria-hidden />
                     </Link>
                   }
                 />
-                <div className="border-t border-line">
-                  <ScanTable scans={items.slice(0, 6)} compact caption="Recent scans" onDelete={setToDelete} />
-                </div>
+                <ScanTable scans={items.slice(0, 6)} compact caption="Recent scans" onDelete={setToDelete} />
               </Card>
               <TargetsCard scans={items} />
             </div>
@@ -282,7 +269,7 @@ export function OverviewPage() {
                   id="qs-title"
                   icon={<Crosshair className="size-4" aria-hidden />}
                   title="Scan from your terminal"
-                  description="Same engine, same data directory — CLI runs show up here."
+                  description="Same engine and data directory, so those runs show up here."
                 />
                 <CardBody>
                   <CodeBlock
@@ -304,4 +291,3 @@ export function OverviewPage() {
     </>
   );
 }
-

@@ -54,7 +54,7 @@ export default async function DocsHomePage() {
   return (
     <DocsShell nav={nav} current="/docs/">
       <header className="border-b border-line pb-8">
-        <p className="eyebrow">Documentation</p>
+        <p className="text-[17px] font-semibold text-subtle">Documentation</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Chaos Kitten docs</h1>
         <p className="mt-4 max-w-2xl text-lg leading-8 text-muted">
           Everything you need to install the scanner, run it against your API, read the report and wire it into CI.
@@ -70,7 +70,7 @@ export default async function DocsHomePage() {
       {groups.length === 0 ? (
         <p className="mt-10 text-muted">
           No documentation pages were found at build time. Browse the{" "}
-          <a href={`${LINKS.repo}/tree/main/docs`} rel="noopener noreferrer" className="font-medium text-brand-strong underline underline-offset-4">
+          <a href={`${LINKS.repo}/tree/main/docs`} rel="noopener noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
             docs folder on GitHub
           </a>{" "}
           instead.
@@ -78,19 +78,19 @@ export default async function DocsHomePage() {
       ) : (
         groups.map(([section, docs]) => (
           <section key={section || "root"} className="mt-10" aria-labelledby={`group-${section || "root"}`}>
-            <h2 id={`group-${section || "root"}`} className="text-sm font-semibold tracking-wide text-subtle uppercase">
+            <h2 id={`group-${section || "root"}`} className="text-lg font-semibold text-fg">
               {section ? prettify(section) : "Guides"}
             </h2>
             <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {docs.map((doc) => (
                 <li key={doc.href}>
-                  <Link href={doc.href} className="group card flex h-full flex-col gap-2 p-5 transition-colors hover:border-brand/50">
-                    <span className="flex items-start gap-2 font-medium text-fg group-hover:text-brand-strong">
-                      <BookOpen className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
+                  <Link href={doc.href} className="group card flex h-full flex-col gap-2 p-5 transition-colors hover:border-line-strong">
+                    <span className="flex items-start gap-2 font-medium text-fg ">
+                      <BookOpen className="mt-1 size-4 shrink-0 text-subtle" aria-hidden="true" />
                       {doc.title}
                     </span>
                     {doc.description ? <span className="line-clamp-3 text-sm leading-6 text-muted">{doc.description}</span> : null}
-                    <span className="mt-auto flex items-center gap-1 pt-1 text-sm font-medium text-brand-strong">
+                    <span className="mt-auto flex items-center gap-1 pt-1 text-sm font-medium text-fg">
                       Read <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                     </span>
                   </Link>

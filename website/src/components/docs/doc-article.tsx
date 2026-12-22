@@ -51,7 +51,7 @@ export function DocArticle({ title, description, breadcrumbs = [], editHref, pre
           <a
             href={editHref}
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-brand-strong"
+            className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-fg"
           >
             <SquarePen className="size-4" aria-hidden="true" />
             Edit this page on GitHub
