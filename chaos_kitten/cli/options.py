@@ -125,6 +125,7 @@ class ScanOptions:
     formats: list[str] = field(default_factory=list)
     output: Path | None = None
     fail_on: FailOn | None = None
+    accepted: Path | None = None
     min_confidence: MinConfidence | None = None
     allow_destructive: bool = False
     dry_run: bool = False
@@ -217,6 +218,8 @@ def build_overrides(opts: ScanOptions) -> dict[str, Any]:
         _set(tree, "reporting", "output_dir", str(opts.output))
     if opts.fail_on is not None and opts.fail_on is not FailOn.none:
         _set(tree, "reporting", "fail_on", opts.fail_on.value)
+    if opts.accepted is not None:
+        _set(tree, "reporting", "accepted", str(opts.accepted))
     _set(
         tree,
         "reporting",
@@ -361,6 +364,7 @@ def preflight(config: ChaosKittenConfig) -> None:
     """Offline checks that would otherwise fail mid-scan.
 
     * local spec, Postman environment, CA bundle and profile directories exist;
+    * the file with accepted findings is valid;
     * the report formats are renderable (``pdf`` needs the ``pdf`` extra);
     * TOTP login flows have ``pyotp`` (the ``mfa`` extra).
 
@@ -377,6 +381,10 @@ def preflight(config: ChaosKittenConfig) -> None:
     env_file = config.target.postman_environment
     if env_file and not is_url(env_file) and not Path(env_file).expanduser().is_file():
         raise SpecError(f"Postman environment file not found: {env_file}")
+    if config.reporting.accepted:
+        from chaos_kitten.accepted import load_accepted
+
+        load_accepted(config.reporting.accepted)
     bundle = config.executor.ca_bundle
     if bundle and not Path(bundle).expanduser().is_file():
         raise ConfigError(

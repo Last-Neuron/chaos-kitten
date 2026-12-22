@@ -117,15 +117,63 @@ and parameter name, so the same issue keeps the same id in every scan.
 
 - In GitHub code scanning, dismiss an alert as "false positive" or "won't
   fix". The SARIF fingerprint keeps it dismissed in later runs.
-- Elsewhere, keep a list of accepted ids and filter the JSON report:
+- Everywhere, keep a file of accepted findings, see below.
+
+## Accept findings, fail only on new ones
+
+`chaos-kitten accept` writes findings of a scan to `chaos-kitten-accepted.yaml`,
+with the reason they are fine for now:
 
 ```bash
-jq --slurpfile ok accepted-ids.json \
-  '[.findings[] | select(.id as $id | $ok[0] | index($id) | not)]' \
-  chaos-kitten-reports/chaos-kitten-report.json
+chaos-kitten accept 20261213-101500-abc123 --id 3f0c9d2a \
+  --reason "Header is set by the gateway in production" --until 2027-03-31
 ```
 
-A built-in ignore file is not part of 1.0 (see the [roadmap](../project/roadmap.md)).
+The first argument is a scan id or a JSON report. `--id` takes the start of a
+finding id, `--rule` accepts every finding of a rule, and `--all` accepts
+everything in the scan. `--all` is a way to start: put the gate into CI today and
+fix the old findings later.
+
+Commit the file and pass it to the scan:
+
+```bash
+chaos-kitten scan --accepted chaos-kitten-accepted.yaml --fail-on high
+```
+
+or in the config:
+
+```yaml
+reporting:
+  fail_on: high
+  accepted: chaos-kitten-accepted.yaml
+```
+
+In the GitHub Action use the config, or `args: --accepted chaos-kitten-accepted.yaml`.
+
+An accepted finding is never hidden. It stays in every report, marked and last,
+with its reason. It does not count towards `--fail-on`, is skipped in JUnit, is
+marked as suppressed in SARIF and gets no GitHub annotation. It counts again,
+with a warning that says why:
+
+- after its `until` date,
+- when it is more severe than when it was accepted.
+
+Entries whose finding a scan no longer reports are counted at the end of the
+scan. Delete them once the problem is fixed, so that it counts if it comes back.
+Changes to the file deserve a review like code: with it, someone can switch off
+the gate.
+
+## Compare two scans
+
+```bash
+chaos-kitten scans compare OLD NEW
+chaos-kitten scans compare main.json branch.json --fail-on medium --json
+```
+
+lists new findings, findings that got more severe, and fixed ones. `OLD` and `NEW`
+are scan ids or JSON reports. A finding that is gone counts as fixed only when the
+later scan completed and tested the same endpoint with the same profile. Otherwise
+it is listed as not tested. `--fail-on` looks at new and more severe findings only.
 
 ## Report a false positive
 

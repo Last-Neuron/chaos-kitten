@@ -48,6 +48,11 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Passive checks**: security headers, verbose errors and stack traces, secrets in
   responses (the report shows the type, never the secret), sensitive data exposure,
   server and version banners, and insecure cookies.
+- **Accepted findings** (`chaos-kitten accept`, `--accepted`, `reporting.accepted`): a file
+  in the repository lists known findings with a reason and an optional last day. They stay
+  in every report but do not count towards `--fail-on`, until they get more severe or the
+  day passes. `chaos-kitten scans compare` shows what is new, fixed or not tested between
+  two scans.
 - **Findings** with request and response evidence, CWE, OWASP API Security Top 10 2023,
   OWASP Top 10 2021 and OWASP LLM Top 10 2025 ids where they apply, remediation,
   references, a `curl` reproduction (credentials redacted) and a stable fingerprint for

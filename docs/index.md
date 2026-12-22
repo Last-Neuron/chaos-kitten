@@ -83,6 +83,7 @@ more detail.
 | Let a coding agent scan the API it builds | [Coding agents](guides/coding-agents.md) |
 | Read and share results | [Reports](guides/reports.md) |
 | Reduce noise | [Tuning false positives](guides/tuning-false-positives.md) |
+| Fail builds only on new findings | [Accepted findings](guides/tuning-false-positives.md#accept-findings-fail-only-on-new-ones) |
 | Browse scans in a web UI | [Dashboard](guides/dashboard.md) |
 | Add the optional LLM assistant | [LLM assistant](guides/llm-assistant.md) |
 | Run fuzzing, stateful and race tests | [Advanced modes](guides/advanced-modes.md) |

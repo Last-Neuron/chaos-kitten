@@ -152,7 +152,17 @@ One security issue.
 | `poc` | string \| null | no | A `curl` command that reproduces it, with credentials replaced by placeholders. |
 | `tags` | list of string | no | Free-form tags, for example `ai-triaged`. |
 | `detected_at` | string | no | When it was detected (ISO 8601, UTC). |
+| `accepted` | object \| null | no | Set when the finding is in the accepted-findings file, see `Acceptance`. It then does not count towards `--fail-on`. |
 | `endpoint` | string \| null | yes | Read-only: `METHOD /path`, or the path alone. |
+
+### `Acceptance`
+
+Why a finding does not fail a build for now.
+
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| `reason` | string | yes | The reason someone gave. |
+| `until` | string \| null | no | Last day it is accepted (`YYYY-MM-DD`), or `null`. |
 
 ### `Evidence`
 

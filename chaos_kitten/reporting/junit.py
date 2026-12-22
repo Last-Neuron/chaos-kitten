@@ -125,7 +125,14 @@ def _finding_suites(
             )
             _bump(suite, "tests")
             details = _finding_details(f)
-            if f.severity.rank >= fail_on.rank:
+            if f.accepted is not None:
+                ET.SubElement(
+                    case,
+                    "skipped",
+                    {"message": _x(f"accepted: {f.accepted.reason}", 500)},
+                )
+                _bump(suite, "skipped")
+            elif f.severity.rank >= fail_on.rank:
                 failure = ET.SubElement(
                     case,
                     "failure",

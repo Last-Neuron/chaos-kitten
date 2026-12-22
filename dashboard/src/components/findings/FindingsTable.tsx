@@ -6,6 +6,7 @@ import { cn } from "../../lib/cn";
 import type { FindingSort, FindingSortKey } from "../../lib/filters";
 import { displayPath, findingMcp, findingMcpTool, isMcpFinding, mcpArgumentName } from "../../lib/mcp";
 import { categoryLabel } from "../../lib/severity";
+import { Badge } from "../ui/Badge";
 import { ConfidenceBadge } from "../ui/ConfidenceBadge";
 import { EndpointLabel } from "../ui/McpBadge";
 import { SeverityBadge } from "../ui/SeverityBadge";
@@ -143,6 +144,7 @@ export function FindingsTable({
                   </button>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption-1-regular text-subtle">
                     <span className="font-mono">{f.rule_id}</span>
+                    {f.accepted ? <Badge title={f.accepted.reason}>Accepted</Badge> : null}
                     {f.parameter && !(tool !== null && f.parameter === tool && isMcpFinding(f)) ? (
                       <>
                         <span aria-hidden>·</span>

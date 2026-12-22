@@ -220,6 +220,12 @@ with `--scan` it scans only the endpoints that are new or changed. See
 [a gate for agent-authored pull requests](https://github.com/Last-Neuron/chaos-kitten/blob/main/examples/ci/agent-pr-gate.yml),
 [spec diff](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/spec-diff.md),
 and [GitLab, Jenkins, Azure and plain Docker](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/gitlab-and-others.md).
+
+Already have findings? `chaos-kitten accept <scan> --all --reason "..."` notes them in a
+file. With `--accepted` a scan still reports them, but fails only on new or more severe
+ones. See
+[Accept findings](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/tuning-false-positives.md#accept-findings-fail-only-on-new-ones).
+
 Exit codes are stable: `0` clean, `1` findings at or above `--fail-on`, `2`
 usage or setup error, `3` incomplete scan, `130` interrupted.
 

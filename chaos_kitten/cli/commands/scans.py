@@ -10,21 +10,27 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import typer
+from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
 from chaos_kitten.cli._text import clean
+from chaos_kitten.cli.commands.report import load_scan_source
 from chaos_kitten.cli.errors import UsageError, handle_errors
+from chaos_kitten.cli.exit_codes import ExitCode
+from chaos_kitten.cli.options import FailOn
 from chaos_kitten.cli.state import get_state
 from chaos_kitten.cli.summary import render_summary
 from chaos_kitten.cli.ui import counts_text, severity_text, status_text
+from chaos_kitten.models.finding import Finding, location_label
 
 if TYPE_CHECKING:
+    from chaos_kitten.compare import Comparison
     from chaos_kitten.engine import RunStore
 
 app = typer.Typer(
     name="scans",
-    help="List, show, open and delete stored scans.",
+    help="List, show, compare, open and delete stored scans.",
     no_args_is_help=True,
 )
 
@@ -148,6 +154,88 @@ def show_scan(
         state.out, result, reports=reports, exit_code=0, fail_on=None, show_gate=False
     )
     state.out.print(Text(f"stored in {clean(str(store.path(scan_id)))}", style="dim"))
+
+
+def _print_comparison(console: Console, comparison: Comparison) -> None:
+    groups: list[tuple[str, str, list[Finding]]] = [
+        ("New", "bold red", comparison.new),
+        ("More severe", "bold red", [after for _, after in comparison.worse]),
+        ("Fixed", "bold green", comparison.fixed),
+        ("Not tested this time", "bold yellow", [f for f, _ in comparison.not_tested]),
+    ]
+    for title, style, findings in groups:
+        if findings:
+            console.print(Text(f"{title} ({len(findings)})", style=style))
+            for finding in findings:
+                line = Text("  ")
+                line.append_text(severity_text(finding.severity))
+                where = location_label(finding.method, finding.path, finding.parameter)
+                line.append(
+                    f"  {clean(finding.rule_id, 60, single_line=True)}  "
+                    f"{clean(where, 200, single_line=True) or '(host-wide)'}"
+                )
+                if finding.accepted is not None:
+                    line.append("  (accepted)", style="dim")
+                console.print(line, soft_wrap=True)
+    reasons = sorted({why for _, why in comparison.not_tested})
+    for why in reasons[:5]:
+        console.print(Text(f"  {clean(why, 200, single_line=True)}", style="dim"))
+    summary = comparison.to_json()["summary"]
+    console.print(
+        Text(
+            f"{summary['new']} new, {summary['worse']} more severe, "
+            f"{summary['fixed']} fixed, {summary['not_tested']} not tested, "
+            f"{summary['unchanged']} unchanged",
+            style="bold",
+        )
+    )
+
+
+@app.command("compare")
+@handle_errors
+def compare(
+    ctx: typer.Context,
+    old: Annotated[
+        str, typer.Argument(metavar="OLD", help="Earlier scan: id or JSON report file.")
+    ],
+    new: Annotated[
+        str, typer.Argument(metavar="NEW", help="Later scan: id or JSON report file.")
+    ],
+    data_dir: DataDirOption = None,
+    fail_on: Annotated[
+        FailOn | None,
+        typer.Option(
+            "--fail-on",
+            case_sensitive=False,
+            help="Exit 1 when a new or worse finding is at or above this severity. "
+            "Default: none.",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print JSON instead of text.")
+    ] = False,
+) -> None:
+    """Compare two scans: new, fixed and remaining findings.
+
+    A finding that is gone counts as fixed only when the later scan completed
+    and tested the same endpoint with the same profile.
+    """
+    from chaos_kitten.compare import compare_scans
+
+    state = get_state(ctx)
+    before = load_scan_source(old, data_dir)
+    after = load_scan_source(new, data_dir)
+    if before.target != after.target:
+        state.warn(
+            f"the scans have different targets: {before.target} and {after.target}"
+        )
+    comparison = compare_scans(before, after)
+    if as_json:
+        typer.echo(json.dumps(comparison.to_json(), indent=2))
+    else:
+        _print_comparison(state.out, comparison)
+    if comparison.exceeds(fail_on.severity() if fail_on is not None else None):
+        raise typer.Exit(int(ExitCode.FINDINGS))
 
 
 @app.command("open")

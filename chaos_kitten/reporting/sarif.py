@@ -335,6 +335,14 @@ def _result(
         "partialFingerprints": {FINGERPRINT_KEY: finding.id},
         "properties": properties,
     }
+    if finding.accepted is not None:
+        result["suppressions"] = [
+            {
+                "kind": "external",
+                "status": "accepted",
+                "justification": shorten(finding.accepted.reason, 1_000),
+            }
+        ]
     if finding.evidence.exchanges:
         keep = [finding.payload] if finding.payload else []
         result.update(_web_objects(finding.evidence.exchanges[0], keep))

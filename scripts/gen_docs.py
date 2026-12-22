@@ -1898,7 +1898,18 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "poc": "A `curl` command that reproduces it, with credentials replaced by placeholders.",
             "tags": "Free-form tags, for example `ai-triaged`.",
             "detected_at": "When it was detected (ISO 8601, UTC).",
+            "accepted": (
+                "Set when the finding is in the accepted-findings file, see "
+                "`Acceptance`. It then does not count towards `--fail-on`."
+            ),
             "endpoint": "Read-only: `METHOD /path`, or the path alone.",
+        },
+    ),
+    "Acceptance": (
+        "Why a finding does not fail a build for now.",
+        {
+            "reason": "The reason someone gave.",
+            "until": "Last day it is accepted (`YYYY-MM-DD`), or `null`.",
         },
     ),
     "Evidence": (

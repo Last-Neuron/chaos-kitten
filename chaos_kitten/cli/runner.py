@@ -22,7 +22,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.text import Text
 
@@ -55,6 +55,9 @@ from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.models.common import Severity
 from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.scan import ScanResult
+
+if TYPE_CHECKING:
+    from chaos_kitten.engine import RunStore
 
 logger = logging.getLogger(__name__)
 
@@ -365,6 +368,8 @@ class ScanRunner:
         if result is None:  # pragma: no cover - asyncio.run returned nothing
             raise KeyboardInterrupt
 
+        if config.reporting.accepted:
+            self._accept(result, config.reporting.accepted, store)
         fail_on = config.reporting.fail_on
         reports = write_result_reports(
             result,
@@ -389,6 +394,21 @@ class ScanRunner:
         return ScanOutcome(
             result=result, exit_code=exit_code, reports=reports, summary=summary
         )
+
+    def _accept(self, result: ScanResult, file: str, store: RunStore) -> None:
+        """Mark accepted findings, also in the stored scan (for the dashboard)."""
+        from chaos_kitten.accepted import apply_accepted, load_accepted
+
+        report = apply_accepted(result, load_accepted(file))
+        if store.exists(result.id):
+            store.save_result(result)
+        for warning in report.warnings:
+            self.state.warn(warning)
+        if report.unused and not self.options.quiet:
+            self.state.info(
+                f"{len(report.unused)} accepted finding(s) were not reported by this "
+                f"scan. If they are fixed, delete them from {file}."
+            )
 
     def _quit(self) -> None:
         self.interrupted = True

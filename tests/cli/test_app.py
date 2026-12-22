@@ -22,6 +22,7 @@ COMMANDS = (
     "scan",
     "profiles",
     "report",
+    "accept",
     "scans",
     "diff",
     "doctor",

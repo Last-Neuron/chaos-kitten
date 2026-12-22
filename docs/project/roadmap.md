@@ -65,9 +65,6 @@ real use cases decide what comes next.
 
 ### Workflow
 
-- **Suppressing findings.** There is no ignore file and no "accepted risk"
-  state. Use `min_confidence`, profile and endpoint exclusions, or filter by
-  the stable finding `id`; see [Tuning false positives](../guides/tuning-false-positives.md).
 - **Per-check passive toggles.** `scan.passive_checks` turns all passive
   checks on or off together.
 - **Resuming an interrupted scan.** Checkpoint and resume (`--resume`) were
@@ -81,7 +78,6 @@ real use cases decide what comes next.
 
 - More authorization coverage: function-level authorization (BFLA) with role
   identities, and property-level checks on responses.
-- An ignore file keyed by finding id, and a comparison between two scans.
 - Optional out-of-band detection with a self-hosted callback server.
 - More built-in profiles from the community, each with lab coverage in the
   benchmark.

@@ -398,6 +398,13 @@ class ReportingConfig(_Section):
         description="Exit non-zero when a finding is at or above this severity.",
     )
     min_confidence: Literal["tentative", "firm", "certain"] = "tentative"
+    accepted: str | None = Field(
+        default=None,
+        description=(
+            "File with accepted findings, written by `chaos-kitten accept`. They stay "
+            "in the reports but do not count towards `fail_on`."
+        ),
+    )
     include_poc: bool = True
     include_exchanges: bool = True
 

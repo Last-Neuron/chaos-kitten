@@ -2,8 +2,8 @@
 
 Active when ``$GITHUB_ACTIONS == "true"``:
 
-* one ``::error`` / ``::warning`` / ``::notice`` annotation per finding
-  (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
+* one ``::error`` / ``::warning`` / ``::notice`` annotation per finding that is
+  not accepted (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
   at the operation in the spec file when the spec is a local file inside the
   workspace;
 * the Markdown report appended to ``$GITHUB_STEP_SUMMARY`` (unless
@@ -155,7 +155,8 @@ def build_annotations(
 ) -> list[str]:
     """The workflow-command lines for ``result`` (most severe findings first)."""
     findings = sorted(
-        result.findings, key=lambda f: (-f.severity.rank, -f.confidence.rank)
+        (f for f in result.findings if f.accepted is None),
+        key=lambda f: (-f.severity.rank, -f.confidence.rank),
     )
     out: list[str] = []
     for finding in findings[:limit]:
