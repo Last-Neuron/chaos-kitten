@@ -145,6 +145,8 @@ export interface Finding {
   parameter: string | null;
   location: ParamLocation | null;
   payload: string | null;
+  /** File and line; only findings of `chaos-kitten audit` have one. */
+  source?: { file: string; line: number } | null;
   evidence: Evidence;
   remediation: string;
   references: string[];
@@ -226,6 +228,7 @@ export type FailureKind = (typeof FAILURE_KINDS)[number];
 export interface ScanResult {
   id: string;
   name: string | null;
+  kind?: "scan" | "audit";
   status: ScanStatus;
   target: string;
   spec_source: string | null;

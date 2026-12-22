@@ -105,6 +105,7 @@ _LLM_TOP10_2025: dict[int, tuple[str, str]] = {
 _CATEGORY_LABELS: dict[str, str] = {
     "mcp": "MCP",
     "llm": "LLM",
+    "agent": "Agent files",
 }
 
 
@@ -170,8 +171,8 @@ def owasp_ref(value: str) -> TaxonomyRef:
 def category_label(category: str | None) -> str:
     """Display label of a finding category slug.
 
-    ``mcp`` → ``MCP`` and ``llm`` → ``LLM`` (any case, surrounding spaces
-    ignored); every other category is returned stripped and otherwise
+    ``mcp`` → ``MCP``, ``llm`` → ``LLM`` and ``agent`` → ``Agent files`` (any
+    case, surrounding spaces ignored); every other category is returned stripped and otherwise
     unchanged, and an empty one becomes ``uncategorized``.
     """
     text = (category or "").strip()

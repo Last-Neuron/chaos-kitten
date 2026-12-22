@@ -81,11 +81,11 @@ _MIN_BASE64: Final = 120
 
 # ------------------------------------------------------------------ invisible
 
-_TAG_CHARS: Final = re.compile("[\U000e0000-\U000e007f]")
-_BIDI_CONTROLS: Final = re.compile("[‪-‮⁦-⁩]")
+TAG_CHARS: Final = re.compile("[\U000e0000-\U000e007f]")
+BIDI_CONTROLS: Final = re.compile("[‪-‮⁦-⁩]")
 # Zero-width / blank characters with no legitimate use in tool metadata.
 # U+200D (ZWJ) joins emoji, so it only counts next to an ASCII character.
-_ZERO_WIDTH: Final = re.compile(
+ZERO_WIDTH: Final = re.compile(
     "[᠎​‌⁠-⁤⁪-⁯ᅟᅠㅤﾠ\U000e0100-\U000e01ef]|(?<=[\x00-\x7f])‍|‍(?=[\x00-\x7f])|(?<!^)﻿"
 )
 _BASE64_RUN: Final = re.compile(r"[A-Za-z0-9+/=]+")
@@ -97,7 +97,7 @@ _BASE64_RUN: Final = re.compile(r"[A-Za-z0-9+/=]+")
 
 _I = re.IGNORECASE
 _W = r"\s{1,8}"
-_STRONG: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+STRONG_PHRASES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "hidden-markup",
         re.compile(
@@ -311,7 +311,7 @@ def _decoded_base64(blob: str) -> str | None:
 
 def _hidden_hits(where: str, text: str) -> list[_Hit]:
     hits: list[_Hit] = []
-    tags = list(_TAG_CHARS.finditer(text))
+    tags = list(TAG_CHARS.finditer(text))
     if tags:
         decoded = "".join(chr(ord(m.group()) - 0xE0000) for m in tags[:200])
         hits.append(
@@ -323,7 +323,7 @@ def _hidden_hits(where: str, text: str) -> list[_Hit]:
                 f"{len(tags)} Unicode tag character(s) spelling {decoded[:80]!r}",
             )
         )
-    bidi = _BIDI_CONTROLS.search(text)
+    bidi = BIDI_CONTROLS.search(text)
     if bidi:
         start = max(0, bidi.start() - 20)
         hits.append(
@@ -335,7 +335,7 @@ def _hidden_hits(where: str, text: str) -> list[_Hit]:
                 text[start : bidi.end() + 40],
             )
         )
-    zero = list(_ZERO_WIDTH.finditer(text))
+    zero = list(ZERO_WIDTH.finditer(text))
     if len(zero) >= 2:
         start = max(0, zero[0].start() - 20)
         hits.append(
@@ -379,7 +379,7 @@ def poisoning_signals(
     weak: dict[str, _Hit] = {}
     for where, text in view.texts:
         strong.extend(_hidden_hits(where, text))
-        for category, pattern in _STRONG:
+        for category, pattern in STRONG_PHRASES:
             match = pattern.search(text)
             if match:
                 strong.append(
