@@ -116,6 +116,15 @@ p { margin: 0 0 0.6em; }
 .topnav { display: flex; gap: 4px; margin-left: auto; }
 .topnav a { color: var(--muted); text-decoration: none; padding: 7px 14px; border-radius: 99px; font-size: 0.92rem; font-weight: 600; }
 .topnav a:hover { color: var(--text); background: var(--surface-2); }
+/* Phones: the kitten alone, and links that scroll inside the bar. */
+@media (max-width: 640px) {
+  .topbar-inner { gap: 8px; }
+  .brand { flex: none; }
+  .brand-name { display: none; }
+  .topnav { min-width: 0; gap: 0; overflow-x: auto; scrollbar-width: none; }
+  .topnav a { flex: none; padding: 7px 9px; white-space: nowrap; }
+  .topbar .icon-button { flex: none; }
+}
 .icon-button {
   display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 99px;
   border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer;
@@ -423,7 +432,7 @@ table.coverage { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
   .wrap { width: 100%; }
   .hero { padding-top: 8px; }
   .hero h1 { font-size: 1.9rem; }
-  .brand-name { white-space: nowrap; }
+  .brand-name { display: inline; white-space: nowrap; }
   .badge, .sev-dot, .bar-fill, .bar-track, .card, .bar-row { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .summary-grid { grid-template-columns: 1fr 1.25fr; grid-template-areas: "risk sev" "stats cat"; }
   .sev-card .bars { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
