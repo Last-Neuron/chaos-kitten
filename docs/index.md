@@ -81,6 +81,7 @@ more detail.
 | Scan MCP servers and LLM/chat endpoints | [MCP servers and LLM endpoints](guides/mcp-and-llm.md) |
 | Know which MCP tools a scan may call | [Scope and safety: MCP servers](guides/scope-and-safety.md#mcp-servers) |
 | Let a coding agent scan the API it builds | [Coding agents](guides/coding-agents.md) |
+| Check skills, `AGENTS.md` and MCP configs before an agent loads them | [Agent files](guides/agent-files.md) |
 | Read and share results | [Reports](guides/reports.md) |
 | Reduce noise | [Tuning false positives](guides/tuning-false-positives.md) |
 | Fail builds only on new findings | [Accepted findings](guides/tuning-false-positives.md#accept-findings-fail-only-on-new-ones) |

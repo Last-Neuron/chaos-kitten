@@ -90,6 +90,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   // Finding categories of the agentic checks (`reporting/taxonomy.py::category_label`).
   mcp: "MCP",
   llm: "LLM",
+  agent: "Agent files",
 };
 
 export function categoryLabel(category: string): string {

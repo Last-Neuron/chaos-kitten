@@ -152,6 +152,17 @@ def scan(
             rich_help_panel=_TARGET_PANEL,
         ),
     ] = None,
+    mcp_lock: Annotated[
+        Path | None,
+        typer.Option(
+            "--mcp-lock",
+            metavar="FILE",
+            dir_okay=False,
+            help="Report MCP tools that differ from this lock file "
+            "(see 'chaos-kitten mcp-lock').",
+            rich_help_panel=_TARGET_PANEL,
+        ),
+    ] = None,
     header: Annotated[
         list[str] | None,
         typer.Option(
@@ -460,6 +471,7 @@ def scan(
         target=target,
         spec=spec,
         mcp_endpoints=list(mcp or []),
+        mcp_lock=mcp_lock,
         profiles=list(profile or []),
         exclude_profiles=list(exclude_profile or []),
         intensity=intensity,

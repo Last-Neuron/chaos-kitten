@@ -1,4 +1,4 @@
-"""A small in-test MCP server (Streamable HTTP, MCP 2025-06-18) for the MCP tests.
+"""A small in-test MCP server (Streamable HTTP) for the MCP tests.
 
 It is a plain ASGI app served through :class:`httpx.ASGITransport`, so no
 socket is opened. Each :class:`McpServer` serves one or more endpoints
@@ -12,7 +12,10 @@ socket is opened. Each :class:`McpServer` serves one or more endpoints
 * ``token``: require ``Authorization: Bearer <token>`` (401 otherwise);
 * ``anonymous_tools``: tool names listed to clients without a token
   (``None`` = all tools; requires ``token`` to be ``None``-checked lazily);
-* ``instructions``: the server instructions returned by ``initialize``.
+* ``instructions``: the server instructions returned by ``initialize``;
+* ``modern``: speak only revision 2026-07-28 (no ``initialize``, no sessions)
+  and reject requests whose headers do not mirror the body, as it requires.
+  Otherwise the endpoint speaks 2025-06-18.
 
 Tools are :class:`Tool` objects with a listing entry and a handler. The
 server records every request and every tool call, and :meth:`McpServer.expire`
@@ -21,6 +24,7 @@ forgets all sessions so the next request with an old id gets a 404.
 
 from __future__ import annotations
 
+import base64
 import json
 import secrets
 from collections.abc import Callable, MutableMapping
@@ -33,6 +37,8 @@ from chaos_kitten.config.schema import ChaosKittenConfig
 from chaos_kitten.http import HttpExecutor
 
 BASE_URL = "http://mcp.test"
+MODERN = "2026-07-28"
+META = "io.modelcontextprotocol/"
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -137,6 +143,7 @@ class Endpoint:
         default_factory=lambda: {"name": "test-mcp", "version": "1.2.3"}
     )
     instructions: str | None = None
+    modern: bool = False
 
 
 @dataclass
@@ -235,7 +242,27 @@ class McpServer:
         if "id" not in body:  # notification
             return 202, {}, b""
         out_headers: dict[str, str] = {}
-        if rpc == "initialize":
+        if endpoint.modern:
+            problem = self._modern_problem(endpoint, headers, body)
+            if problem is not None:
+                status, error = problem
+                answer = {"jsonrpc": "2.0", "id": body["id"], "error": error}
+                return (
+                    status,
+                    {"content-type": "application/json"},
+                    json.dumps(answer).encode(),
+                )
+            if rpc == "server/discover":
+                found: dict[str, Any] = {
+                    "resultType": "complete",
+                    "supportedVersions": [MODERN],
+                    "capabilities": {"tools": {}},
+                    "_meta": {META + "serverInfo": endpoint.server_info},
+                }
+                if endpoint.instructions is not None:
+                    found["instructions"] = endpoint.instructions
+                return self._answer(endpoint, headers, body["id"], found, out_headers)
+        elif rpc == "initialize":
             self.initializations += 1
             if endpoint.stateful:
                 session = secrets.token_hex(16)
@@ -249,13 +276,16 @@ class McpServer:
             if endpoint.instructions is not None:
                 result["instructions"] = endpoint.instructions
             return self._answer(endpoint, headers, body["id"], result, out_headers)
-        if endpoint.stateful:
+        if endpoint.stateful and not endpoint.modern:
             session = headers.get("mcp-session-id")
             if not session:
                 return 400, {"content-type": "text/plain"}, b"missing session"
             if self.sessions.get(session) != path:
                 return 404, {"content-type": "text/plain"}, b"session expired"
-        if headers.get("mcp-protocol-version") not in (None, "2025-06-18"):
+        if not endpoint.modern and headers.get("mcp-protocol-version") not in (
+            None,
+            "2025-06-18",
+        ):
             return 400, {"content-type": "text/plain"}, b"bad protocol version"
         visible = endpoint.tools
         if not authorized and endpoint.anonymous_tools is not None:
@@ -289,6 +319,53 @@ class McpServer:
         return self._answer(
             endpoint, headers, body["id"], None, out_headers, error=error
         )
+
+    @staticmethod
+    def _modern_problem(
+        endpoint: Endpoint, headers: httpx.Headers, body: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]] | None:
+        """The error a strict 2026-07-28 server answers ``body`` with, if any."""
+
+        def mismatch(what: str) -> tuple[int, dict[str, Any]]:
+            return 400, {"code": -32020, "message": f"Header mismatch: {what}"}
+
+        def decoded(value: str | None) -> str | None:
+            if value and value.startswith("=?base64?") and value.endswith("?="):
+                return base64.b64decode(value[9:-2], validate=True).decode()
+            return value
+
+        params = body.get("params") or {}
+        meta = params.get("_meta") or {}
+        version = meta.get(META + "protocolVersion")
+        if version is None or headers.get("mcp-protocol-version") != version:
+            return mismatch("MCP-Protocol-Version")
+        if version != MODERN:
+            data = {"supported": [MODERN], "requested": version}
+            return 400, {"code": -32022, "message": "Unsupported", "data": data}
+        if not isinstance(meta.get(META + "clientCapabilities"), dict):
+            return 400, {"code": -32602, "message": "clientCapabilities missing"}
+        rpc = body.get("method")
+        if headers.get("mcp-method") != rpc:
+            return mismatch("Mcp-Method")
+        if rpc not in ("server/discover", "tools/list", "tools/call"):
+            return 404, {"code": -32601, "message": "Method not found"}
+        if rpc != "tools/call":
+            return None
+        if decoded(headers.get("mcp-name")) != params.get("name"):
+            return mismatch("Mcp-Name")
+        arguments = params.get("arguments") or {}
+        for tool in endpoint.tools:
+            if tool.name != params.get("name"):
+                continue
+            for prop, schema in tool.properties.items():
+                name = schema.get("x-mcp-header")
+                if name is None:
+                    continue
+                sent = decoded(headers.get(f"mcp-param-{name}"))
+                value = arguments.get(prop)
+                if sent != (None if value is None else str(value)):
+                    return mismatch(f"Mcp-Param-{name}")
+        return None
 
     @staticmethod
     def _answer(

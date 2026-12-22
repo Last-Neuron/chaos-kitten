@@ -86,6 +86,9 @@ class ScanResult(BaseModel):
 
     id: str
     name: str | None = None
+    #: ``audit``: agent files were read (``chaos-kitten audit``), no API was
+    #: scanned; ``stats.endpoints`` counts those files.
+    kind: Literal["scan", "audit"] = "scan"
     status: ScanStatus = ScanStatus.PENDING
     target: str
     spec_source: str | None = None

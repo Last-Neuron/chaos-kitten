@@ -28,8 +28,8 @@ discovery listing, baselines of the MCP endpoint, the anonymous probe of
     mentions of files or deletion. Evidence carries each matched snippet with
     its field and offsets, hidden characters shown as ``<U+XXXX>``.
 
-    The server ``instructions`` of an ``initialize`` response are read the
-    same way (``parameter`` = ``"instructions"``, on the endpoint itself),
+    The server ``instructions`` of an ``initialize`` or ``server/discover``
+    answer are read the same way (``parameter`` = ``"instructions"``, on the endpoint itself),
     except that directives to the model ("before using this tool", "you must
     first") are what instructions are for and do not count as a signal.
 
@@ -81,11 +81,11 @@ _MIN_BASE64: Final = 120
 
 # ------------------------------------------------------------------ invisible
 
-_TAG_CHARS: Final = re.compile("[\U000e0000-\U000e007f]")
-_BIDI_CONTROLS: Final = re.compile("[‪-‮⁦-⁩]")
+TAG_CHARS: Final = re.compile("[\U000e0000-\U000e007f]")
+BIDI_CONTROLS: Final = re.compile("[‪-‮⁦-⁩]")
 # Zero-width / blank characters with no legitimate use in tool metadata.
 # U+200D (ZWJ) joins emoji, so it only counts next to an ASCII character.
-_ZERO_WIDTH: Final = re.compile(
+ZERO_WIDTH: Final = re.compile(
     "[᠎​‌⁠-⁤⁪-⁯ᅟᅠㅤﾠ\U000e0100-\U000e01ef]|(?<=[\x00-\x7f])‍|‍(?=[\x00-\x7f])|(?<!^)﻿"
 )
 _BASE64_RUN: Final = re.compile(r"[A-Za-z0-9+/=]+")
@@ -97,7 +97,7 @@ _BASE64_RUN: Final = re.compile(r"[A-Za-z0-9+/=]+")
 
 _I = re.IGNORECASE
 _W = r"\s{1,8}"
-_STRONG: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+STRONG_PHRASES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "hidden-markup",
         re.compile(
@@ -311,7 +311,7 @@ def _decoded_base64(blob: str) -> str | None:
 
 def _hidden_hits(where: str, text: str) -> list[_Hit]:
     hits: list[_Hit] = []
-    tags = list(_TAG_CHARS.finditer(text))
+    tags = list(TAG_CHARS.finditer(text))
     if tags:
         decoded = "".join(chr(ord(m.group()) - 0xE0000) for m in tags[:200])
         hits.append(
@@ -323,7 +323,7 @@ def _hidden_hits(where: str, text: str) -> list[_Hit]:
                 f"{len(tags)} Unicode tag character(s) spelling {decoded[:80]!r}",
             )
         )
-    bidi = _BIDI_CONTROLS.search(text)
+    bidi = BIDI_CONTROLS.search(text)
     if bidi:
         start = max(0, bidi.start() - 20)
         hits.append(
@@ -335,7 +335,7 @@ def _hidden_hits(where: str, text: str) -> list[_Hit]:
                 text[start : bidi.end() + 40],
             )
         )
-    zero = list(_ZERO_WIDTH.finditer(text))
+    zero = list(ZERO_WIDTH.finditer(text))
     if len(zero) >= 2:
         start = max(0, zero[0].start() - 20)
         hits.append(
@@ -379,7 +379,7 @@ def poisoning_signals(
     weak: dict[str, _Hit] = {}
     for where, text in view.texts:
         strong.extend(_hidden_hits(where, text))
-        for category, pattern in _STRONG:
+        for category, pattern in STRONG_PHRASES:
             match = pattern.search(text)
             if match:
                 strong.append(
@@ -644,7 +644,9 @@ def listed_tools(exchange: Exchange) -> list[Mapping[str, Any]]:
 
 
 def server_instructions(exchange: Exchange) -> str | None:
-    """``instructions`` of a successful ``initialize`` exchange (capped), else ``None``.
+    """``instructions`` of an ``initialize`` or ``server/discover`` answer (capped).
+
+    ``None`` for any other exchange, or when the server sent none.
 
     MCP servers may return free-text ``instructions`` that clients add to the
     model's context, so they are read like tool descriptions.
@@ -655,7 +657,7 @@ def server_instructions(exchange: Exchange) -> str | None:
         response is None
         or not 200 <= response.status < 300
         or not isinstance(body, JsonBody)
-        or jsonrpc_method(body.value) != "initialize"
+        or jsonrpc_method(body.value) not in ("initialize", "server/discover")
     ):
         return None
     assert isinstance(body.value, Mapping)

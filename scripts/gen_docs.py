@@ -896,6 +896,26 @@ RULES: tuple[Rule, ...] = (
         owasp=("LLM01:2025", "LLM03:2025"),
     ),
     Rule(
+        "mcp.tool-changed",
+        "mcp_tool_change",
+        "high or medium",
+        "certain",
+        "Only with `target.mcp_lock`: a tool's definition, or the server's "
+        "`instructions`, differ from the lock file. High when the change adds "
+        "instructions for the model or a high-impact capability, or changes a safety "
+        "annotation.",
+        owasp=("LLM03:2025",),
+    ),
+    Rule(
+        "mcp.tool-added",
+        "mcp_tool_change",
+        "medium or low",
+        "certain",
+        "Only with `target.mcp_lock`: a tool, or a whole server, is not in the lock "
+        "file. Medium when the tool has a high-impact capability or hidden instructions.",
+        owasp=("LLM03:2025",),
+    ),
+    Rule(
         "mcp.dangerous-capability",
         "mcp_dangerous_capability",
         "medium or low",
@@ -1024,6 +1044,8 @@ CATEGORY_TEXT: dict[str, str] = {
     "(`prompt_injection.*`, OWASP Top 10 for LLM Applications 2025).",
     "mcp": "MCP (Model Context Protocol) servers: authentication, tool poisoning and "
     "dangerous tools (`mcp.*`).",
+    "agent": "Instruction files, skills, hooks and MCP configs of coding agents "
+    "(`agent.*`), from [`chaos-kitten audit`](../guides/agent-files.md).",
 }
 
 _OPTION_RE = re.compile(r'options\.get\(\s*"([a-z_]+)"')
@@ -1185,6 +1207,19 @@ def build_rules() -> str:
             )
         )
 
+    from chaos_kitten.audit import RULES as AUDIT_RULES
+
+    audit_rows = [
+        (
+            code(rule.id),
+            rule.title,
+            rule.levels,
+            _join(rule.cwe),
+            _join([o.split(" ", 1)[0] for o in rule.owasp]),
+        )
+        for rule in AUDIT_RULES.values()
+    ]
+
     scope_lines = "\n".join(f"- {text}" for text in SCOPE_TEXT.values())
     body = f"""
 A **profile** is a YAML file that says what to send and where (payloads,
@@ -1250,6 +1285,13 @@ with "Default: no" runs only when you select it by id, category, check or tag
 Passive checks run on every response the scan receives (`scan.passive_checks`,
 on by default). They send no requests. Host-wide findings (headers, banner,
 cookies) are reported once per host, not once per endpoint.
+
+## Agent file rules
+
+`chaos-kitten audit` reads files instead of sending requests. It has rules of its
+own, see [Agent files](../guides/agent-files.md).
+
+{table(("Rule id", "Meaning", "Severity", "CWE", "OWASP"), audit_rows)}
 """
     return page(
         "Rules reference",
@@ -1800,6 +1842,7 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "id": "Scan id.",
             "name": "Optional scan name.",
+            "kind": "`scan`, or `audit` for a report of `chaos-kitten audit`, where `stats.endpoints` counts files.",
             "status": "Final status, see `ScanStatus`.",
             "target": "Base URL that was scanned.",
             "spec_source": "Path or URL of the spec, if one was used.",
@@ -1886,6 +1929,10 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             ),
             "location": "Where the parameter lives: `path`, `query`, `header`, `cookie`, `body`.",
             "payload": "The payload that triggered the finding, if any.",
+            "source": (
+                "File and line, see `SourceLocation`. Only findings of "
+                "`chaos-kitten audit` have one."
+            ),
             "evidence": "Proof, see `Evidence`.",
             "remediation": "How to fix it.",
             "references": "Links for further reading.",
@@ -1903,6 +1950,13 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
                 "`Acceptance`. It then does not count towards `--fail-on`."
             ),
             "endpoint": "Read-only: `METHOD /path`, or the path alone.",
+        },
+    ),
+    "SourceLocation": (
+        "The line of a file a finding is about.",
+        {
+            "file": "Path, relative to the directory the command ran in when inside it.",
+            "line": "Line number, from 1.",
         },
     ),
     "Acceptance": (

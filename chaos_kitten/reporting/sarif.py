@@ -4,8 +4,8 @@
   help, ``security-severity`` (GitHub's numeric severity), ``precision`` and
   CWE/OWASP tags.
 * ``results`` — one per finding with ``partialFingerprints`` (the stable
-  finding id, so GitHub tracks alerts across runs), a physical location in the
-  spec file when the spec is a local file, and a logical location naming the
+  finding id, so GitHub tracks alerts across runs), a physical location (the
+  line of an audited file, or the spec file when that is a local file), and a logical location naming the
   endpoint. With exchanges included, ``webRequest``/``webResponse`` carry
   (capped, credential-masked) evidence.
 """
@@ -300,7 +300,13 @@ def _result(
             }
         ]
     }
-    if artifact is not None:
+    source = _artifact_location(finding.source.file) if finding.source else None
+    if finding.source is not None and source is not None:
+        location["physicalLocation"] = {
+            "artifactLocation": source,
+            "region": {"startLine": finding.source.line},
+        }
+    elif artifact is not None:
         location["physicalLocation"] = {
             "artifactLocation": dict(artifact),
             "region": {"startLine": _locate(spec_lines, finding.method, finding.path)},

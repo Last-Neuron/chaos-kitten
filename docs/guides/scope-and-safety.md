@@ -189,10 +189,10 @@ silently skipped endpoint. At most 20 endpoints; paths start with a single
 
 All MCP traffic goes through the same executor as REST traffic, so scope,
 `exclude_paths`, the request budget, rate limits, redaction and the audit log
-apply to it. The handshake (`initialize`, `notifications/initialized`) and
-`tools/list` count against the budget like any request. `Mcp-Session-Id`
-values are redacted in reports and the audit log, and a PoC shows them as
-`$CHAOS_MCP_SESSION`.
+apply to it. The handshake (`initialize`, `notifications/initialized`, or
+`server/discover`) and `tools/list` count against the budget like any request.
+`Mcp-Session-Id` values are redacted in reports and the audit log, and a PoC
+shows them as `$CHAOS_MCP_SESSION`.
 
 Calling a tool can do anything the tool does, so in safe mode
 (`destructive_mode: false`, the default) the scanner calls a tool only when
@@ -222,8 +222,8 @@ Everything else fails closed:
 - a redirect that re-sends the body (307, 308, or a 301/302 of anything but
   `POST`) is checked again against its new URL, so it cannot carry a tool
   call to a server where the tool was never registered;
-- `initialize`, `notifications/initialized` and `tools/list` are never
-  blocked by this rule (the other safety rules still apply).
+- `initialize`, `notifications/initialized`, `server/discover` and
+  `tools/list` are never blocked by this rule (the other safety rules still apply).
 
 The tools the scan may call get injection payloads in their arguments only
 (`params.arguments.*`); the payloads are the same non-destructive ones as for

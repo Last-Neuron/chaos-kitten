@@ -66,6 +66,7 @@ What to scan, and where the API description comes from. Required.
 | `target.allow_remote_refs` | boolean | `false` | Resolve $refs that point at other hosts (off by default: SSRF risk). |   |
 | `target.headers` | map of string to string | `{}` | Extra headers sent with every request. |   |
 | `target.mcp_endpoints` | list of string | `[]` | Streamable HTTP MCP server endpoints to scan: paths on the target (e.g. /mcp) or absolute in-scope URLs. A scan may use only these. |   |
+| `target.mcp_lock` | string \| null | `null` | MCP lock file written by `chaos-kitten mcp-lock`. The scan reports tools that changed or appeared since it was approved. |   |
 
 ## `auth`
 
