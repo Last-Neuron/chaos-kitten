@@ -48,8 +48,9 @@ chaos-kitten scan --demo   # terminal 2
 ```
 
 > [!NOTE]
-> 1.0.0 is not on PyPI yet. Until it is, install from a clone:
+> 1.0.0 is not released yet. Until it is, install from a clone:
 > `git clone https://github.com/Last-Neuron/chaos-kitten && pip install "./chaos-kitten[demo]"`.
+> The `@v1` GitHub Action below arrives with the release.
 
 Half a minute later you have a report that opens in any browser, with nothing to
 sign up for:
@@ -128,8 +129,10 @@ The whole workflow, permissions included, is in
 [GitHub Actions](https://chaos-kitten.vercel.app/docs/guides/ci/github-actions/). There is a page for
 [GitLab, Jenkins and Azure](https://chaos-kitten.vercel.app/docs/guides/ci/gitlab-and-others/) too.
 
-**Limit:** a scanner cannot know who should own what. It reports what the second user
-could read, and you decide whether that was meant to be shared.
+**Limit:** an endpoint such as `/orders/{order_id}` is only tested when the spec has an
+example id that belongs to the first user. A scanner also cannot know who should own what,
+so keep your own ownership tests. [How to test for BOLA in CI](https://chaos-kitten.vercel.app/docs/guides/bola-in-ci/)
+has both, side by side.
 
 ## Scan an MCP server
 

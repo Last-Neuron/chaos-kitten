@@ -169,6 +169,41 @@ safe mode the scan calls only tools annotated read-only; see
 [MCP servers and LLM endpoints](mcp-and-llm.md) for the checks and
 [Scope and safety](scope-and-safety.md#mcp-servers) for the rules.
 
+### A worked example
+
+[`examples/bola_ci/`](../../examples/bola_ci/) is a small orders API where any
+signed-in user can open any order. Started with
+`chaos-kitten mcp -c chaos-kitten.yaml`, which holds two test users, an agent
+calls `scan_api` on it and reads this in the answer (shortened):
+
+```json
+{
+  "scan": {
+    "status": "completed",
+    "counts": { "critical": 0, "high": 1, "medium": 0, "low": 1, "info": 0 },
+    "top_findings": [
+      {
+        "rule_id": "bola.cross_user",
+        "severity": "high",
+        "confidence": "firm",
+        "untrusted_target_data": {
+          "title": "Broken object level authorization (cross-user access)",
+          "endpoint": "GET /orders/{order_id}",
+          "parameter": "order_id"
+        }
+      }
+    ]
+  }
+}
+```
+
+The fix is one condition in the handler: answer `404` when the order's owner is
+not the signed-in user. After a restart, the same call returns `"high": 0`.
+Without two users the ownership check cannot run like this, so set them up
+first: [How to test an API for BOLA in CI](bola-in-ci.md) shows how.
+
+### Tell your agent to do it
+
 To make your agent follow this loop, add instructions to the file it reads
 for every task: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex, Cursor and
 others, or `.github/copilot-instructions.md`. A ready-to-copy snippet is in
