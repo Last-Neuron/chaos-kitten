@@ -33,7 +33,9 @@ function tryBuildDashboard() {
   }
   try {
     const run = (cmd) => execSync(cmd, { cwd: dashboardDir, stdio: "inherit", env: process.env });
-    if (!existsSync(path.join(dashboardDir, "node_modules"))) {
+    // Vercel restores node_modules from the previous deployment, which may be
+    // incomplete or older than the lock file, so always install there.
+    if (process.env.VERCEL || !existsSync(path.join(dashboardDir, "node_modules", ".bin", "vite"))) {
       log("installing dashboard dependencies (npm ci)...");
       // Vercel builds with NODE_ENV=production, which makes npm leave out the
       // devDependencies, and Vite is one of them.
