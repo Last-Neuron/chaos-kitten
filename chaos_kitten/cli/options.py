@@ -119,6 +119,7 @@ class ScanOptions:
     target: str | None = None
     spec: str | None = None
     mcp_endpoints: list[str] = field(default_factory=list)
+    mcp_lock: Path | None = None
     profiles: list[str] = field(default_factory=list)
     exclude_profiles: list[str] = field(default_factory=list)
     intensity: Intensity | None = None
@@ -174,6 +175,8 @@ def build_overrides(opts: ScanOptions) -> dict[str, Any]:
     _set(tree, "target", "spec", opts.spec)
     if opts.mcp_endpoints:
         tree.setdefault("target", {})["mcp_endpoints"] = list(opts.mcp_endpoints)
+    if opts.mcp_lock is not None:
+        _set(tree, "target", "mcp_lock", str(opts.mcp_lock))
     if opts.headers:
         tree.setdefault("target", {})["headers"] = dict(
             parse_header(h) for h in opts.headers
@@ -362,6 +365,7 @@ def preflight(config: ChaosKittenConfig) -> None:
 
     * local spec, Postman environment, CA bundle and profile directories exist;
     * the report formats are renderable (``pdf`` needs the ``pdf`` extra);
+    * the MCP lock file is one;
     * TOTP login flows have ``pyotp`` (the ``mfa`` extra).
 
     Raises:
@@ -377,6 +381,10 @@ def preflight(config: ChaosKittenConfig) -> None:
     env_file = config.target.postman_environment
     if env_file and not is_url(env_file) and not Path(env_file).expanduser().is_file():
         raise SpecError(f"Postman environment file not found: {env_file}")
+    if config.target.mcp_lock:
+        from chaos_kitten.ingest.mcp_lock import load_lock
+
+        load_lock(config.target.mcp_lock)
     bundle = config.executor.ca_bundle
     if bundle and not Path(bundle).expanduser().is_file():
         raise ConfigError(

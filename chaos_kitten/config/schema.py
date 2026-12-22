@@ -103,6 +103,14 @@ class TargetConfig(_Section):
         ),
     )
 
+    mcp_lock: str | None = Field(
+        default=None,
+        description=(
+            "MCP lock file written by `chaos-kitten mcp-lock`. The scan reports tools "
+            "that changed or appeared since it was approved."
+        ),
+    )
+
     @field_validator("base_url")
     @classmethod
     def _valid_url(cls, v: str) -> str:
