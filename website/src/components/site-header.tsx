@@ -22,10 +22,10 @@ export function SiteHeader() {
           >
             v{VERSION}
           </Link>
-          <nav aria-label="Main" className="mx-auto hidden md:block">
+          <nav aria-label="Main" className="mx-auto hidden lg:block">
             <NavLinks links={PRIMARY_NAV} />
           </nav>
-          <div className="ml-auto flex items-center gap-1 md:ml-0">
+          <div className="ml-auto flex items-center gap-1 lg:ml-0">
             <a
               href={LINKS.repo}
               rel="noopener noreferrer"

@@ -2,14 +2,10 @@
 
 Active when ``$GITHUB_ACTIONS == "true"``:
 
-* one ``::error`` / ``::warning`` / ``::notice`` annotation per finding
-  (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
-  at the line of an audited file, or at the operation in the spec file when the
-  spec is a local file inside the workspace;
 * one ``::error`` / ``::warning`` / ``::notice`` annotation per finding that is
-  not accepted (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`, pointing
-  at the operation in the spec file when the spec is a local file inside the
-  workspace;
+  not accepted (critical/high, medium/low, info), at most :data:`MAX_ANNOTATIONS`,
+  pointing at the line of an audited file, or at the operation in the spec file
+  when the spec is a local file inside the workspace;
 * the Markdown report appended to ``$GITHUB_STEP_SUMMARY`` (unless
   ``--no-github-summary``).
 

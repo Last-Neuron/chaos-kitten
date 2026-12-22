@@ -53,6 +53,15 @@ def test_markdown_summary(result: ScanResult) -> None:
         assert secret not in md
 
 
+def test_markdown_tables_have_one_row_per_entry(result: ScanResult) -> None:
+    lines = md_of(result).splitlines()
+    for label in ("Target", "Endpoints", "Requests", "Scan ID"):
+        assert sum(ln.startswith(f"| **{label}** |") for ln in lines) == 1, label
+    header = next(i for i, ln in enumerate(lines) if ln.startswith("| # |"))
+    row = next(ln for ln in lines[header:] if ln.startswith("| 1 |"))
+    assert row.count(" | ") == lines[header].count(" | ")
+
+
 def test_markdown_prose_keeps_spacing_around_code(result: ScanResult) -> None:
     assert "The <code>host</code> field is passed to a shell." in md_of(result)
 

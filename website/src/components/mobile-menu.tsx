@@ -38,7 +38,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
       if (!panelRef.current?.contains(target) && !button?.contains(target)) setOpen(false);
     }
     function onResize() {
-      if (window.matchMedia("(min-width: 768px)").matches) setOpen(false);
+      if (window.matchMedia("(min-width: 1024px)").matches) setOpen(false);
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -51,7 +51,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
   }, [open]);
 
   return (
-    <div className="md:hidden">
+    <div className="lg:hidden">
       <button
         ref={buttonRef}
         type="button"
