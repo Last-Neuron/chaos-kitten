@@ -44,7 +44,7 @@ const TRUST = ["MIT licensed", "No account, no cloud", "Deterministic, works off
 /** The severity counts of the lab run shown in the terminal and the report screenshot below. */
 const SEVERITIES = [
   { label: "Critical", count: 4, tone: "bg-[#f79aa6]" },
-  { label: "High", count: 12, tone: "bg-[#fbbc8b]" },
+  { label: "High", count: 14, tone: "bg-[#fbbc8b]" },
   { label: "Medium", count: 5, tone: "bg-[#f6dd80]" },
   { label: "Low", count: 2, tone: "bg-[#afd0f6]" },
 ] as const;
