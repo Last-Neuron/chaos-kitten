@@ -74,6 +74,7 @@ Findings appear in GitHub code scanning and as pull request annotations, the rep
 - [Installation](https://chaos-kitten.vercel.app/docs/getting-started/installation/): pipx, pip, Docker, extras and `chaos-kitten doctor`
 - [Your first real scan](https://chaos-kitten.vercel.app/docs/getting-started/first-scan/): write a config for your own API, add credentials, set the scope and run a careful first scan
 - [Coding agents (MCP)](https://chaos-kitten.vercel.app/docs/guides/coding-agents/): `chaos-kitten mcp` in Claude Code, Cursor and VS Code, its tools and guard rails
+- [How to test an API for BOLA in CI](https://chaos-kitten.vercel.app/docs/guides/bola-in-ci/): two users, a pytest table, the same check as a scan, and a GitHub Actions workflow
 - [MCP servers and LLM endpoints](https://chaos-kitten.vercel.app/docs/guides/mcp-and-llm/): the agent-facing checks, their oracles, OWASP LLM Top 10 mapping and limits
 - [GitHub Actions](https://chaos-kitten.vercel.app/docs/guides/ci/github-actions/): inputs, outputs, SARIF and gating agent-authored pull requests
 - [Spec diff](https://chaos-kitten.vercel.app/docs/guides/ci/spec-diff/): security-aware comparison of two spec versions

@@ -78,12 +78,12 @@ up in GitHub code scanning.
 
 - It tests servers reached over **Streamable HTTP**. Servers that run as a local
   process (stdio) and the older HTTP with SSE transport are not supported.
-- It speaks the **2025-06-18** revision of the protocol. A server that accepts
-  only the newer 2026-07-28 revision cannot be scanned yet.
+- It speaks two revisions of the protocol, **2025-06-18** and **2026-07-28**. A
+  server that accepts neither cannot be scanned.
 - It tests **tools**, not MCP resources or prompts.
-- It does not read your source code, check packages, or list the MCP servers
-  installed on your laptop. A configuration scanner does that job, and the two
-  work well together.
+- It does not read your source code or check packages. The MCP servers set up in
+  a project's agent files are checked by a separate command,
+  [`chaos-kitten audit`](../../../docs/guides/agent-files.md).
 
 ## Next
 
