@@ -82,8 +82,8 @@ These steps need admin rights and are done once:
 
 - [ ] **PyPI Trusted Publishing.** On https://pypi.org/manage/account/publishing/ add a
       *pending publisher*: project `chaos-kitten`, owner `Last-Neuron`, repository
-      `chaos-kitten`, workflow `release.yml`, environment `pypi`. Do this before the first
-      release so nobody else can register the name.
+      `chaos-kitten`, workflow `release.yml`, environment `pypi`. This does not reserve
+      the name: PyPI gives it to whoever publishes first, so release soon after.
 - [ ] **TestPyPI Trusted Publishing.** Same on https://test.pypi.org with environment `testpypi`.
 - [ ] **npm Trusted Publishing.** npm can only trust a workflow for a package that exists,
       and a new trust setting expires unless it publishes within two days. So do this on
