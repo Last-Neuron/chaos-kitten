@@ -24,7 +24,7 @@ target:
 | OpenAPI | 2.0 (Swagger), 3.0, 3.1; JSON or YAML | Swagger 2.0 is converted to 3.x internally. |
 | Postman | Collection v2.0 and v2.1 | Optional environment file via `target.postman_environment`. |
 | GraphQL | SDL (`.graphql`, `.gql`, `.graphqls`, `.sdl`) or an introspection result (JSON) | Or live introspection with `target.graphql_endpoint`. |
-| MCP | Streamable HTTP servers, protocol `2025-06-18` | Listed live with `tools/list`; see [MCP servers](#mcp-servers). |
+| MCP | Streamable HTTP servers, with the `initialize` handshake or without it (protocol `2026-07-28`) | Listed live with `tools/list`; see [MCP servers](#mcp-servers). |
 
 With `spec_format: auto` the format is detected from the content: an
 `openapi`/`swagger` key, then the Postman schema marker, then an introspection

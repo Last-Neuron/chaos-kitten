@@ -10,7 +10,7 @@ Two things the REST API adds for MCP targets (``target.mcp_endpoints``):
   the way a scan's discovery phase does: through an
   :class:`~chaos_kitten.http.HttpExecutor` built from the request's scan
   configuration, so scope, safety, rate limit and a small request budget
-  apply, and only ``initialize``, ``notifications/initialized`` and
+  apply, and only the handshake (or ``server/discover``) and
   ``tools/list`` are ever sent (never ``tools/call``).
 """
 

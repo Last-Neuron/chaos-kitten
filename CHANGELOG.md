@@ -28,6 +28,9 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   environments, inherited auth), GraphQL (SDL, an introspection result or live
   introspection) and MCP servers over Streamable HTTP (`target.mcp_endpoints`, `--mcp`).
   With no spec and no MCP endpoints, well-known spec locations on the target are probed.
+- **MCP revision 2026-07-28**: servers without the `initialize` handshake and sessions
+  are scanned too. The client tries the handshake first and falls forward to
+  `server/discover`; requests then carry `_meta` and the mirrored `Mcp-*` headers.
 - **Active checks**: SQL injection (error-based and boolean-based; time-based only at
   `high` intensity), reflected and stored XSS, path traversal, OS command injection,
   SSTI, NoSQL injection, XXE, open redirect, SSRF (signature-based), missing

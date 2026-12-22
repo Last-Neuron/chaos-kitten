@@ -140,7 +140,10 @@ safety:
 | Dashboard and REST API | the **MCP servers** rows of New scan; `mcp_endpoints` in `POST /api/v1/scans` |
 
 The servers must use the **Streamable HTTP** transport: JSON-RPC 2.0 sent with
-`POST`, answered as JSON or as a Server-Sent Events stream.
+`POST`, answered as JSON or as a Server-Sent Events stream. Both generations of
+the protocol work, with nothing to configure: servers with the `initialize`
+handshake (revisions up to `2025-11-25`) and servers that dropped it
+(`2026-07-28` and later).
 
 **With or without a spec.** MCP servers can be scanned on their own. When
 `target.spec` (or `target.graphql_endpoint`) is set, the tools are added to
@@ -160,10 +163,16 @@ All MCP traffic goes through the scan's HTTP client, so scope,
 `exclude_paths`, the request budget, rate limits, redaction and the audit log
 apply to it.
 
-1. **Handshake**: `initialize` (protocol `2025-06-18`), then
+1. **Handshake**: `initialize` (asking for protocol `2025-06-18`), then
    `notifications/initialized`. The `Mcp-Session-Id` the server returns is
    sent on later requests and redacted everywhere (`$CHAOS_MCP_SESSION` in a
    `curl` PoC). An expired session is re-initialized.
+   A server that rejects `initialize` gets one `server/discover` request
+   instead. If it supports `2026-07-28`, there is no session: every later
+   request states the protocol version in `params._meta` and mirrors the
+   method, the tool name and any `x-mcp-header` argument in the `Mcp-Method`,
+   `Mcp-Name` and `Mcp-Param-*` headers. Payloads that are not plain ASCII are
+   Base64-encoded there, so they cannot split a header.
 2. **Listing**: `tools/list`, following `nextCursor` up to 500 tools.
 3. **Anonymous listing**: the same handshake and listing once more without
    credentials, for `mcp.auth-missing`. No tool is called.

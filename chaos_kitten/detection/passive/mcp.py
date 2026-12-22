@@ -28,8 +28,8 @@ discovery listing, baselines of the MCP endpoint, the anonymous probe of
     mentions of files or deletion. Evidence carries each matched snippet with
     its field and offsets, hidden characters shown as ``<U+XXXX>``.
 
-    The server ``instructions`` of an ``initialize`` response are read the
-    same way (``parameter`` = ``"instructions"``, on the endpoint itself),
+    The server ``instructions`` of an ``initialize`` or ``server/discover``
+    answer are read the same way (``parameter`` = ``"instructions"``, on the endpoint itself),
     except that directives to the model ("before using this tool", "you must
     first") are what instructions are for and do not count as a signal.
 
@@ -644,7 +644,9 @@ def listed_tools(exchange: Exchange) -> list[Mapping[str, Any]]:
 
 
 def server_instructions(exchange: Exchange) -> str | None:
-    """``instructions`` of a successful ``initialize`` exchange (capped), else ``None``.
+    """``instructions`` of an ``initialize`` or ``server/discover`` answer (capped).
+
+    ``None`` for any other exchange, or when the server sent none.
 
     MCP servers may return free-text ``instructions`` that clients add to the
     model's context, so they are read like tool descriptions.
@@ -655,7 +657,7 @@ def server_instructions(exchange: Exchange) -> str | None:
         response is None
         or not 200 <= response.status < 300
         or not isinstance(body, JsonBody)
-        or jsonrpc_method(body.value) != "initialize"
+        or jsonrpc_method(body.value) not in ("initialize", "server/discover")
     ):
         return None
     assert isinstance(body.value, Mapping)
