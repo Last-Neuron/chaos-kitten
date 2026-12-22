@@ -59,8 +59,8 @@ export function ExchangeViewer({
         setPretty((p) => !p);
       }}
       className={cn(
-        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-surface-3 hover:text-fg",
-        pretty ? "text-brand-strong" : "text-muted",
+        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption-1-regular font-medium transition-colors hover:bg-surface-3 hover:text-fg",
+        pretty ? "text-fg" : "text-muted",
       )}
       title="Pretty-print JSON bodies (and JSON in Server-Sent Events)"
     >
@@ -71,8 +71,8 @@ export function ExchangeViewer({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-[13px] font-semibold text-fg">{title}</h4>
-        <span className="min-w-0 truncate font-mono text-xs text-subtle">{exchangeLabel(exchange)}</span>
+        <h4 className="text-body-2-regular font-semibold text-fg">{title}</h4>
+        <span className="min-w-0 truncate font-mono text-caption-1-regular text-subtle">{exchangeLabel(exchange)}</span>
         {rpc ? (
           <Badge tone="brand" mono title="JSON-RPC method (Model Context Protocol)">
             {rpc.method}
@@ -90,7 +90,7 @@ export function ExchangeViewer({
               <Badge tone={statusTone(res.status)} mono>
                 {res.status} {res.reason}
               </Badge>
-              <span className="inline-flex items-center gap-1 text-xs text-subtle tabular-nums">
+              <span className="inline-flex items-center gap-1 text-caption-1-regular text-subtle tabular-nums">
                 <Clock className="size-3" aria-hidden />
                 {Math.round(res.elapsed_ms)} ms · {formatBytes(res.body_size)}
               </span>
@@ -133,11 +133,11 @@ export function ExchangeViewer({
       {res ? (
         <CodeBlock label="Response" code={formatResponse(res, { pretty })} highlight={highlight} maxHeight="22rem" copyLabel="Copy response" />
       ) : (
-        <div className="flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/8 px-3.5 py-3 text-sm">
+        <div className="flex items-start gap-2 rounded-xl bg-warn/8 px-3.5 py-3 text-body-regular">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
           <div>
             <p className="font-medium">{ERROR_LABELS[exchange.error_kind] ?? "No response"}</p>
-            {exchange.error ? <p className="mt-0.5 text-[13px] text-muted">{exchange.error}</p> : null}
+            {exchange.error ? <p className="mt-0.5 text-body-2-regular text-muted">{exchange.error}</p> : null}
           </div>
         </div>
       )}
@@ -149,7 +149,7 @@ export function ExchangeViewer({
             onClick={() => {
               setShowBaseline((v) => !v);
             }}
-            className="text-[13px] font-medium text-brand-strong hover:underline"
+            className="link text-body-2-regular"
           >
             {showBaseline ? "Hide" : "Compare with"} the benign baseline response ({baseline.response.status})
           </button>

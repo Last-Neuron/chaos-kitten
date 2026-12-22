@@ -45,11 +45,12 @@ logger = logging.getLogger(__name__)
 #: ``script-src`` also allows exactly the HTML report's inline script (by
 #: hash): the dashboard opens a report in an ``about:blank`` pop-up whose
 #: sandboxed ``srcdoc`` frame inherits this policy, on top of the report's own
-#: ``<meta>`` policy. Any other inline script stays blocked.
+#: ``<meta>`` policy. Any other inline script stays blocked. ``font-src`` allows
+#: ``data:`` for the same reason: the report carries its typeface inside.
 CONTENT_SECURITY_POLICY: Final = (
     "default-src 'self'; "
     f"script-src 'self' 'sha256-{report_script_digest()}'; "
-    "img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
     "form-action 'self'; object-src 'none'"
 )

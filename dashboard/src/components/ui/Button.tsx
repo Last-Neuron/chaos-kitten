@@ -1,6 +1,7 @@
-import { LoaderCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Link, type LinkProps } from "react-router";
+
+import { SpinnerGlyph } from "@/components/base/spinner/spinner";
 
 import { buttonClasses, type ButtonSize, type ButtonVariant } from "./styles";
 
@@ -20,7 +21,7 @@ export function Button({ variant, size, loading = false, icon, className, childr
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden /> : icon}
+      {loading ? <SpinnerGlyph size="sm" className="text-current" /> : icon}
       {children}
     </button>
   );

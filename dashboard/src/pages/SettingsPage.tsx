@@ -24,10 +24,10 @@ import { DOCS_URL, IS_MOCK, ISSUES_URL, OWASP_API_TOP10_URL, REPO_URL, WEBSITE_U
 function Row({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
     <div className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
-      <dt className="text-[13px] text-subtle">{label}</dt>
-      <dd className="min-w-0 text-sm">
+      <dt className="text-body-2-regular text-subtle">{label}</dt>
+      <dd className="min-w-0 text-body-regular">
         {children}
-        {hint ? <div className="mt-1 text-[12.5px] text-subtle">{hint}</div> : null}
+        {hint ? <div className="mt-1 text-body-2-regular text-subtle">{hint}</div> : null}
       </dd>
     </div>
   );
@@ -35,11 +35,11 @@ function Row({ label, children, hint }: { label: string; children: ReactNode; hi
 
 function YesNo({ ok, yes = "Available", no = "Not installed" }: { ok: boolean; yes?: string; no?: string }) {
   return ok ? (
-    <span className="inline-flex items-center gap-1.5 text-sm text-ok">
+    <span className="inline-flex items-center gap-1.5 text-body-regular text-ok">
       <CheckCircle2 className="size-4" aria-hidden /> {yes}
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1.5 text-sm text-subtle">
+    <span className="inline-flex items-center gap-1.5 text-body-regular text-subtle">
       <CircleSlash className="size-4" aria-hidden /> {no}
     </span>
   );
@@ -65,7 +65,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings & about" description="What this server can do, how it is secured, and where to learn more." />
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
         <Card aria-labelledby="server-title">
           <CardHeader id="server-title" icon={<Server className="size-4" aria-hidden />} title="Server" description={IS_MOCK ? "In-browser demo backend — nothing leaves this tab." : "chaos-kitten serve"} />
           <CardBody>
@@ -91,12 +91,12 @@ export function SettingsPage() {
                 <Row label="Data directory" hint="Scans, events, audit logs and reports live here. Override with --data-dir or $CHAOS_KITTEN_HOME.">
                   <span className="inline-flex max-w-full items-center gap-1">
                     <FolderOpen className="size-4 shrink-0 text-subtle" aria-hidden />
-                    <code className="truncate font-mono text-[13px]">{info.data.data_dir}</code>
+                    <code className="truncate font-mono text-body-2-regular">{info.data.data_dir}</code>
                     <CopyButton text={info.data.data_dir} label="Copy data directory" />
                   </span>
                 </Row>
                 <Row label="API endpoint">
-                  <code className="font-mono text-[13px]">{IS_MOCK ? "mock://chaos-kitten/api/v1" : `${window.location.origin}/api/v1`}</code>
+                  <code className="font-mono text-body-2-regular">{IS_MOCK ? "mock://chaos-kitten/api/v1" : `${window.location.origin}/api/v1`}</code>
                 </Row>
                 <Row label="Attack profiles">{info.data.profiles} loaded</Row>
               </dl>
@@ -139,7 +139,7 @@ export function SettingsPage() {
                 </div>
               </Row>
             </dl>
-            <p className="mt-3 text-[12.5px] text-subtle">
+            <p className="mt-3 text-body-2-regular text-subtle">
               <code className="font-mono text-muted">chaos-kitten serve</code> prints a link ending in{" "}
               <code className="font-mono text-muted">#token=…</code>: the fragment never reaches the server or its logs, and the dashboard removes it
               from the address bar. <code className="font-mono text-muted">--no-token</code> is only accepted on a loopback address.
@@ -183,14 +183,14 @@ export function SettingsPage() {
             {EXTRAS.map((x) => (
               <li key={x.key} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{x.label}</p>
-                  <p className="text-[12.5px] text-subtle">{x.what}</p>
+                  <p className="text-body-regular font-medium">{x.label}</p>
+                  <p className="text-body-2-regular text-subtle">{x.what}</p>
                 </div>
                 {info.data?.extras[x.key] ? (
                   <YesNo ok />
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-code px-2 py-1 ring-1 ring-line">
-                    <code className="font-mono text-xs text-muted">{x.install}</code>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-surface-2 px-2 py-1">
+                    <code className="font-mono text-caption-1-regular text-muted">{x.install}</code>
                     <CopyButton text={x.install} label={`Copy install command for ${x.label}`} />
                   </span>
                 )}
@@ -211,23 +211,23 @@ export function SettingsPage() {
                 { value: "light", label: "Light", icon: <Sun className="size-4" aria-hidden /> },
               ]}
             />
-            <p className="mt-3 text-[12.5px] text-subtle">Animations follow your system’s reduced-motion setting.</p>
+            <p className="mt-3 text-body-2-regular text-subtle">Animations follow your system’s reduced-motion setting.</p>
           </CardBody>
         </Card>
 
-        <Card aria-labelledby="about-title" className="glow">
+        <Card aria-labelledby="about-title">
           <CardBody className="pt-5">
             <div className="flex items-center gap-4">
-              <LogoMark size={64} />
+              <LogoMark size={56} />
               <div>
                 <h2 id="about-title">
                   <Wordmark size="lg" />
                 </h2>
-                <p className="mt-1 text-[13px] text-muted">Open-source API security scanner · MIT licensed</p>
+                <p className="mt-1 text-body-2-regular text-muted">Open-source API security scanner · MIT licensed</p>
               </div>
             </div>
-            <p className="mt-4 text-sm text-muted">
-              Knocks every vase off your API’s shelf — safely. Strict scope, non-destructive by default, every request audited.
+            <p className="mt-4 text-body-regular text-muted">
+              Knocks every vase off your API’s shelf, safely: strict scope, nothing destructive by default, every request in the audit log.
             </p>
             <ul className="mt-4 grid gap-2 sm:grid-cols-2">
               {[
@@ -235,14 +235,14 @@ export function SettingsPage() {
                 { href: REPO_URL, label: "GitHub repository", icon: <GithubIcon className="size-4" /> },
                 { href: ISSUES_URL, label: "Report an issue", icon: <Bug className="size-4" aria-hidden /> },
                 { href: OWASP_API_TOP10_URL, label: "OWASP API Top 10 (2023)", icon: <BookOpen className="size-4" aria-hidden /> },
-                { href: WEBSITE_URL, label: "Website", icon: <LogoMark size={16} glow={false} /> },
+                { href: WEBSITE_URL, label: "Website", icon: <LogoMark size={16} /> },
               ].map((l) => (
                 <li key={l.href}>
                   <a
                     href={l.href}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-medium text-muted transition-colors hover:border-line-strong hover:text-fg"
+                    className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-body-regular font-medium text-muted transition-colors hover:border-line-strong hover:text-fg"
                   >
                     {l.icon}
                     {l.label}

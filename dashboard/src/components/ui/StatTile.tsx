@@ -2,52 +2,32 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 
-/**
- * A headline number. Optional `accent` is a CSS colour for the left rule;
- * when `onClick` is given the whole tile is a toggle button (e.g. filter).
- */
+const TONES = { sky: "bg-tile-sky", mint: "bg-tile-mint", lemon: "bg-tile-lemon", coral: "bg-tile-coral" } as const;
+
+/** A headline number on a solid tile. */
 export function StatTile({
   label,
   value,
   sublabel,
   icon,
-  accent,
-  onClick,
-  pressed,
+  tone,
   className,
 }: {
   label: string;
   value: ReactNode;
   sublabel?: ReactNode;
   icon?: ReactNode;
-  accent?: string;
-  onClick?: () => void;
-  pressed?: boolean;
+  tone: keyof typeof TONES;
   className?: string;
 }) {
-  const body = (
-    <>
-      {accent ? <span aria-hidden className="absolute inset-y-3 left-0 w-[3px] rounded-r-full" style={{ background: accent }} /> : null}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12.5px] font-medium text-muted">{label}</span>
-        {icon ? <span className="text-subtle">{icon}</span> : null}
+  return (
+    <div className={cn("tile flex min-h-[132px] min-w-0 flex-col px-4 py-4 sm:px-5", TONES[tone], className)}>
+      <div className="flex items-center gap-2 text-body-semibold">
+        {icon}
+        {label}
       </div>
-      <div className="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{value}</div>
-      {sublabel ? <div className="mt-1.5 text-xs text-subtle">{sublabel}</div> : null}
-    </>
+      <div className="mt-1 text-[38px] leading-tight font-semibold tracking-[-0.02em] tabular-nums">{value}</div>
+      {sublabel ? <div className="mt-auto pt-1 text-body-2-medium text-muted">{sublabel}</div> : null}
+    </div>
   );
-  const base = cn("card relative block overflow-hidden px-4 py-3.5 text-left", className);
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={pressed}
-        className={cn(base, "transition-colors hover:border-line-strong", pressed && "border-brand ring-1 ring-brand/50")}
-      >
-        {body}
-      </button>
-    );
-  }
-  return <div className={base}>{body}</div>;
 }

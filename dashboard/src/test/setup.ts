@@ -20,6 +20,16 @@ if (typeof window.matchMedia !== "function") {
       }) as unknown as MediaQueryList,
   });
 }
+// React Aria Components measure tab lists and segmented controls.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  },
+);
+Element.prototype.getAnimations = vi.fn(() => []);
 window.scrollTo = vi.fn();
 Element.prototype.scrollIntoView = vi.fn();
 

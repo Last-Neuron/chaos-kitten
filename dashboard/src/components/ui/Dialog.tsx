@@ -1,9 +1,7 @@
-import { X } from "lucide-react";
-import { useId, useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import type { ReactNode } from "react";
 
-import { cn } from "../../lib/cn";
-import { useModal } from "./focus";
+import { CloseButton } from "@/components/base/buttons/close-button";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 
 interface DialogProps {
   open: boolean;
@@ -17,54 +15,25 @@ interface DialogProps {
   role?: "dialog" | "alertdialog";
 }
 
+/** BoardUI Modal, controlled: focus is trapped, returns on close, and Escape closes it. */
 export function Dialog({ open, onClose, title, description, children, footer, icon, size = "md", role = "dialog" }: DialogProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  const descId = useId();
-  useModal(ref, open, onClose);
-  if (!open) return null;
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-      <div className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
-      <div
-        ref={ref}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descId : undefined}
-        tabIndex={-1}
-        className={cn(
-          "card relative w-full animate-pop-in outline-none",
-          size === "sm" && "max-w-md",
-          size === "md" && "max-w-lg",
-          size === "lg" && "max-w-2xl",
-        )}
-      >
-        <div className="flex items-start gap-3 px-5 pt-5">
-          {icon ? <div className="mt-0.5">{icon}</div> : null}
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-base font-semibold tracking-tight">
-              {title}
-            </h2>
-            {description ? (
-              <div id={descId} className="mt-1 text-sm text-muted">
-                {description}
-              </div>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="-mt-1 -mr-1 rounded-lg p-1.5 text-subtle hover:bg-surface-2 hover:text-fg"
-            aria-label="Close dialog"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        </div>
-        {children ? <div className="px-5 pt-4">{children}</div> : null}
-        <div className="flex flex-wrap justify-end gap-2 px-5 pt-5 pb-5">{footer}</div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Modal
+      isOpen={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      // A confirmation asks for an answer: a press outside does not dismiss it.
+      isDismissable={role === "dialog"}
+      role={role}
+      size={size}
+      className="rounded-[28px]"
+    >
+      {icon ? <div className="px-4 pb-1">{icon}</div> : null}
+      <ModalHeader title={title} description={description} showCloseButton={false} className="pr-12" />
+      <CloseButton size="sm" aria-label="Close dialog" onClick={onClose} className="absolute top-4 right-4" />
+      {children ? <ModalBody>{children}</ModalBody> : null}
+      {footer ? <ModalFooter>{footer}</ModalFooter> : null}
+    </Modal>
   );
 }

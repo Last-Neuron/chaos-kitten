@@ -1,4 +1,7 @@
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { RadioButton, RadioField } from "react-aria-components";
+
+import { RadioDot, RadioGroup } from "@/components/base/radio/radio";
 
 import { cn } from "../../lib/cn";
 
@@ -6,10 +9,9 @@ export interface RadioCardOption<T extends string> {
   value: T;
   label: string;
   description: ReactNode;
-  icon?: ReactNode;
 }
 
-/** A radio group rendered as selectable cards (native radios: arrow keys work). */
+/** A radio group rendered as selectable cards (arrow keys move the choice). */
 export function RadioCards<T extends string>({
   options,
   value,
@@ -23,46 +25,38 @@ export function RadioCards<T extends string>({
   label: string;
   className?: string;
 }) {
-  const name = useId();
   return (
-    <fieldset className={className}>
-      <legend className="sr-only">{label}</legend>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {options.map((o) => {
-          const checked = o.value === value;
-          return (
-            <label
-              key={o.value}
-              className={cn(
-                "relative flex cursor-pointer flex-col rounded-xl border p-3.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
-                checked ? "border-brand bg-brand/10 ring-1 ring-brand/40" : "border-line-strong hover:border-subtle",
-              )}
-            >
-              <input
-                type="radio"
-                name={name}
-                value={o.value}
-                checked={checked}
-                onChange={() => {
-                  onChange(o.value);
-                }}
-                className="sr-only"
-              />
-              <span className="flex items-center gap-2 text-sm font-semibold">
-                {o.icon}
-                {o.label}
-                <span
-                  aria-hidden
-                  className={cn("ml-auto grid size-4 place-items-center rounded-full border", checked ? "border-brand" : "border-line-strong")}
-                >
-                  {checked ? <span className="size-2 rounded-full bg-brand" /> : null}
+    <RadioGroup
+      aria-label={label}
+      value={value}
+      onChange={(next) => {
+        const option = options.find((o) => o.value === next);
+        if (option) onChange(option.value);
+      }}
+      className={cn("grid gap-3 sm:grid-cols-3", className)}
+    >
+      {options.map((o) => (
+        <RadioField key={o.value} value={o.value} className="flex">
+          <RadioButton
+            className={({ isSelected }) =>
+              cn(
+                "flex flex-1 cursor-pointer flex-col rounded-[18px] border p-4 transition-colors",
+                isSelected ? "border-fg bg-surface" : "border-line-strong hover:bg-surface-2",
+              )
+            }
+          >
+            {({ isSelected, isFocusVisible }) => (
+              <>
+                <span className="flex items-center justify-between gap-2 text-body-semibold text-fg">
+                  {o.label}
+                  <RadioDot size="md" selected={isSelected} focusVisible={isFocusVisible} />
                 </span>
-              </span>
-              <span className="mt-1 text-[12.5px] text-muted">{o.description}</span>
-            </label>
-          );
-        })}
-      </div>
-    </fieldset>
+                <span className="mt-1 text-body-2-regular text-muted">{o.description}</span>
+              </>
+            )}
+          </RadioButton>
+        </RadioField>
+      ))}
+    </RadioGroup>
   );
 }

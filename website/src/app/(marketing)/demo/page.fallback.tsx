@@ -27,7 +27,7 @@ export default function DemoFallbackPage() {
       />
       <div className="container-page grid grid-cols-1 gap-6 py-14 lg:grid-cols-2">
         <div className="card p-7">
-          <span className="flex size-11 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand-strong">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-surface-2 text-fg">
             <LayoutDashboard className="size-5" aria-hidden="true" />
           </span>
           <h2 className="mt-5 text-xl font-semibold text-fg">Run the dashboard locally</h2>

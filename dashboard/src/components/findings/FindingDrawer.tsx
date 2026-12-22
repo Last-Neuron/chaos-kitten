@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, Microscope, ShieldCheck, SquareTerminal, Wrench } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
+import { Kbd } from "@/components/base/kbd/kbd";
+
 import { useApi } from "../../api/apiContext";
 import type { Finding } from "../../api/types";
 import { curlFromExchange } from "../../lib/curl";
@@ -25,8 +27,8 @@ function Section({ title, icon, children, aside }: { title: string; icon: ReactN
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
-        <span className="text-brand-strong">{icon}</span>
-        <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
+        <span className="text-subtle">{icon}</span>
+        <h3 className="text-headline-semibold">{title}</h3>
         {aside ? <div className="ml-auto">{aside}</div> : null}
       </div>
       {children}
@@ -93,7 +95,7 @@ export function FindingDrawer({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <FindingLocation finding={full} className="min-w-0" />
           {full.parameter && full.parameter !== tool ? (
-            <span className="text-xs text-subtle">
+            <span className="text-caption-1-regular text-subtle">
               <ParameterLabel finding={full} fallbackLocation="param" />
             </span>
           ) : null}
@@ -102,7 +104,7 @@ export function FindingDrawer({
       header={
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <SeverityBadge severity={full.severity} size="md" />
-          <span className="rounded-md bg-surface-2 px-2 py-1 ring-1 ring-line ring-inset">
+          <span className="rounded-md bg-surface-2 px-1.5 py-1">
             <ConfidenceBadge confidence={full.confidence} />
           </span>
           <Badge size="md">{categoryLabel(full.category)}</Badge>
@@ -120,11 +122,11 @@ export function FindingDrawer({
             Previous
           </Button>
           {position ? (
-            <span className="text-xs text-subtle tabular-nums">
+            <span className="text-caption-1-regular text-subtle tabular-nums">
               {position.index + 1} of {position.total}
               <span className="hidden sm:inline">
                 {" "}
-                · <kbd className="font-mono">[</kbd> <kbd className="font-mono">]</kbd> to step
+                · <Kbd>[</Kbd> <Kbd>]</Kbd> to step
               </span>
             </span>
           ) : null}
@@ -142,15 +144,15 @@ export function FindingDrawer({
         ) : null}
 
         <Section title="Evidence" icon={<ShieldCheck className="size-4" aria-hidden />}>
-          <div className="rounded-xl border border-line bg-surface-2/60 px-4 py-3">
+          <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
             <RichText text={full.evidence.summary} />
             {full.evidence.matched.length > 0 ? (
               <div className="mt-3">
-                <p className="mb-1.5 text-xs font-medium text-subtle">Matched</p>
+                <p className="mb-1.5 text-caption-1-regular font-medium text-subtle">Matched</p>
                 <ul className="flex flex-wrap gap-1.5">
                   {full.evidence.matched.map((m) => (
                     <li key={m}>
-                      <mark className="rounded-md bg-sev-medium/25 px-1.5 py-0.5 font-mono text-[12px] break-all text-fg ring-1 ring-sev-medium/50">
+                      <mark className="rounded-md bg-sev-medium-bg px-1.5 py-0.5 font-mono text-caption-1-regular break-all text-sev-medium-fg">
                         {m}
                       </mark>
                     </li>
@@ -160,9 +162,9 @@ export function FindingDrawer({
             ) : null}
             {full.payload ? (
               <div className="mt-3">
-                <p className="mb-1.5 text-xs font-medium text-subtle">Payload</p>
+                <p className="mb-1.5 text-caption-1-regular font-medium text-subtle">Payload</p>
                 <div className="flex items-start gap-2">
-                  <code className="min-w-0 flex-1 rounded-md bg-code px-2 py-1 font-mono text-[12px] break-all ring-1 ring-line">{full.payload}</code>
+                  <code className="min-w-0 flex-1 rounded-md bg-code px-2 py-1 font-mono text-caption-1-regular break-all">{full.payload}</code>
                   <CopyButton text={full.payload} label="Copy payload" />
                 </div>
               </div>
@@ -189,12 +191,12 @@ export function FindingDrawer({
         {poc ? (
           <Section title="Proof of concept" icon={<SquareTerminal className="size-4" aria-hidden />}>
             <CodeBlock code={poc} label="curl" copyLabel="Copy curl" maxHeight="12rem" />
-            <p className="text-xs text-subtle">
+            <p className="text-caption-1-regular text-subtle">
               Credentials are replaced by environment-variable placeholders such as <code className="font-mono">$CHAOS_TOKEN</code>. Only run this
               against systems you are authorised to test.
             </p>
             {mcp ? (
-              <p className="text-xs text-subtle">
+              <p className="text-caption-1-regular text-subtle">
                 MCP servers hand out a session on <code className="font-mono">initialize</code>: send that request first and put the{" "}
                 <code className="font-mono">Mcp-Session-Id</code> it returns in the header of this one.
               </p>
@@ -204,7 +206,7 @@ export function FindingDrawer({
 
         {full.remediation ? (
           <Section title="How to fix it" icon={<Wrench className="size-4" aria-hidden />}>
-            <div className="rounded-xl border border-ok/25 bg-ok/6 px-4 py-3">
+            <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
               <RichText text={full.remediation} />
             </div>
           </Section>
@@ -212,10 +214,10 @@ export function FindingDrawer({
 
         {full.references.length > 0 ? (
           <Section title="References" icon={<BookOpen className="size-4" aria-hidden />}>
-            <ul className="space-y-1.5 text-sm">
+            <ul className="space-y-1.5 text-body-regular">
               {full.references.map((r) => (
                 <li key={r}>
-                  <a href={r} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 break-all text-brand-strong hover:underline">
+                  <a href={r} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 break-all link">
                     {r}
                     <ExternalLink className="size-3 shrink-0" aria-hidden />
                   </a>
@@ -225,7 +227,7 @@ export function FindingDrawer({
           </Section>
         ) : null}
 
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-xl border border-line px-4 py-3.5 text-[13px] sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-line pt-5 text-body-2-regular sm:grid-cols-2">
           <Meta label="Rule">{full.rule_id}</Meta>
           <Meta label="Profile">{full.profile_id ?? "passive check"}</Meta>
           <Meta label="Detected">{formatDateTime(full.detected_at)}</Meta>
@@ -241,8 +243,8 @@ export function FindingDrawer({
 function Meta({ label, children, copy }: { label: string; children: ReactNode; copy?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-subtle">{label}</dt>
-      <dd className="mt-0.5 flex items-center gap-1 font-mono text-[12.5px] break-all text-fg/90">
+      <dt className="text-caption-1-regular text-subtle">{label}</dt>
+      <dd className="mt-0.5 flex items-center gap-1 font-mono text-body-2-regular break-all text-fg/90">
         {children}
         {copy ? <CopyButton text={copy} label={`Copy ${label.toLowerCase()}`} className="-my-1" /> : null}
       </dd>

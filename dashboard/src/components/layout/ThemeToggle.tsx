@@ -2,6 +2,7 @@ import { Moon, Sun } from "lucide-react";
 
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/cn";
+import { buttonClasses } from "../ui/styles";
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, toggle } = useTheme();
@@ -10,7 +11,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     <button
       type="button"
       onClick={toggle}
-      className={cn("rounded-lg p-2 text-muted transition-colors hover:bg-surface-2 hover:text-fg", className)}
+      className={buttonClasses("ghost", "icon-sm", cn("text-muted hover:text-fg", className))}
       aria-label={`Switch to ${next} mode`}
       title={`Switch to ${next} mode`}
     >

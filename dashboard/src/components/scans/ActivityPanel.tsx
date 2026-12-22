@@ -17,7 +17,7 @@ const KIND_ICONS: Record<ActivityKind, { icon: LucideIcon; className: string }> 
   warning: { icon: TriangleAlert, className: "text-warn" },
   error: { icon: CircleX, className: "text-danger" },
   finding: { icon: CircleAlert, className: "" },
-  phase: { icon: Flag, className: "text-brand-strong" },
+  phase: { icon: Flag, className: "text-fg" },
   progress: { icon: Signal, className: "text-subtle" },
   success: { icon: CircleCheck, className: "text-ok" },
 };
@@ -60,7 +60,7 @@ export function ActivityPanel({
           ]}
         />
         <Switch checked={showProgress} onChange={setShowProgress} label="Progress ticks" />
-        <div className="text-[13px] text-subtle md:ml-auto">
+        <div className="text-body-2-regular text-subtle md:ml-auto">
           {live ? (
             connection === "open" ? (
               <span className="inline-flex items-center gap-1.5 text-ok">
@@ -96,20 +96,20 @@ export function ActivityPanel({
           aria-live={live ? "polite" : "off"}
           aria-label="Scan activity"
         >
-          <ol className="divide-y divide-line/70">
+          <ol className="divide-y divide-line">
             {items.map((item) => {
               const meta = KIND_ICONS[item.kind];
               const Icon = meta.icon;
               const sev = item.severity ? SEVERITY_META[item.severity] : null;
               const findingId = item.findingId;
               return (
-                <li key={item.seq} className="flex items-start gap-3 px-5 py-2.5 text-[13px]">
-                  <time dateTime={item.ts} className="w-16 shrink-0 pt-px font-mono text-xs text-subtle tabular-nums">
+                <li key={item.seq} className="flex items-start gap-3 px-5 py-2.5 text-body-2-regular">
+                  <time dateTime={item.ts} className="w-16 shrink-0 pt-px font-mono text-caption-1-regular text-subtle tabular-nums">
                     {formatTime(item.ts)}
                   </time>
                   <Icon className={cn("mt-0.5 size-4 shrink-0", meta.className)} style={sev ? { color: sev.color } : undefined} aria-hidden />
                   <div className="min-w-0 flex-1">
-                    {sev ? <span className="mr-1.5 text-xs font-semibold" style={{ color: sev.color }}>{sev.label}</span> : null}
+                    {sev ? <span className="mr-1.5 text-caption-1-regular font-semibold">{sev.label}</span> : null}
                     {findingId ? (
                       <button type="button" onClick={() => { onOpenFinding(findingId); }} className="text-left font-medium text-fg hover:underline">
                         {item.message}
@@ -117,7 +117,7 @@ export function ActivityPanel({
                     ) : (
                       <span className={cn(item.kind === "progress" ? "text-muted" : "text-fg/90", item.kind === "phase" && "font-medium")}>{item.message}</span>
                     )}
-                    {item.detail ? <span className="ml-2 font-mono text-xs break-all text-subtle">{item.detail}</span> : null}
+                    {item.detail ? <span className="ml-2 font-mono text-caption-1-regular break-all text-subtle">{item.detail}</span> : null}
                   </div>
                 </li>
               );

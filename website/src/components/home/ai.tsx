@@ -54,12 +54,11 @@ export function Ai() {
             ))}
           </ul>
         </div>
-        <div className="card relative overflow-hidden p-6 md:col-span-2 lg:p-8">
-          <div className="hero-glow pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
-          <div className="relative grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
+        <div className="card p-6 md:col-span-2 lg:p-8">
+          <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
             <div>
               <h3 className="flex items-center gap-2 font-semibold text-fg">
-                <Sparkles className="size-5 text-brand-strong" aria-hidden="true" /> Bring your own model
+                <Sparkles className="size-5 text-fg" aria-hidden="true" /> Bring your own model
               </h3>
               <ul className="mt-4 flex flex-wrap gap-2" aria-label="Supported providers">
                 {PROVIDERS.map((provider) => (
@@ -81,7 +80,7 @@ export function Ai() {
               <p className="text-sm font-medium text-fg">Install the optional AI extra</p>
               <Command command={COMMANDS.installAi} label="Copy AI extra install command" className="mt-2" />
               <p className="mt-3 text-sm">
-                <Link href={DOCS.llmAssistant} className="font-medium text-brand-strong underline-offset-4 hover:underline">
+                <Link href={DOCS.llmAssistant} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
                   What the assistant sends and what it can never do
                 </Link>
               </p>

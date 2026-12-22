@@ -17,7 +17,6 @@ export async function Contributors() {
       eyebrow="Community"
       title="Built in the open"
       lede="Chaos Kitten is MIT-licensed and built by its contributors. New attack profiles, docs fixes and false-positive reports are all welcome."
-      className="border-y border-line bg-surface/40"
     >
       {contributors && contributors.length > 0 ? (
         <ul className="mt-12 flex flex-wrap gap-3" aria-label={`${contributors.length} contributors`}>
@@ -27,7 +26,7 @@ export async function Contributors() {
                 href={person.profileUrl}
                 rel="noopener noreferrer"
                 title={person.login}
-                className="block rounded-full ring-2 ring-transparent transition hover:ring-brand"
+                className="block rounded-full ring-2 ring-transparent transition hover:ring-fg"
               >
                 <Image
                   src={person.avatarUrl}
@@ -43,9 +42,9 @@ export async function Contributors() {
         </ul>
       ) : (
         <p className="mt-12 flex items-center gap-2 text-muted">
-          <HeartHandshake className="size-5 text-brand-strong" aria-hidden="true" />
+          <HeartHandshake className="size-5 text-fg" aria-hidden="true" />
           See everyone who has contributed on{" "}
-          <a href={LINKS.contributors} rel="noopener noreferrer" className="font-medium text-brand-strong underline underline-offset-4">
+          <a href={LINKS.contributors} rel="noopener noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
             GitHub
           </a>
           .

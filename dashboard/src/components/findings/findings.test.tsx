@@ -90,4 +90,17 @@ describe("FindingsTable + FindingFilters", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "misconfiguration");
     expect(rowTitles()).toEqual(["Missing security headers"]);
   });
+
+  it("keeps up with a scan that has a thousand findings", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      makeFinding({ title: `Finding ${i}`, severity: i % 2 ? "low" : "critical", path: `/api/items/${i}` }),
+    );
+    const onOpen = vi.fn();
+    render(<FindingsTable findings={many} sort={DEFAULT_FINDING_SORT} onSort={vi.fn()} onOpen={onOpen} selectedId={null} />);
+    const table = screen.getByRole("table");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(1000);
+    await user.click(within(table).getByText("Finding 999"));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Finding 999" }));
+  });
 });

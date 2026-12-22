@@ -9,8 +9,8 @@ function containsHref(items: NavItem[], href: string): boolean {
 }
 
 function linkClass(active: boolean) {
-  return `block rounded-lg px-3 py-1.5 text-sm transition-colors ${
-    active ? "bg-brand-soft font-medium text-brand-strong" : "text-muted hover:bg-surface-2 hover:text-fg"
+  return `block rounded-full px-3 py-1.5 text-[15px] transition-colors ${
+    active ? "bg-accent font-semibold text-on-accent" : "text-muted hover:bg-surface-2 hover:text-fg"
   }`;
 }
 
@@ -30,14 +30,14 @@ function Items({ items, current, depth }: { items: NavItem[]; current: string; d
               <Link
                 href={item.href}
                 aria-current={item.href === current ? "page" : undefined}
-                className={`block px-3 pb-1 text-xs font-semibold tracking-wide uppercase ${
-                  item.href === current ? "text-brand-strong" : "text-fg hover:text-brand-strong"
+                className={`block px-3 pb-1 text-[13px] font-semibold ${
+                  item.href === current ? "text-fg" : "text-fg hover:text-fg"
                 }`}
               >
                 {item.title}
               </Link>
             ) : (
-              <p className={`px-3 pb-1 text-xs font-semibold tracking-wide uppercase ${containsHref(item.items, current) ? "text-fg" : "text-subtle"}`}>
+              <p className={`px-3 pb-1 text-[13px] font-semibold ${containsHref(item.items, current) ? "text-fg" : "text-subtle"}`}>
                 {item.title}
               </p>
             )}

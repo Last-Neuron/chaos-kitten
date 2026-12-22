@@ -32,7 +32,7 @@ export function CopyButton({
         void copyText(text).then(setCopied);
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-3 hover:text-fg",
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-caption-1-regular font-medium text-muted transition-colors hover:bg-surface-3 hover:text-fg",
         className,
       )}
       aria-label={showLabel ? undefined : label}

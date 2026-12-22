@@ -22,15 +22,15 @@ export function FilterChip({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-medium whitespace-nowrap transition-colors",
+        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-body-2-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2",
         pressed
-          ? "border-brand/60 bg-brand/15 text-fg"
-          : "border-line-strong bg-surface text-muted hover:border-subtle hover:text-fg",
+          ? "border-transparent bg-accent-600 text-accent-contrast"
+          : "border-border-button-default bg-background-primary-default text-muted hover:border-border-button-hover hover:text-fg",
         className,
       )}
     >
       {children}
-      {count !== undefined ? <span className={cn("tabular-nums", pressed ? "text-brand-strong" : "text-subtle")}>{count}</span> : null}
+      {count !== undefined ? <span className={cn("tabular-nums", pressed ? "opacity-75" : "text-subtle")}>{count}</span> : null}
     </button>
   );
 }

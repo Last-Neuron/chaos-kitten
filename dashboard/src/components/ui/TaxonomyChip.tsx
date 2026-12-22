@@ -19,7 +19,7 @@ export function TaxonomyChip({ value, kind, size = "sm" }: { value: string; kind
     );
   }
   return (
-    <a href={ref.url} target="_blank" rel="noreferrer" title={ref.title ?? undefined} className="rounded-md focus-visible:outline-2 focus-visible:outline-ring">
+    <a href={ref.url} target="_blank" rel="noreferrer" title={ref.title ?? undefined} className="rounded-md">
       <Badge mono size={size} className="hover:text-fg" tone={ref.family === "llm" ? "brand" : "neutral"}>
         {ref.label}
         {ref.family === "llm" && ref.name ? <span className="font-sans font-normal opacity-80">{ref.name}</span> : null}

@@ -7,9 +7,9 @@ import { HOME_TITLE, SHORT_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 // Self-hosted variable fonts (no requests to third-party font CDNs).
-const inter = localFont({
-  src: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-  variable: "--font-inter",
+const urbanist = localFont({
+  src: "../../node_modules/@fontsource-variable/urbanist/files/urbanist-latin-wght-normal.woff2",
+  variable: "--font-urbanist",
   weight: "100 900",
   display: "swap",
 });
@@ -71,19 +71,19 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0c0a12" },
-    { media: "(prefers-color-scheme: light)", color: "#f7f6fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#10141d" },
+    { media: "(prefers-color-scheme: light)", color: "#e9edf3" },
   ],
   colorScheme: "dark light",
 };
 
-// Applies the persisted theme before first paint (dark-first). Uses the same
+// Applies the persisted theme before first paint (the device's setting until one is chosen). Uses the same
 // storage key as the dashboard so /demo/ and the site agree.
-const themeScript = `(function(){try{var t=localStorage.getItem("chaos-kitten.theme");var d=t!=="light";var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
+const themeScript = `(function(){try{var t=localStorage.getItem("chaos-kitten.theme");var d=t?t!=="light":!matchMedia("(prefers-color-scheme: light)").matches;var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`dark ${inter.variable} ${jetbrains.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`dark ${urbanist.variable} ${jetbrains.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

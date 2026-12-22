@@ -11,7 +11,7 @@ interface ToastItem extends ToastInput {
 const ICONS = {
   success: <CircleCheck className="size-5 text-ok" aria-hidden />,
   error: <CircleX className="size-5 text-danger" aria-hidden />,
-  info: <Info className="size-5 text-brand-strong" aria-hidden />,
+  info: <Info className="size-5 text-fg" aria-hidden />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -26,9 +26,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (input: ToastInput) => {
       const id = nextId.current++;
       setItems((list) => [...list.slice(-3), { ...input, id }]);
-      setTimeout(() => {
-        dismiss(id);
-      }, input.durationMs ?? (input.tone === "error" ? 7000 : 4500));
+      setTimeout(
+        () => {
+          dismiss(id);
+        },
+        input.durationMs ?? (input.tone === "error" ? 7000 : 4500),
+      );
     },
     [dismiss],
   );
@@ -63,14 +66,14 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: numbe
     <div
       role={item.tone === "error" ? "alert" : "status"}
       className={cn(
-        "card pointer-events-auto flex w-full max-w-sm animate-pop-in items-start gap-3 px-4 py-3",
+        "pointer-events-auto flex w-full max-w-sm animate-pop-in items-start gap-3 rounded-2xl border border-border-button-default bg-background-primary-default px-4 py-3 shadow-lg",
         item.tone === "error" && "border-danger/40",
       )}
     >
       <div className="mt-px">{ICONS[item.tone ?? "info"]}</div>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{item.title}</p>
-        {item.description ? <p className="mt-0.5 text-[13px] break-words text-muted">{item.description}</p> : null}
+        <p className="text-body-medium">{item.title}</p>
+        {item.description ? <p className="mt-0.5 text-body-2-regular break-words text-muted">{item.description}</p> : null}
       </div>
       <button
         type="button"

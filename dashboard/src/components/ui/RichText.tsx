@@ -9,7 +9,7 @@ import { cn } from "../../lib/cn";
 export function RichText({ text, className }: { text: string; className?: string }) {
   const paragraphs = text.split(/\n{2,}/).filter((p) => p.trim());
   return (
-    <div className={cn("space-y-2.5 text-sm leading-relaxed text-fg/90", className)}>
+    <div className={cn("space-y-2.5 text-body-regular leading-relaxed text-fg/90", className)}>
       {paragraphs.map((p, i) => (
         <p key={i} className="break-words">
           {p.split(/(`[^`\n]+`)/g).map((part, j) =>

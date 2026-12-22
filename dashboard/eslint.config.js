@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores(["dist", "dist-demo", "coverage", "node_modules"]),
+  globalIgnores(["dist", "dist-demo", "coverage", "node_modules", "src/boardui"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

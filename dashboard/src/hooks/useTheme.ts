@@ -14,7 +14,7 @@ export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0c0a12" : "#f7f6fb");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#10141d" : "#e9edf3");
 }
 
 /** Persist + apply; every `useTheme()` consumer re-renders. */
@@ -37,7 +37,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Dark-first theme with a persisted light-mode toggle (shared by all callers). */
+/** The current theme and a persisted toggle (shared by all callers). */
 export function useTheme(): { theme: Theme; toggle: () => void; setTheme: (t: Theme) => void } {
   const theme = useSyncExternalStore(subscribe, current, (): Theme => "dark");
   return {

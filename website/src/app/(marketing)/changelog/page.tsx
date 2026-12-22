@@ -41,7 +41,7 @@ export default async function ChangelogPage() {
               <p className="text-lg font-semibold text-fg">The changelog is published with each release</p>
               <p className="mt-2 text-muted">
                 Until the first entry lands in CHANGELOG.md, release notes live on{" "}
-                <a href={LINKS.releases} rel="noopener noreferrer" className="font-medium text-brand-strong underline underline-offset-4">
+                <a href={LINKS.releases} rel="noopener noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
                   GitHub Releases
                 </a>
                 .

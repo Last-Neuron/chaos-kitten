@@ -1,4 +1,4 @@
-import { Bomb, FlaskConical, Shapes, Target } from "lucide-react";
+import { Bomb, Shapes } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
@@ -7,7 +7,6 @@ import { PROFILE_CATEGORIES, type AttackProfile, type Matcher, type ProfileSumma
 import { PageHeader } from "../components/layout/PageHeader";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
 import { Badge } from "../components/ui/Badge";
-import { Card } from "../components/ui/Card";
 import { CodeBlock } from "../components/ui/CodeBlock";
 import { Drawer } from "../components/ui/Drawer";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -27,7 +26,7 @@ function ProfileCard({ profile, onOpen }: { profile: ProfileSummary; onOpen: () 
   return (
     <li className="card group relative flex flex-col p-4 transition-colors hover:border-line-strong">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 text-sm font-semibold">
+        <h3 className="min-w-0 text-body-regular font-semibold">
           <button
             type="button"
             onClick={onOpen}
@@ -39,8 +38,8 @@ function ProfileCard({ profile, onOpen }: { profile: ProfileSummary; onOpen: () 
         </h3>
         <SeverityBadge severity={profile.severity} />
       </div>
-      <p className="mt-0.5 font-mono text-xs text-subtle">{profile.id}</p>
-      <p className="mt-2 line-clamp-2 text-[13px] text-muted">{profile.description}</p>
+      <p className="mt-0.5 font-mono text-caption-1-regular text-subtle">{profile.id}</p>
+      <p className="mt-2 line-clamp-2 text-body-2-regular text-muted">{profile.description}</p>
       <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
         <Badge mono>check: {profile.check}</Badge>
         {profile.cwe.slice(0, 2).map((c) => (
@@ -50,8 +49,10 @@ function ProfileCard({ profile, onOpen }: { profile: ProfileSummary; onOpen: () 
         ))}
         {!profile.default_enabled ? <Badge tone="warning">opt-in</Badge> : null}
         {profile.experimental ? <Badge tone="info">experimental</Badge> : null}
-        <span className="ml-auto text-xs text-subtle tabular-nums">
-          {profile.payload_count > 0 ? `${formatNumber(profile.payload_count)} payload${profile.payload_count === 1 ? "" : "s"}` : "built-in oracle"}
+        <span className="ml-auto text-caption-1-regular text-subtle tabular-nums">
+          {profile.payload_count > 0
+            ? `${formatNumber(profile.payload_count)} payload${profile.payload_count === 1 ? "" : "s"}`
+            : "built-in oracle"}
         </span>
       </div>
     </li>
@@ -61,7 +62,7 @@ function ProfileCard({ profile, onOpen }: { profile: ProfileSummary; onOpen: () 
 function DetailBlock({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2.5">
-      <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
+      <h3 className="text-body-regular font-semibold">{title}</h3>
       {children}
     </section>
   );
@@ -74,7 +75,8 @@ function payloadText(value: unknown): string {
 function matcherSummary(m: Matcher): string {
   const parts: string[] = [];
   if (m.type === "header" && m.name) parts.push(`header ${m.name}`);
-  if (m.values.length) parts.push(m.values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(m.condition === "and" ? "  AND  " : "  OR  "));
+  if (m.values.length)
+    parts.push(m.values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(m.condition === "and" ? "  AND  " : "  OR  "));
   if (m.threshold_ms) parts.push(`> baseline + ${m.threshold_ms} ms`);
   if (m.ratio) parts.push(`length differs by > ${Math.round(m.ratio * 100)}%`);
   return parts.join(" · ") || "(no values)";
@@ -94,32 +96,40 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
   return (
     <div className="space-y-7">
       <RichText text={profile.description} />
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line px-4 py-3.5 text-[13px] sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line px-4 py-3.5 text-body-2-regular sm:grid-cols-4">
         <div>
-          <dt className="text-xs text-subtle">Check</dt>
+          <dt className="text-caption-1-regular text-subtle">Check</dt>
           <dd className="mt-0.5 font-mono">{profile.check}</dd>
         </div>
         <div>
-          <dt className="text-xs text-subtle">Category</dt>
+          <dt className="text-caption-1-regular text-subtle">Category</dt>
           <dd className="mt-0.5">{categoryLabel(profile.category)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-subtle">Confidence</dt>
+          <dt className="text-caption-1-regular text-subtle">Confidence</dt>
           <dd className="mt-0.5">{CONFIDENCE_META[profile.confidence].label}</dd>
         </div>
         <div>
-          <dt className="text-xs text-subtle">Runs by default</dt>
+          <dt className="text-caption-1-regular text-subtle">Runs by default</dt>
           <dd className="mt-0.5">{profile.default_enabled ? "Yes" : "No — opt in"}</dd>
         </div>
       </dl>
 
       <DetailBlock title="Where it attacks">
-        <dl className="divide-y divide-line rounded-xl border border-line text-[13px]">
+        <dl className="divide-y divide-line rounded-xl border border-line text-body-2-regular">
           {targetRows.map(([label, values]) => (
             <div key={label} className="flex gap-4 px-4 py-2">
               <dt className="w-28 shrink-0 text-subtle">{label}</dt>
               <dd className="flex min-w-0 flex-wrap gap-1.5">
-                {values.length ? values.map((v) => <Badge key={v} mono>{v}</Badge>) : <span className="text-subtle">any</span>}
+                {values.length ? (
+                  values.map((v) => (
+                    <Badge key={v} mono>
+                      {v}
+                    </Badge>
+                  ))
+                ) : (
+                  <span className="text-subtle">any</span>
+                )}
               </dd>
             </div>
           ))}
@@ -134,14 +144,14 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
 
       <DetailBlock title={`Payloads (${profile.payloads.length})`}>
         {profile.payloads.length === 0 ? (
-          <p className="text-[13px] text-muted">
+          <p className="text-body-2-regular text-muted">
             This profile uses the built-in <code className="font-mono text-fg">{profile.check}</code> oracle, which generates its own probes
             and compares every response with a benign baseline.
           </p>
         ) : (
           <>
             {destructive > 0 ? (
-              <p className="flex items-center gap-2 text-[13px] text-muted">
+              <p className="flex items-center gap-2 text-body-2-regular text-muted">
                 <Bomb className="size-4 text-danger" aria-hidden />
                 {destructive} destructive payload{destructive === 1 ? " is" : "s are"} only sent when destructive mode is on.
               </p>
@@ -149,12 +159,12 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
             <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-code">
               {profile.payloads.map((p, i) => (
                 <li key={i} className="flex items-baseline gap-3 px-3.5 py-1.5">
-                  <span className="w-6 shrink-0 text-right font-mono text-[11px] text-subtle tabular-nums">{i + 1}</span>
+                  <span className="w-6 shrink-0 text-right font-mono text-caption-2-regular text-subtle tabular-nums">{i + 1}</span>
                   <div className="min-w-0 flex-1">
-                    <code className="font-mono text-[12.5px] break-all text-fg">{payloadText(p.value)}</code>
-                    {p.description ? <p className="mt-0.5 text-xs text-subtle">{p.description}</p> : null}
+                    <code className="font-mono text-body-2-regular break-all text-fg">{payloadText(p.value)}</code>
+                    {p.description ? <p className="mt-0.5 text-caption-1-regular text-subtle">{p.description}</p> : null}
                     {p.expect ? (
-                      <p className="mt-0.5 text-xs text-subtle">
+                      <p className="mt-0.5 text-caption-1-regular text-subtle">
                         expects <code className="font-mono text-muted">{p.expect}</code>
                       </p>
                     ) : null}
@@ -171,7 +181,7 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
         <DetailBlock title={`Matchers (${profile.matchers_condition === "and" ? "all must match" : "any may match"})`}>
           <ul className="space-y-2">
             {profile.matchers.map((m, i) => (
-              <li key={i} className="rounded-xl border border-line px-3.5 py-2.5 text-[13px]">
+              <li key={i} className="rounded-xl border border-line px-3.5 py-2.5 text-body-2-regular">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="brand" mono>
                     {m.type}
@@ -181,7 +191,7 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
                   {m.baseline_absent ? <Badge tone="success">absent from baseline</Badge> : null}
                   {m.case_insensitive && (m.type === "word" || m.type === "regex") ? <Badge>case-insensitive</Badge> : null}
                 </div>
-                <code className="mt-2 block font-mono text-[12px] break-all text-muted">{matcherSummary(m)}</code>
+                <code className="mt-2 block font-mono text-caption-1-regular break-all text-muted">{matcherSummary(m)}</code>
               </li>
             ))}
           </ul>
@@ -189,7 +199,7 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
       ) : null}
 
       <DetailBlock title="Remediation">
-        <div className="rounded-xl border border-ok/25 bg-ok/6 px-4 py-3">
+        <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
           <RichText text={profile.remediation} />
         </div>
       </DetailBlock>
@@ -209,10 +219,10 @@ function ProfileDetail({ profile }: { profile: AttackProfile }) {
 
       {profile.references.length > 0 ? (
         <DetailBlock title="References">
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-1 text-body-regular">
             {profile.references.map((r) => (
               <li key={r}>
-                <a href={r} target="_blank" rel="noreferrer" className="break-all text-brand-strong hover:underline">
+                <a href={r} target="_blank" rel="noreferrer" className="link break-all">
                   {r}
                 </a>
               </li>
@@ -239,7 +249,7 @@ function ProfileDrawer({ id, summary, onClose }: { id: string | null; summary: P
       onClose={onClose}
       width="md"
       title={summary?.name ?? profile.data?.name ?? id}
-      subtitle={<span className="font-mono text-[13px]">{id}</span>}
+      subtitle={<span className="font-mono text-body-2-regular">{id}</span>}
       header={
         summary ? (
           <div className="mt-3 flex flex-wrap gap-2">
@@ -295,13 +305,13 @@ export function ProfilesPage() {
         title="Attack profiles"
         description={
           <>
-            The toys the kitten plays with: what each profile attacks, the payloads it sends and how responses are judged. Add your own
-            with <code className="font-mono text-fg">chaos-kitten profiles new</code>.
+            What each profile attacks, the payloads it sends and how responses are judged. Add your own with{" "}
+            <code className="font-mono text-fg">chaos-kitten profiles new</code>.
           </>
         }
       />
-      <Card>
-        <div className="space-y-3 border-b border-line p-4">
+      <div>
+        <div className="mb-6 space-y-3">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
             <SearchInput
               value={filter.q}
@@ -325,7 +335,7 @@ export function ProfilesPage() {
                 { value: "optional", label: "Opt-in" },
               ]}
             />
-            <p className="text-[13px] text-subtle md:ml-auto" aria-live="polite">
+            <p className="text-body-2-regular text-subtle md:ml-auto" aria-live="polite">
               {profiles.data ? `${visible.length} of ${list.length} profiles` : null}
             </p>
           </div>
@@ -352,7 +362,7 @@ export function ProfilesPage() {
             ))}
           </div>
         </div>
-        <div className="p-4 sm:p-5">
+        <div>
           {profiles.isPending ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy>
               {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -377,10 +387,9 @@ export function ProfilesPage() {
             <div className="space-y-8">
               {groups.map(([category, items]) => (
                 <section key={category} aria-labelledby={`cat-${category}`}>
-                  <h2 id={`cat-${category}`} className="mb-3 flex items-center gap-2 text-[13px] font-semibold tracking-wide text-muted uppercase">
-                    {category === "injection" ? <FlaskConical className="size-4" aria-hidden /> : <Target className="size-4" aria-hidden />}
+                  <h2 id={`cat-${category}`} className="mb-3 flex items-center gap-2 text-title-3-semibold">
                     {categoryLabel(category)}
-                    <span className="font-normal text-subtle normal-case">· {items.length}</span>
+                    <span className="text-body-regular text-subtle tabular-nums">{items.length}</span>
                   </h2>
                   <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {items.map((p) => (
@@ -398,7 +407,7 @@ export function ProfilesPage() {
             </div>
           )}
         </div>
-      </Card>
+      </div>
       <ProfileDrawer
         id={openId}
         summary={list.find((p) => p.id === openId) ?? null}

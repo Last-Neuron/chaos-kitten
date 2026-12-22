@@ -11,7 +11,7 @@
  *
  * It starts three scans through the API and the UI (a quick one, one it
  * cancels, and the main one with two identities and the lab's MCP servers
- * /mcp and /mcp-secure), then writes 1440x900 PNGs at --scale (default 2):
+ * /mcp and /mcp-secure), then writes 1440x900 PNGs at --scale (default 2), dark unless --light is given:
  * new-scan, scan-live, scan-detail, scan-finding, scan-mcp-finding,
  * scan-endpoints, overview, profiles, settings. It refuses to run against a server that
  * already has scans, so it never mixes your own history into the images.
@@ -36,6 +36,7 @@ const token = opt("token", process.env.CHAOS_KITTEN_SERVER_TOKEN ?? "");
 const lab = opt("lab", "http://127.0.0.1:5000").replace(/\/+$/, "");
 const out = path.resolve(opt("out", "./shots"));
 const scale = Number(opt("scale", "2"));
+const theme = args.includes("--light") ? "light" : "dark";
 
 let chromium;
 try {
@@ -92,10 +93,10 @@ const browser = await chromium.launch();
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   deviceScaleFactor: scale,
-  colorScheme: "dark",
+  colorScheme: theme,
   reducedMotion: "reduce",
 });
-await context.addInitScript(() => localStorage.setItem("chaos-kitten.theme", "dark"));
+await context.addInitScript((value) => localStorage.setItem("chaos-kitten.theme", value), theme);
 const page = await context.newPage();
 const problems = [];
 page.on("console", (m) => {
@@ -130,7 +131,7 @@ await page.locator("#sec-intensity").getByText("High", { exact: true }).click();
 const auth = page.locator("#sec-auth");
 await auth.getByRole("radiogroup", { name: "Default identity" }).getByRole("radio", { name: "Bearer token" }).click();
 await auth.getByLabel("Token").first().fill("alice-token");
-await auth.getByRole("switch", { name: /second identity/i }).click();
+await auth.getByRole("switch", { name: /second identity/i }).press("Space");
 await auth.getByRole("radiogroup", { name: "Second identity" }).getByRole("radio", { name: "Bearer token" }).click();
 await auth.getByLabel("Token").nth(1).fill("bob-token");
 // Preview after the credentials are set: /mcp-secure lists its tools with alice's token.

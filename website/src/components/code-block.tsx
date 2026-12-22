@@ -20,8 +20,8 @@ export async function CodeBlock({ code, lang, title, className = "", dark = fals
   const html = await highlightToHtml(code.replace(/\n$/, ""), lang);
   return (
     <figure
-      className={`overflow-hidden rounded-2xl border ${
-        dark ? "code-dark border-white/10 bg-[#0f0d16] text-zinc-100" : "border-line bg-code"
+      className={`overflow-hidden rounded-[22px] border ${
+        dark ? "code-dark border-white/10 bg-terminal text-zinc-100" : "border-line bg-code"
       } ${className}`}
     >
       <figcaption

@@ -108,18 +108,18 @@ export default function ComparePage() {
         <h2 id="table-title" className="sr-only">
           Comparison table
         </h2>
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
+        <div className="overflow-x-auto card">
           <table className="w-full min-w-[54rem] border-collapse text-left text-sm">
             <caption className="sr-only">How Chaos Kitten compares with other API and web security tools</caption>
             <thead>
-              <tr className="border-b border-line bg-surface-2/70 text-xs tracking-wide text-subtle uppercase">
+              <tr className="border-b border-line bg-surface-2/70 text-[13px] text-subtle">
                 <th scope="col" className="w-[22%] px-5 py-3.5 font-semibold">
                   Tool
                 </th>
                 <th scope="col" className="w-[34%] px-5 py-3.5 font-semibold">
                   Where it is stronger
                 </th>
-                <th scope="col" className="w-[44%] px-5 py-3.5 font-semibold text-brand-strong">
+                <th scope="col" className="w-[44%] px-5 py-3.5 font-semibold text-fg">
                   Where Chaos Kitten fits
                 </th>
               </tr>

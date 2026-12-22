@@ -33,7 +33,7 @@ export function Field({
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium text-fg">
+        <label htmlFor={id} className="text-body-regular font-medium text-fg">
           {label}
           {required ? (
             <span className="ml-0.5 text-danger" aria-hidden>
@@ -45,12 +45,12 @@ export function Field({
       </div>
       {children({ id, ...(error ? { "aria-invalid": true as const } : {}), ...(describedBy ? { "aria-describedby": describedBy } : {}) })}
       {hint && !error ? (
-        <p id={hintId} className="text-[12.5px] text-subtle">
+        <p id={hintId} className="text-body-2-regular text-subtle">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="text-[12.5px] font-medium text-danger">
+        <p id={errorId} className="text-body-2-regular font-medium text-danger">
           {error}
         </p>
       ) : null}

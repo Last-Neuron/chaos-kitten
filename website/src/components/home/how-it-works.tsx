@@ -37,10 +37,10 @@ const EVIDENCE = [
 ];
 
 const STATS = [
-  { value: `${BENCHMARK.found} of ${BENCHMARK.expected}`, label: "expected findings found" },
-  { value: String(BENCHMARK.falsePositives), label: `findings on ${BENCHMARK.controls} safe controls` },
-  { value: String(BENCHMARK.findings), label: "findings in total" },
-  { value: `${BENCHMARK.requests.toLocaleString("en-US")} · ${BENCHMARK.durationSeconds} s`, label: "requests and time" },
+  { value: `${BENCHMARK.found} of ${BENCHMARK.expected}`, label: "expected findings found", tone: "bg-tile-mint" },
+  { value: String(BENCHMARK.falsePositives), label: `findings on ${BENCHMARK.controls} safe controls`, tone: "bg-tile-sky" },
+  { value: String(BENCHMARK.findings), label: "findings in total", tone: "bg-tile-coral" },
+  { value: `${BENCHMARK.requests.toLocaleString("en-US")} · ${BENCHMARK.durationSeconds} s`, label: "requests and time", tone: "bg-tile-lemon" },
 ] as const;
 
 const FINDING_ALT =
@@ -53,13 +53,12 @@ export function HowItWorks() {
       eyebrow="How it works"
       title="Low noise by design"
       lede="Chaos Kitten does not spray payloads and guess. It learns what a normal response looks like for each endpoint, then reports only what differs in a way that shows a vulnerability."
-      className="border-y border-line bg-surface/40"
     >
       <ol className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         {STEPS.map(({ icon: Icon, title, body }, index) => (
-          <li key={title} className="relative rounded-2xl border border-line bg-bg p-6">
+          <li key={title} className="card p-6">
             <div className="flex items-center gap-3">
-              <span className="flex size-9 items-center justify-center rounded-lg bg-brand-solid text-sm font-semibold text-white" aria-hidden="true">
+              <span className="flex size-8 items-center justify-center rounded-full bg-accent text-sm font-semibold text-on-accent" aria-hidden="true">
                 {index + 1}
               </span>
               <Icon className="size-5 text-subtle" aria-hidden="true" />
@@ -75,7 +74,7 @@ export function HowItWorks() {
 
       <div className="mt-16 grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
         <div>
-          <div className="flex items-center gap-2 text-brand-strong">
+          <div className="flex items-center gap-2 text-fg">
             <Microscope className="size-5" aria-hidden="true" />
             <h3 className="text-xl font-semibold text-fg">Every finding comes with proof</h3>
           </div>
@@ -92,7 +91,7 @@ export function HowItWorks() {
             ))}
           </ul>
         </div>
-        <div className="relative overflow-hidden rounded-2xl border border-line-strong shadow-float">
+        <div className="relative overflow-hidden rounded-[22px] border border-line bg-float">
           <Image
             src="/screenshots/report-finding.webp"
             alt={FINDING_ALT}
@@ -113,15 +112,15 @@ export function HowItWorks() {
         </div>
       </div>
 
-      <div className="mt-16 rounded-2xl border border-line bg-bg p-6 sm:p-8">
+      <div className="card mt-16 p-6 sm:p-8">
         <h3 className="font-semibold text-fg">
           Measured on the bundled lab: <code className="font-mono text-[0.92em]">chaos-kitten scan --demo</code>, default settings
         </h3>
-        <dl className="mt-6 grid grid-cols-2 gap-6 lg:grid-cols-4">
-          {STATS.map(({ value, label }) => (
-            <div key={label} className="flex flex-col-reverse">
+        <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {STATS.map(({ value, label, tone }) => (
+            <div key={label} className={`tile flex flex-col-reverse justify-end p-5 ${tone}`}>
               <dt className="mt-1 text-sm text-muted">{label}</dt>
-              <dd className="text-2xl font-semibold tracking-tight text-fg">{value}</dd>
+              <dd className="text-3xl font-semibold tracking-[-0.03em] text-fg">{value}</dd>
             </div>
           ))}
         </dl>
@@ -130,7 +129,7 @@ export function HowItWorks() {
           endpoints and tools that must stay clean. {BENCHMARK.optInOnly} more expected findings need the opt-in stateful
           and race modes. A lab built for the scanner is not your API: these numbers show that the checks work, not how
           many real bugs a scan will find. CI scores a scan of the lab against{" "}
-          <a href={LINKS.labGroundTruth} rel="noopener noreferrer" className="font-medium text-brand-strong underline-offset-4 hover:underline">
+          <a href={LINKS.labGroundTruth} rel="noopener noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
             its ground truth
           </a>{" "}
           on every pull request.
