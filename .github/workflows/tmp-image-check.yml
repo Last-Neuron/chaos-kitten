@@ -1,4 +1,4 @@
-name: Check image contents
+name: Check image download
 on:
   push:
     branches: [ci/check-image-contents]
@@ -6,34 +6,11 @@ permissions: {}
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -u
-          echo "== versions"
-          gh api "/orgs/Last-Neuron/packages/container/chaos-kitten/versions?per_page=100" -q '.[]|[.name[0:19],.created_at,(.metadata.container.tags|join(","))]|@tsv' || echo "versions API refused"
-          echo "$GH_TOKEN" | skopeo login ghcr.io -u x --password-stdin >/dev/null
-          echo "== tags"
-          skopeo list-tags docker://ghcr.io/last-neuron/chaos-kitten | jq -c .Tags
-          mkdir -p /tmp/w && cd /tmp/w
-          for t in $(skopeo list-tags docker://ghcr.io/last-neuron/chaos-kitten | jq -r '.Tags[]'); do
-            echo "$t $(skopeo inspect --raw docker://ghcr.io/last-neuron/chaos-kitten:$t | sha256sum | cut -c1-16)"
-          done
-          for t in $(skopeo list-tags docker://ghcr.io/last-neuron/chaos-kitten | jq -r '.Tags[]'); do
-            skopeo copy -q --all docker://ghcr.io/last-neuron/chaos-kitten:$t oci:/tmp/w/img:$t
-          done
-          B=python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-          skopeo copy -q --all docker://docker.io/library/$B oci:/tmp/w/base:b
-          skopeo logout ghcr.io >/dev/null
-          pip download -q --no-deps chaos-kitten==1.0.0 -d /tmp/w/whl
-          python3 -I "$GITHUB_WORKSPACE/.github/tmp/check.py"
-          docker run --rm -v /tmp/w/x:/x:ro ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            dir /x --redact=100 --no-banner -v 2>&1 | grep -E "RuleID|File|leaks|scanned" | sort | uniq -c | head -80
+      - run: |
+          test ! -e ~/.docker/config.json || ! grep -q ghcr.io ~/.docker/config.json
+          docker pull ghcr.io/last-neuron/chaos-kitten:1
+          docker run --rm ghcr.io/last-neuron/chaos-kitten:1 version
+          docker pull -q ghcr.io/last-neuron/chaos-kitten:1.0.0
+          docker pull -q --platform linux/arm64 ghcr.io/last-neuron/chaos-kitten:latest
