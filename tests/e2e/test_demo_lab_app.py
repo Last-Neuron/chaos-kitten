@@ -1248,7 +1248,6 @@ class TestExpectedFindings:
             if e.get("requires")
         }
         assert mode_dependent == {
-            "bola-notes-read": ["stateful"],
             "bola-notes-write": ["stateful"],
             "race-coupon-redeem": ["destructive_mode", "race"],
         }

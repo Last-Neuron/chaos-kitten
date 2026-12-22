@@ -174,6 +174,20 @@ def _coverage_suite(root: ET.Element, result: ScanResult, ts: str, host: str) ->
             ET.SubElement(case, "system-out").text = _x(
                 f"{cov.requests} requests, {cov.attack_cases} attack cases, no findings."
             )
+    for key, item in result.untested():
+        case = ET.SubElement(
+            suite,
+            "testcase",
+            {
+                "classname": f"chaos_kitten.coverage.{item.check}",
+                "name": _x(f"{key} ({item.check.upper()})", 500),
+                "time": "0",
+            },
+        )
+        _bump(suite, "tests")
+        said = "not tested" if item.outcome == "not_tested" else "unclear"
+        ET.SubElement(case, "skipped", {"message": _x(f"{said}: {item.reason}", 500)})
+        _bump(suite, "skipped")
     if suite.get("tests") == "0":
         root.remove(suite)
 

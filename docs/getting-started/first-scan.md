@@ -128,7 +128,7 @@ run without editing the config.
 
 Exit codes tell scripts what happened: `0` done, `1` findings at or above
 `--fail-on`, `2` a config, spec or authentication problem, `3` an incomplete
-scan. See [Exit codes](../reference/exit-codes.md).
+scan or an endpoint that the two-user test could not answer for. See [Exit codes](../reference/exit-codes.md).
 
 ## 5. Read the results
 

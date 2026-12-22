@@ -152,6 +152,44 @@ finding: high and `firm` when the response shows the object belongs to
 `certain`. Without a second identity, the check can only try neighbouring ids
 (`bola.enumeration`, `tentative`), which cannot prove who owns what.
 
+### Where the ids come from
+
+You do not have to put real ids in the spec. The check starts with the spec's example
+id. When that object does not exist, or nothing shows whose it is, it looks for one of
+`default`'s own, with `GET` requests to operations that you did not exclude:
+
+1. the user's own id from `GET /me` and similar, for paths such as `/users/{id}`;
+2. the pages that list the objects, such as `GET /orders` for `/orders/{id}`;
+3. the object that the scan's own `POST /orders` created.
+
+It tries at most three objects per endpoint. An object counts as `default`'s own when it
+carries that user's id, name or e-mail address (from `GET /me` or a JWT), or when the scan
+created it and the API does not list it to `user_b`. Without a `GET /me`, an owner field
+such as `owner_id` counts too, when it is the same on everything listed to `default` and
+different on everything listed to `user_b`, with at least two objects each. What the API
+lists to both users, with no owner in it, is shared and not reported.
+
+### Endpoints without an answer
+
+When the check cannot test an endpoint, or cannot tell whose object it read, the console,
+every report and `--json-output` say so, with the reason. With `--fail-on` set, the scan
+then exits `3`, because no finding there is not a pass. What helps:
+
+- Give `default` some data: one order is enough.
+- Add an example id to the spec that belongs to `default`.
+- Check the credentials of `user_b`: expired ones are refused everywhere.
+- List what every signed-in user may read, and it is not tested for BOLA:
+
+  ```yaml
+  auth:
+    shared: ["GET /products/*"]
+  ```
+
+- Or let the build pass anyway with `reporting.fail_on_untested: false`.
+
+`PUT`, `PATCH` and `POST` on somebody's object are named too, but never fail the build:
+safe mode leaves them out on purpose. `--stateful` tests updates on an object it made.
+
 Use two users with the same role. An admin as `user_b` reads everything by
 design and makes every object look vulnerable. Give it `role: admin` instead.
 

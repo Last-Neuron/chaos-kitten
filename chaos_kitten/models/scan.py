@@ -46,6 +46,22 @@ FAILURE_KINDS: frozenset[str] = frozenset(
 )
 
 
+class UntestedCheck(BaseModel):
+    """A check that could not give an answer on an endpoint, so "no finding"
+    there must not read as a pass."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    check: str  # "bola"
+    #: ``not_tested``: the test could not run. ``unclear``: it ran, but the
+    #: answer does not show whether the endpoint is safe.
+    outcome: Literal["not_tested", "unclear"] = "not_tested"
+    reason: str
+    #: Whether a CI gate stops on it (``reporting.fail_on_untested``). False
+    #: for what the setup leaves out on purpose, such as writes in safe mode.
+    blocking: bool = True
+
+
 class EndpointCoverage(BaseModel):
     """Per-endpoint coverage shown in reports and the dashboard."""
 
@@ -62,6 +78,8 @@ class EndpointCoverage(BaseModel):
     # Short notes added by optional phases (fuzz / stateful / race), e.g. why a
     # race test was not run on this endpoint. Informational only.
     notes: list[str] = Field(default_factory=list)
+    #: Checks that gave no answer here (see :class:`UntestedCheck`).
+    untested: list[UntestedCheck] = Field(default_factory=list)
 
 
 class ScanStats(BaseModel):
@@ -163,6 +181,25 @@ class ScanResult(BaseModel):
             f.severity.rank >= threshold.rank and f.accepted is None
             for f in self.findings
         )
+
+    def untested(self, *, blocking: bool = False) -> list[tuple[str, UntestedCheck]]:
+        """``(endpoint key, check)`` of every check that gave no answer.
+
+        An ``unclear`` one is settled when somebody accepted the finding that
+        came with it. ``blocking`` keeps only those a CI gate stops on.
+        """
+        accepted = {
+            (f.endpoint, f.rule_id.partition(".")[0])
+            for f in self.findings
+            if f.accepted is not None
+        }
+        return [
+            (record.key, item)
+            for record in self.coverage
+            for item in record.untested
+            if (item.blocking or not blocking)
+            and not (item.outcome == "unclear" and (record.key, item.check) in accepted)
+        ]
 
     def accepted_count(self) -> int:
         return sum(1 for f in self.findings if f.accepted is not None)

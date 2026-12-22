@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections import Counter
 
 from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.scan import ScanResult, ScanStatus
@@ -294,6 +295,36 @@ def _notes(result: ScanResult) -> list[str]:
     return lines
 
 
+def _untested(result: ScanResult) -> list[str]:
+    """Endpoints without an answer from the two-user test."""
+    items = result.untested()
+    named = [(key, item) for key, item in items if item.blocking]
+    lines: list[str] = []
+    if named:
+        lines += [
+            "### Not a pass: no answer on BOLA",
+            "",
+            "| Endpoint | | Why |",
+            "|:--|:--|:--|",
+        ]
+        for key, item in named[:30]:
+            said = "not tested" if item.outcome == "not_tested" else "unclear"
+            lines.append(
+                f"| {md_code(key, 120)} | {said} | {md_inline(item.reason, 400)} |"
+            )
+        if len(named) > 30:
+            lines.append(f"| _…and {len(named) - 30} more_ | | |")
+        lines.append("")
+    reasons = Counter(item.reason for _, item in items if not item.blocking)
+    for reason, count in reasons.items():
+        lines += [
+            f"_{count} endpoint{'s' if count != 1 else ''} not tested for BOLA: "
+            f"{md_inline(reason, 200)}._",
+            "",
+        ]
+    return lines
+
+
 def render_markdown(
     result: ScanResult,
     *,
@@ -310,7 +341,12 @@ def render_markdown(
         parts += ["### 🐱 No vases were harmed", ""]
         if result.status == ScanStatus.COMPLETED:
             what = "read every agent file" if audit else "prowled every endpoint"
-            parts.append(f"The kitten {what} and found nothing to knock over.")
+            but = (
+                " Some endpoints gave no answer, so this is not a pass yet."
+                if result.untested(blocking=True)
+                else ""
+            )
+            parts.append(f"The kitten {what} and found nothing to knock over.{but}")
         else:
             parts.append(
                 f"No findings — but the scan is **{result.status.value}**, "
@@ -321,6 +357,8 @@ def render_markdown(
         parts += _counts(result) + _top_table(
             findings, top, "File" if audit else "Endpoint"
         )
+
+    parts += _untested(result)
 
     footer = (
         f"<sub>Knocked over by [Chaos Kitten]({PROJECT_URL}) 🐾"

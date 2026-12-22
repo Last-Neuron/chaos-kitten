@@ -70,19 +70,20 @@ Open `chaos-kitten-reports/chaos-kitten-report.html` in a browser. It is a
 single file with no external resources, so you can attach it to a ticket or
 send it around.
 
-The lab has twenty-three documented vulnerabilities, labelled `VULN-01` to
-`VULN-23` in [`examples/demo_api/README.md`](../../examples/demo_api/README.md).
-A default scan finds all but two: VULN-22 (notes without an owner check) needs
-`--stateful` and VULN-23 (a coupon race) needs `--race --allow-destructive`;
+The lab has twenty-four documented vulnerabilities, labelled `VULN-01` to
+`VULN-24` in [`examples/demo_api/README.md`](../../examples/demo_api/README.md).
+A default scan finds all but one: VULN-23 (a coupon race) needs
+`--race --allow-destructive`. `--stateful` also shows that other users can change
+a note, not only read it (VULN-22);
 see [Advanced modes](../guides/advanced-modes.md). Our run of the default scan
-took 28 seconds and 1,411 requests and reported 26 findings (4 critical, 13
+took 28 seconds and 1,418 requests and reported 27 findings (4 critical, 14
 high, 5 medium, 2 low, 2 info). Expect findings such as:
 
 | Lab issue | Rule id | Where |
 | --- | --- | --- |
 | SQL injection | `sqli.error` | `GET /api/search`, `POST /api/login` |
 | Reflected XSS | `xss.reflected` | `GET /api/greet` |
-| BOLA | `bola.cross_user` | `GET /api/users/{user_id}` |
+| BOLA | `bola.cross_user` | `GET /api/users/{user_id}`, `GET /api/notes/{note_id}` |
 | Administrator function open to every user | `bfla.admin_function` | `GET /api/admin/stats` |
 | Missing authentication | `auth.missing` | `GET /api/admin/users` |
 | Mass assignment | `mass_assignment.reflected` | `POST /api/register` |

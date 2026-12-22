@@ -384,7 +384,12 @@ class ScanRunner:
             junit_fail_on=fail_on,
             spec_text=read_spec_text(local_spec_path(config)),
         )
-        exit_code = scan_exit_code(result, fail_on, interrupted=self.interrupted)
+        exit_code = scan_exit_code(
+            result,
+            fail_on,
+            interrupted=self.interrupted,
+            fail_on_untested=config.reporting.fail_on_untested,
+        )
         summary = json_summary(
             result,
             reports=reports,

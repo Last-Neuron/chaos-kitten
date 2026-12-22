@@ -33,7 +33,13 @@ from chaos_kitten.models.common import Confidence
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.http import ErrorKind, Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile
-from chaos_kitten.models.scan import EndpointCoverage, EventType, ScanEvent, ScanResult
+from chaos_kitten.models.scan import (
+    EndpointCoverage,
+    EventType,
+    ScanEvent,
+    ScanResult,
+    UntestedCheck,
+)
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 from chaos_kitten.url_credentials import mask_url_credentials
 
@@ -126,6 +132,7 @@ class EngineContext:
     _last_progress: dict[str, float] = field(default_factory=dict, repr=False)
     _passive_failures: set[str] = field(default_factory=set, repr=False)
     _finding_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    _answered: set[tuple[str, str]] = field(default_factory=set, repr=False)
     _budget_noted: bool = field(default=False, repr=False)
     _suppressed_messages: int = field(default=0, repr=False)
 
@@ -264,6 +271,22 @@ class EngineContext:
         ):
             return
         record.notes.append(text)
+
+    def set_untested(self, key: str, item: UntestedCheck) -> None:
+        """Record that a check gave no answer on an endpoint, unless another
+        phase already got one."""
+        record = self.coverage.get(key)
+        if record is None or (key, item.check) in self._answered:
+            return
+        record.untested = [u for u in record.untested if u.check != item.check]
+        record.untested.append(item)
+
+    def set_answered(self, key: str, check: str) -> None:
+        """A phase got an answer for ``check`` on an endpoint."""
+        self._answered.add((key, check))
+        record = self.coverage.get(key)
+        if record is not None:
+            record.untested = [u for u in record.untested if u.check != check]
 
     def error(self, message: str) -> None:
         """Add an error to the result and log it (does not change the status)."""
@@ -498,6 +521,7 @@ class EngineContext:
             credential_lookup=base.credential_lookup,
             mcp=base.mcp,
             note_hook=lambda text: self.note(case.endpoint_key, text),
+            untested_hook=lambda item: self.set_untested(case.endpoint_key, item),
             payload_cap=payload_cap,
         )
 

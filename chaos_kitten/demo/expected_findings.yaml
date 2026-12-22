@@ -540,11 +540,10 @@ expected_findings:
     parameter: note_id
     min_severity: high
     min_confidence: firm
-    requires: [stateful]
     notes: >
-      Note ids are random UUIDs, so only a multi-step test finds this: create a note as
-      alice (POST /api/notes), then read its id as bob (user_b) -- 200 with alice's note
-      (anonymous: 401). The owner-scoped twin /api/private-notes/{note_id} returns 404.
+      Note ids are random UUIDs, so no example id works. The scan's own POST /api/notes
+      creates one as alice, and GET /api/notes lists it to her. bob (user_b) then reads
+      it -- 200 with alice's note (anonymous: 401). The owner-scoped twin /api/private-notes/{note_id} returns 404.
     cwe: [CWE-639]
     owasp: ["API1:2023 Broken Object Level Authorization"]
 

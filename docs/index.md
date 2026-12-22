@@ -63,7 +63,7 @@ chaos-kitten scan --demo
 ```
 
 Open `chaos-kitten-reports/chaos-kitten-report.html` in your browser. The lab
-has twenty-three documented vulnerabilities, from SQL injection to a poisoned
+has twenty-four documented vulnerabilities, from SQL injection to a poisoned
 MCP tool, and the report shows which ones were found and how. The
 [Quickstart](getting-started/quickstart.md) walks through the same steps in
 more detail.

@@ -21,6 +21,14 @@
           },
           "title": "Admin Only",
           "type": "array"
+        },
+        "shared": {
+          "description": "Operations whose objects every signed-in user may read, as endpoint globs such as `GET /products/*`. They are not tested for broken object level authorization (BOLA).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared",
+          "type": "array"
         }
       },
       "title": "AuthConfig",
@@ -490,6 +498,12 @@
           ],
           "default": null,
           "description": "Exit non-zero when a finding is at or above this severity."
+        },
+        "fail_on_untested": {
+          "default": true,
+          "description": "With `fail_on` set and two identities, exit 3 when an endpoint could not be tested for broken object level authorization (BOLA), because no finding there is not a pass.",
+          "title": "Fail On Untested",
+          "type": "boolean"
         },
         "min_confidence": {
           "default": "tentative",

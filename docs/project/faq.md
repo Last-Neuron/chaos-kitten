@@ -81,7 +81,8 @@ limited. `firm` and `certain` findings have stronger evidence. See
 ## How do I test authorization between users?
 
 Configure two identities, `default` and `user_b`, for two ordinary users. The
-BOLA check then fetches the first user's objects as the second user. See
+BOLA check then finds objects of the first user and fetches them as the second
+user. An endpoint it could not test is reported, not passed over. See
 [Authentication](../guides/authentication.md).
 
 ## Can it log in with a username and password, or MFA?

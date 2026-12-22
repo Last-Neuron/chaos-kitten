@@ -35,7 +35,7 @@ from markupsafe import Markup
 
 from chaos_kitten.models.finding import Finding, mcp_location
 from chaos_kitten.models.http import Exchange
-from chaos_kitten.models.scan import ScanResult, ScanStatus
+from chaos_kitten.models.scan import ScanResult, ScanStatus, UntestedCheck
 from chaos_kitten.reporting._exchange import exchange_text
 from chaos_kitten.reporting._text import (
     Segment,
@@ -130,6 +130,14 @@ class FindingView:
 
 
 @dataclass(frozen=True)
+class UntestedRow:
+    label: str
+    check: str
+    reason: str
+    blocking: bool
+
+
+@dataclass(frozen=True)
 class CoverageRow:
     key: str
     method: str
@@ -143,6 +151,7 @@ class CoverageRow:
     worst: str | None
     worst_rank: int
     skipped_reason: str | None
+    untested: list[UntestedRow]
 
 
 @dataclass(frozen=True)
@@ -165,6 +174,7 @@ class ReportView:
     category_bars: list[Bar]
     findings: list[FindingView]
     coverage: list[CoverageRow]
+    unanswered: int
     meta: list[tuple[str, str, bool]]
     status: str
     status_class: str
@@ -353,6 +363,9 @@ def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
     for f in result.findings:
         if f.endpoint:
             per_endpoint.setdefault(f.endpoint, []).append(f)
+    open_items: dict[str, list[UntestedCheck]] = {}
+    for where_key, item in result.untested():
+        open_items.setdefault(where_key, []).append(item)
     rows = []
     for cov in result.coverage:
         # MCP tools share their server's path; the key tells them apart.
@@ -377,6 +390,17 @@ def _coverage_rows(result: ScanResult) -> list[CoverageRow]:
                 skipped_reason=neutralize(cov.skipped_reason)
                 if cov.skipped_reason
                 else None,
+                untested=[
+                    UntestedRow(
+                        label="not tested"
+                        if item.outcome == "not_tested"
+                        else "unclear",
+                        check=neutralize(item.check.upper()),
+                        reason=neutralize(item.reason),
+                        blocking=item.blocking,
+                    )
+                    for item in open_items.get(cov.key, [])
+                ],
             )
         )
     return rows
@@ -472,6 +496,7 @@ def build_view(
             for i, f in enumerate(findings, start=1)
         ],
         coverage=_coverage_rows(result),
+        unanswered=len(result.untested(blocking=True)),
         meta=_meta(result, duration),
         status=result.status.value,
         status_class=_STATUS_CLASS.get(result.status, "neutral"),

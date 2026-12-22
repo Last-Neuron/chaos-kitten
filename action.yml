@@ -19,7 +19,7 @@ branding:
 #         token: ${{ secrets.STAGING_API_TOKEN }}
 #
 # Exit codes: 0 ok, 1 findings at or above `fail-on`, 2 usage/config/spec/auth
-# error, 3 scan incomplete or failed. Reports are uploaded before the step fails.
+# error, 3 scan incomplete or failed, or an endpoint could not be tested for BOLA. Reports are uploaded before the step fails.
 
 inputs:
   target:
@@ -131,7 +131,7 @@ outputs:
     description: Scan status (completed | incomplete | failed | cancelled | error).
     value: ${{ steps.scan.outputs.status }}
   exit-code:
-    description: Exit code of the scan (0 ok, 1 fail-on exceeded, 2 usage/config error, 3 incomplete).
+    description: Exit code of the scan (0 ok, 1 fail-on exceeded, 2 usage/config error, 3 incomplete or endpoints not tested for BOLA).
     value: ${{ steps.scan.outputs.exit-code }}
   findings:
     description: Number of reported findings.
@@ -151,6 +151,9 @@ outputs:
   max-severity:
     description: Highest finding severity, empty when there are no findings.
     value: ${{ steps.scan.outputs.max-severity }}
+  untested:
+    description: Number of endpoints that got no answer from the two-user (BOLA) test.
+    value: ${{ steps.scan.outputs.untested }}
   sarif-file:
     description: Path of the SARIF report (empty if not generated).
     value: ${{ steps.scan.outputs.sarif-file }}
@@ -313,6 +316,7 @@ runs:
             "medium": counts.get("medium", 0),
             "low": counts.get("low", 0),
             "max-severity": data.get("max_severity") or "",
+            "untested": sum(1 for u in data.get("untested") or [] if u.get("blocking")),
             "sarif-file": reports.get("sarif") or "",
             "html-report": reports.get("html") or "",
             "json-report": reports.get("json") or "",
@@ -350,12 +354,17 @@ runs:
         CK_STATUS: ${{ steps.scan.outputs.status }}
         CK_FAIL_ON: ${{ inputs.fail-on }}
         CK_MAX: ${{ steps.scan.outputs.max-severity }}
+        CK_UNTESTED: ${{ steps.scan.outputs.untested }}
       run: |
+        CK_WHY="scan ${CK_STATUS:-incomplete}: it did not complete (budget, time limit or unreachable target)"
+        if [ "${CK_STATUS}" = "completed" ]; then
+          CK_WHY="${CK_UNTESTED:-some} endpoint(s) could not be tested for BOLA, so this is not a pass; see the job summary"
+        fi
         case "$CK_EXIT" in
           0) echo "Chaos Kitten: scan ${CK_STATUS:-finished}, nothing at or above '${CK_FAIL_ON}'." ;;
           1) echo "::error title=Chaos Kitten::findings at or above '${CK_FAIL_ON}' (highest: ${CK_MAX:-unknown}); see the job summary and reports" ;;
           2) echo "::error title=Chaos Kitten::usage, config, spec or authentication error; see the scan step log" ;;
-          3) echo "::error title=Chaos Kitten::scan ${CK_STATUS:-incomplete}: it did not complete (budget, time limit or unreachable target)" ;;
+          3) echo "::error title=Chaos Kitten::${CK_WHY}" ;;
           "") echo "::error title=Chaos Kitten::the scan did not run"; exit 1 ;;
           *) echo "::error title=Chaos Kitten::scan exited with code ${CK_EXIT}" ;;
         esac

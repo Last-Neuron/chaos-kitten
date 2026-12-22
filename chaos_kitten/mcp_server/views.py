@@ -257,6 +257,19 @@ def _skipped(coverage: Sequence[EndpointCoverage]) -> list[dict[str, str]]:
     return out
 
 
+def _untested(result: ScanResult) -> list[dict[str, Any]]:
+    return [
+        {
+            "endpoint": clean_text(key, URL_LIMIT),
+            "check": clean_text(item.check, _ID_LIMIT),
+            "outcome": item.outcome,
+            "reason": clean_text(item.reason, TEXT_LIMIT),
+            "blocking": item.blocking,
+        }
+        for key, item in result.untested()[:MAX_LIST_ITEMS]
+    ]
+
+
 def scan_view(result: ScanResult, *, top: int = 10) -> dict[str, Any]:
     """A scan with its statistics and its ``top`` most severe findings."""
     from chaos_kitten.reporting.summary import sort_findings
@@ -279,6 +292,8 @@ def scan_view(result: ScanResult, *, top: int = 10) -> dict[str, Any]:
         "max_severity": top_severity.value if top_severity else None,
         "findings_total": len(findings),
         "endpoints_skipped": len(skipped),
+        # No finding on these does not mean that they are safe.
+        "endpoints_without_answer": len(result.untested(blocking=True)),
         "top_findings": [finding_row(f) for f in findings[: max(0, top)]],
         UNTRUSTED_KEY: {
             "api_title": clean_optional(result.api_title, SHORT_LIMIT),
@@ -290,6 +305,7 @@ def scan_view(result: ScanResult, *, top: int = 10) -> dict[str, Any]:
                 result.warnings, limit=TEXT_LIMIT, max_items=MAX_LIST_ITEMS
             ),
             "skipped_endpoints": _skipped(result.coverage),
+            "untested_endpoints": _untested(result),
         },
     }
 

@@ -82,7 +82,11 @@ Some details that matter for trust:
   when the object is shown to belong to the default identity and an anonymous
   request is refused, otherwise medium and `tentative`. With `--stateful`, a
   second user reading or changing an object the scan created as the default
-  user is `certain`. Without a second identity, the check can only enumerate
+  user is `certain`. The object comes from the spec's example id or from what
+  the API lists to the default user; an endpoint without an answer is reported
+  as untested, never as clean
+  ([where the ids come from](../guides/authentication.md#where-the-ids-come-from)).
+  Without a second identity, the check can only enumerate
   adjacent ids and reports a `tentative` medium finding; a 404 for the
   adjacent id is never a finding.
 - **BFLA** calls administrator functions as an ordinary user. It needs data in

@@ -25,6 +25,7 @@ from chaos_kitten.models.attack import AttackCase, InjectionPoint
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.http import Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile
+from chaos_kitten.models.scan import UntestedCheck
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 from chaos_kitten.profiles import load_profiles
 
@@ -122,6 +123,7 @@ async def _make_ctx(
     identities: Sequence[str],
     intensity: str,
     notes: list[str] | None = None,
+    untested: list[UntestedCheck] | None = None,
 ) -> tuple[CheckContext, HttpExecutor]:
     executor = HttpExecutor(target.config, transport=target.transport())
     await executor.__aenter__()
@@ -133,6 +135,7 @@ async def _make_ctx(
         identities=tuple(identities),
         send_burst=executor.send_burst,
         note_hook=notes.append if notes is not None else None,
+        untested_hook=untested.append if untested is not None else None,
     )
     ctx.baselines[endpoint.key] = await executor.send(base_request)
     return ctx, executor
@@ -150,10 +153,12 @@ async def run_active(
     identities: Sequence[str] = ("default",),
     intensity: str = "medium",
     notes: list[str] | None = None,
+    untested: list[UntestedCheck] | None = None,
 ) -> list[Finding]:
     """Run one active check against ``target`` and return its findings.
 
-    ``notes`` collects the coverage notes the check records (``ctx.note``).
+    ``notes`` collects the coverage notes the check records (``ctx.note``) and
+    ``untested`` what it gave no answer for (``ctx.untested``).
     """
     ctx, executor = await _make_ctx(
         target,
@@ -163,6 +168,7 @@ async def run_active(
         identities=identities,
         intensity=intensity,
         notes=notes,
+        untested=untested,
     )
     try:
         case = AttackCase(

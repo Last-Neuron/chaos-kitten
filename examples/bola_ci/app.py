@@ -7,7 +7,7 @@ Run it: uvicorn app:app --port 8000
 import os
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Path
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 app = FastAPI(title="Orders API")
@@ -43,10 +43,7 @@ def list_orders(user: User) -> list[dict]:
 
 
 @app.get("/orders/{order_id}")
-def get_order(
-    order_id: Annotated[int, Path(examples=[1041])],
-    user: User,
-) -> dict:
+def get_order(order_id: int, user: User) -> dict:
     order = ORDERS.get(order_id)
     broken = os.environ.get("BROKEN") == "1"
     if order is None or (order["owner"] != user and not broken):

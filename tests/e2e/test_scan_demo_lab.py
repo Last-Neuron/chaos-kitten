@@ -336,7 +336,7 @@ def test_every_expected_finding_is_reported(
 def test_mode_dependent_expectations_are_gated(expected: dict[str, Any]) -> None:
     every = {"fuzz", "stateful", "race", "destructive_mode"}
     gated = {e["id"] for e in expected["expected_findings"] if not demanded(e, set())}
-    assert gated == {"bola-notes-read", "bola-notes-write", "race-coupon-redeem"}
+    assert gated == {"bola-notes-write", "race-coupon-redeem"}
     assert all(demanded(e, every) for e in expected["expected_findings"])
     race = next(
         e for e in expected["expected_findings"] if e["id"] == "race-coupon-redeem"

@@ -129,9 +129,10 @@ The whole workflow, permissions included, is in
 [GitHub Actions](https://chaos-kitten.vercel.app/docs/guides/ci/github-actions/). There is a page for
 [GitLab, Jenkins and Azure](https://chaos-kitten.vercel.app/docs/guides/ci/gitlab-and-others/) too.
 
-**Limit:** an endpoint such as `/orders/{order_id}` is only tested when the spec has an
-example id that belongs to the first user. A scanner also cannot know who should own what,
-so keep your own ownership tests. [How to test for BOLA in CI](https://chaos-kitten.vercel.app/docs/guides/bola-in-ci/)
+It takes the ids from what the API lists to the first user, so your spec needs no real
+ones. When it cannot test an endpoint, it says so and the build does not pass.
+
+**Limit:** a scanner cannot know who should own what, so keep your own ownership tests. [How to test for BOLA in CI](https://chaos-kitten.vercel.app/docs/guides/bola-in-ci/)
 has both, side by side.
 
 ## Scan an MCP server
@@ -212,16 +213,16 @@ Findings carry their OWASP API Security, OWASP LLM and CWE ids.
 The repository ships the Vulnerable Kitten Lab, a deliberately insecure API
 (REST, an MCP server and a chat assistant) with 27 expected findings and safe
 control endpoints and tools that must stay clean. Each run is scored only
-against the expectations its modes can reach: 24 need no opt-in mode, 2 more
-need `--stateful`, and 1 needs `--race` with destructive mode. Our runs on
+against the expectations its modes can reach: 25 need no opt-in mode, 1 more
+needs `--stateful`, and 1 needs `--race` with destructive mode. Our runs on
 2026-12-22:
 
 | Run | Expected findings found | Findings on safe controls | Total findings | Requests | Time |
 | --- | --- | --- | --- | --- | --- |
-| `chaos-kitten scan --demo` | 24 of 24 | 0 | 26 | 1,411 | 28 s |
-| `--stateful` | 26 of 26 | 0 | 28 | 1,423 | 28 s |
-| `--fuzz --fuzz-level 3` | 24 of 24 | 0 | 34 | 1,912 | 38 s |
-| `--race --allow-destructive` | 25 of 25 | 0 | 27 | 1,492 | 30 s |
+| `chaos-kitten scan --demo` | 25 of 25 | 0 | 27 | 1,418 | 28 s |
+| `--stateful` | 26 of 26 | 0 | 28 | 1,430 | 28 s |
+| `--fuzz --fuzz-level 3` | 25 of 25 | 0 | 35 | 1,919 | 38 s |
+| `--race --allow-destructive` | 26 of 26 | 0 | 28 | 1,505 | 30 s |
 
 The totals include findings the lab file lists as likely extras, such as
 missing security headers and, with `--fuzz`, server errors on invalid input.

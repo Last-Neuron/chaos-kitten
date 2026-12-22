@@ -58,6 +58,12 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Opt-in phases**: schema fuzzing (`--fuzz`, `--fuzz-level`), stateful
   create-read-update flows with cross-user checks on created objects (`--stateful`),
   and race conditions on single-use operations (`--race`, destructive mode only).
+- **No silent pass on BOLA** (#305): the two-user test finds an object of the first user in
+  what the API lists (`GET /orders` for `/orders/{id}`, `GET /me`, or the object its own
+  `POST` created) when the spec has no example id that works. An endpoint it gets no
+  answer for is named in the console and every report, with the reason, and `--fail-on`
+  then exits `3` (`reporting.fail_on_untested`). `auth.shared` lists what every signed-in
+  user may read.
 - **Passive checks**: security headers, verbose errors and stack traces, secrets in
   responses (the report shows the type, never the secret), sensitive data exposure,
   server and version banners, and insecure cookies.
