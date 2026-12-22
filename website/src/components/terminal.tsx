@@ -34,10 +34,10 @@ const sevTone: Record<Row["sev"], Tone> = { CRITICAL: "crit", HIGH: "high" };
 
 const LINES: readonly Line[] = [
   [["╭─ ", "dim"], ["=^..^=", "brand"], [" ──────────────────────────────────────────────────", "dim"]],
-  [["│ ", "dim"], ["Scan 20261220-120538-5930c2  ", "fg"], ["completed", "ok"], ["  in 27.8s", "fg"]],
+  [["│ ", "dim"], ["Scan 20261222-171007-6c4f7d  ", "fg"], ["completed", "ok"], ["  in 28.1s", "fg"]],
   [["│ ", "dim"], ["target   ", "dim"], ["http://127.0.0.1:5000", "path"], ["  (Vulnerable Kitten Lab)", "fg"]],
-  [["│ ", "dim"], ["coverage ", "dim"], ["38 endpoint(s), 238 attack case(s), 1403 request(s) sent, 0 blocked, 0 failed", "fg"]],
-  [["│ ", "dim"], ["findings ", "dim"], ["25  ", "fg"], ["4 critical", "crit"], [" · ", "dim"], ["12 high", "high"], [" · 5 medium · 2 low · 2 info", "fg"]],
+  [["│ ", "dim"], ["coverage ", "dim"], ["40 endpoint(s), 272 attack case(s), 1418 request(s) sent, 0 blocked, 0 failed", "fg"]],
+  [["│ ", "dim"], ["findings ", "dim"], ["27  ", "fg"], ["4 critical", "crit"], [" · ", "dim"], ["14 high", "high"], [" · 5 medium · 2 low · 2 info", "fg"]],
   [["╰──────────────────────────────────────────────────────────", "dim"]],
   [[" Severity   Confidence   Rule                                    Endpoint", "dim"]],
   ...FINDINGS.map(
@@ -52,8 +52,8 @@ const LINES: readonly Line[] = [
 ];
 
 const TEXT_ALTERNATIVE =
-  "Terminal output of chaos-kitten scan --demo against the bundled Vulnerable Kitten Lab: the scan completed in 27.8 seconds, " +
-  "covered 38 endpoints with 238 attack cases and 1,403 requests, and reported 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info). " +
+  "Terminal output of chaos-kitten scan --demo against the bundled Vulnerable Kitten Lab: the scan completed in 28.1 seconds, " +
+  "covered 40 endpoints with 272 attack cases and 1,418 requests, and reported 27 findings (4 critical, 14 high, 5 medium, 2 low, 2 info). " +
   "The first findings are OS command injection in the MCP tool run_diagnostics, SQL injection in POST /api/login, prompt injection in " +
   "POST /api/assistant/chat, cross-user BOLA in GET /api/users/{user_id} and a poisoned MCP tool, add_numbers.";
 

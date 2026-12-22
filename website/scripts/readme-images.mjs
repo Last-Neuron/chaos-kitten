@@ -94,7 +94,7 @@ try {
     }
   });
   for (const [name, title, height] of [
-    ["finding-bola", "Broken object level authorization (cross-user access)", 430],
+    ["finding-bola", /cross-user access[^]*\/api\/users\//, 430],
     ["finding-mcp", "carries hidden instructions for the model", 430],
   ]) {
     const card = page.locator(".finding").filter({ hasText: title }).first();

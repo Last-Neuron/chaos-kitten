@@ -111,12 +111,10 @@ export const INSTALL_METHODS: readonly InstallMethod[] = [
 ] as const;
 
 /**
- * 1.0.0 is not on PyPI yet (the README's Quickstart says the same), so the
- * commands above do not work until it is published. Until then the quick start
- * shows this install from a clone. Set it to null once `pip install
- * chaos-kitten` installs 1.0.0.
+ * An install command that works before a release is on PyPI, or `null` when the
+ * commands above do. RELEASING.md says when to set it.
  */
-export const PRE_RELEASE_INSTALL: string | null = `git clone ${REPO_URL} && pip install "./chaos-kitten[demo,mcp]"`;
+export const PRE_RELEASE_INSTALL: string | null = null;
 
 /** The container image, for CI runners and machines without Python. */
 export const DOCKER = {
@@ -231,23 +229,22 @@ export const OUTPUT_FORMATS = ["HTML", "JSON", "Markdown", "SARIF 2.1.0", "JUnit
 
 /**
  * The default `chaos-kitten scan --demo` run of the README's Benchmark table
- * (1.0.0, 2026-12-20), scored with scripts/check_benchmark.py against
- * examples/demo_api/expected_findings.yaml. Re-measured for this page on the
- * same day: 23/23, 0 false positives, 25 findings, 1,403 requests, 27.8 s.
- * Change these only together with the README.
+ * (1.0.0, 2026-12-22), scored with scripts/check_benchmark.py against
+ * examples/demo_api/expected_findings.yaml. Change these only together with
+ * the README.
  */
 export const BENCHMARK = {
-  /** Expected findings that need no opt-in mode (VULN-01 to VULN-21). */
-  expected: 23,
-  found: 23,
-  /** Safe control endpoints (16) and MCP tools (1) that must stay clean. */
-  controls: 17,
+  /** Expected findings that need no opt-in mode (all but the coupon race and changing a note). */
+  expected: 25,
+  found: 25,
+  /** Safe control endpoints (17) and MCP tools (1) that must stay clean. */
+  controls: 18,
   falsePositives: 0,
-  findings: 25,
-  requests: 1403,
+  findings: 27,
+  requests: 1418,
   durationSeconds: 28,
   /** Expected findings that need --stateful or --race with destructive mode; not part of the default run. */
-  optInOnly: 3,
+  optInOnly: 2,
 } as const;
 
 export type NavLink = { href: string; label: string };
