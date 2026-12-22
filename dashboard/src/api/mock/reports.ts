@@ -3,6 +3,8 @@
  * public demo produces a real, well-formed file. The real server renders
  * these with `chaos_kitten.reporting`.
  */
+import urbanist from "@fontsource-variable/urbanist/files/urbanist-latin-wght-normal.woff2?inline";
+
 import type { Finding, ReportFormat, ScanResult, Severity } from "../types";
 
 const ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
@@ -103,8 +105,9 @@ function html(r: ScanResult): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chaos Kitten report — ${escapeHtml(r.name ?? r.id)}</title>
 <style>
-:root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{margin:0;background:#10141d;color:#e9eef6}
+@font-face{font-family:"Urbanist";font-weight:100 900;src:url(${urbanist}) format("woff2")}
+:root{color-scheme:dark;font-family:"Urbanist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;font-weight:500;background:#10141d;color:#e9eef6}
 header{padding:32px;border-bottom:1px solid #2f3748}
 h1{margin:0 0 6px;font-size:24px}.muted{color:#aab3c5;font-size:13px;margin-top:4px}
 main{padding:24px 32px;max-width:1100px}

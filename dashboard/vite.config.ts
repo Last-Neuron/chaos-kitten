@@ -51,7 +51,8 @@ export default defineConfig(({ mode }) => {
       sourcemap: false,
       chunkSizeWarningLimit: 700,
       // Libraries change less often than the app: a chunk of their own stays cached.
-      rolldownOptions: { output: { codeSplitting: { groups: [{ name: "vendor", test: /node_modules/ }] } } },
+      // (The font the demo's sample report embeds belongs with the demo data instead.)
+      rolldownOptions: { output: { codeSplitting: { groups: [{ name: "vendor", test: /node_modules(?!.*\.woff2)/ }] } } },
     },
     server: {
       port: 5173,

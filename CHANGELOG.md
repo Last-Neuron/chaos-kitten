@@ -60,7 +60,7 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Authentication**: named identities of type `bearer`, `basic`, `api_key` (header,
   query or cookie), `cookie`, `oauth2_client_credentials` and `login` (a request-based
   login flow, with TOTP through the `mfa` extra).
-- **Reports**: self-contained HTML (no CDN, dark and light themes, filters), JSON (the
+- **Reports**: self-contained HTML (no CDN, fonts inside, dark and light themes, filters), JSON (the
   full `ScanResult`), Markdown, SARIF 2.1.0 for GitHub code scanning, JUnit XML, and PDF
   through the `pdf` extra. Files are named `chaos-kitten-report.<ext>` and go to
   `./chaos-kitten-reports` by default.
