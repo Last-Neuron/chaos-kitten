@@ -1511,8 +1511,9 @@ class TestPackaging:
             assert (REPO_ROOT / path).exists(), path
 
     def test_compose_builds_the_lab_from_the_repository_root(self) -> None:
+        folder = REPO_ROOT / "docker"
         compose = yaml.safe_load(
-            (REPO_ROOT / "docker-compose.yaml").read_text(encoding="utf-8")
+            (folder / "docker-compose.yaml").read_text(encoding="utf-8")
         )
         builds = [
             service["build"]
@@ -1520,7 +1521,8 @@ class TestPackaging:
             if isinstance(service.get("build"), dict)
             and service["build"].get("dockerfile") == "examples/demo_api/Dockerfile"
         ]
-        assert builds and all(build["context"] == "." for build in builds)
+        assert builds
+        assert all((folder / b["context"]).resolve() == REPO_ROOT for b in builds)
 
     def test_readme_documents_every_vulnerability_and_identity(self) -> None:
         readme = (LAB_DIR / "README.md").read_text(encoding="utf-8")

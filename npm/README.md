@@ -56,4 +56,4 @@ Releases are built and published by the repository's
 with a provenance statement you can check with `npm audit signatures`.
 
 MIT licensed. Report security problems as described in
-[SECURITY.md](https://github.com/Last-Neuron/chaos-kitten/blob/main/SECURITY.md).
+[SECURITY.md](https://github.com/Last-Neuron/chaos-kitten/security/policy).

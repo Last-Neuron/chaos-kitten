@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 (version strings follow PEP 440, e.g. `1.1.0rc1`). Release steps: [.github/RELEASING.md](.github/RELEASING.md).
 
+## [Unreleased]
+
+### Changed
+
+- The repository's Docker files live in `docker/`: build the image with
+  `docker build -f docker/Dockerfile .` and start the lab with
+  `docker compose -f docker/docker-compose.yaml up -d demo`. The example environment file is
+  `examples/.env.example`.
+
 ## [1.0.0] - 2026-12-22
 
 Chaos Kitten 1.0 is a ground-up rewrite. It is now a deterministic, offline-first

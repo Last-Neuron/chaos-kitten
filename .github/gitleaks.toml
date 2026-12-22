@@ -1,7 +1,7 @@
 # Gitleaks configuration for Chaos Kitten (https://github.com/gitleaks/gitleaks).
 #
-#   gitleaks dir . --config .gitleaks.toml          # working tree
-#   gitleaks git . --config .gitleaks.toml          # history
+#   gitleaks dir . --config .github/gitleaks.toml          # working tree
+#   gitleaks git . --config .github/gitleaks.toml          # history
 #
 # Runs in CI (ci.yml, job "secrets") and as a pre-commit hook.
 #

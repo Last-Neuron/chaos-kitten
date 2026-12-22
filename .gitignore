@@ -60,7 +60,7 @@ audit.jsonl
 /chaos-kitten.yaml
 .env
 .env.*
-!.env.example
+!examples/.env.example
 secrets.yaml
 *.pem
 *.key

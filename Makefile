@@ -66,13 +66,13 @@ build: dashboard ## Build sdist + wheel (with the dashboard) into dist/
 	$(UV) build
 
 docker: ## Build the container image (IMAGE=chaos-kitten:local)
-	docker build -t $(IMAGE) .
+	docker build -f docker/Dockerfile -t $(IMAGE) .
 
 smoke-docker: docker ## Smoke-test the container image
 	SKIP_BUILD=1 scripts/smoke_docker.sh $(IMAGE)
 
 compose-scan: ## Start the lab with docker compose and scan it as your user
-	CK_UID=$$(id -u) CK_GID=$$(id -g) docker compose --profile scan run --rm scan
+	CK_UID=$$(id -u) CK_GID=$$(id -g) docker compose -f docker/docker-compose.yaml --profile scan run --rm scan
 
 website: ## Build the website (Next.js)
 	cd website && npm ci --no-audit --no-fund && npm run build

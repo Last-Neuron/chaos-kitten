@@ -111,7 +111,7 @@ The published image contains the core install only. To bake extras in, build
 it yourself with the `EXTRAS` build argument:
 
 ```bash
-docker build --build-arg EXTRAS=ai,mfa -t chaos-kitten:ai .
+docker build -f docker/Dockerfile --build-arg EXTRAS=ai,mfa -t chaos-kitten:ai .
 ```
 
 To scan a service on your host from inside the container, use

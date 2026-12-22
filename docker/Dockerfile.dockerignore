@@ -1,3 +1,4 @@
+# Read by BuildKit for docker/Dockerfile; the paths are relative to the repository root.
 # Allow-list: only what the image build needs is sent to the daemon.
 *
 !pyproject.toml

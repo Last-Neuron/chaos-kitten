@@ -127,12 +127,12 @@ Inside the container the server must listen on `0.0.0.0`; publishing the port
 on `127.0.0.1` keeps it reachable from your machine only. Open the
 `Dashboard:` link from the container's output.
 
-The repository's `docker-compose.yaml` has a `dashboard` profile that serves
+The repository's `docker/docker-compose.yaml` has a `dashboard` profile that serves
 the dashboard on `127.0.0.1:8484` with a persistent volume:
 
 ```bash
-docker compose --profile dashboard up -d dashboard
-docker compose logs dashboard | grep Dashboard   # the sign-in link
+docker compose -f docker/docker-compose.yaml --profile dashboard up -d dashboard
+docker compose -f docker/docker-compose.yaml logs dashboard | grep Dashboard   # the sign-in link
 ```
 
 Set `CHAOS_KITTEN_SERVER_TOKEN` before `up` for a token that survives
