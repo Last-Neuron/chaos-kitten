@@ -261,6 +261,7 @@ What non-destructive mode does and does not prevent is spelled out in
 | How | Command |
 | --- | --- |
 | pipx | `pipx install chaos-kitten` |
+| npx | `npx chaos-kitten` (starts the Python release through uv or pipx) |
 | pip | `pip install chaos-kitten` |
 | From a clone | `pip install "./chaos-kitten[demo]"` |
 | Docker | the image `ghcr.io/last-neuron/chaos-kitten`, see [Installation](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/installation.md#docker) |

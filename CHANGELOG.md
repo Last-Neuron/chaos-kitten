@@ -96,6 +96,12 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **GitHub Action** `Last-Neuron/chaos-kitten@v1` with SARIF upload, a report artifact,
   a job summary, step outputs and an `mcp-endpoints` input; examples in `examples/ci/`,
   including a gate for agent-authored pull requests.
+- **npm launcher**: `npx chaos-kitten` starts the PyPI release with the same version
+  through uv or pipx. It has no dependencies and no install script, and
+  `npx -y chaos-kitten mcp` works as an MCP server command.
+- **Verifiable releases**: PyPI and npm are published from a tag with Trusted Publishing
+  (no stored token), every file and the container image carry build provenance, and
+  GitHub Actions are pinned to commit SHAs.
 - **Container image** `ghcr.io/last-neuron/chaos-kitten` (amd64 and arm64, non-root uid
   10001, health check) and a `docker-compose.yaml` with the demo lab.
 - **Vulnerable Kitten Lab** (`chaos-kitten demo`, `demo` extra): an intentionally

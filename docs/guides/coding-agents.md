@@ -113,6 +113,16 @@ can fetch it on demand:
 }
 ```
 
+With Node.js, the [npm launcher](../getting-started/installation.md#npx-nodejs)
+does the same through uv or pipx:
+
+```json
+{
+  "command": "npx",
+  "args": ["-y", "chaos-kitten", "mcp"]
+}
+```
+
 ## Tools
 
 | Tool | What it does |
