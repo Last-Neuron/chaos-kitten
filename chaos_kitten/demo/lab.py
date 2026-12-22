@@ -24,7 +24,9 @@ attack surface and the scanner's multi-step phases:
   the authenticated control ``/mcp-secure``; :mod:`chaos_kitten.demo.mcp_lab`);
 * notes without an owner check (VULN-22, found by the *stateful* phase) and a
   single-use coupon with a race window (VULN-23, found by the *race* phase in
-  destructive mode), each with a correct twin.
+  destructive mode), each with a correct twin;
+* an administrator function that any signed-in user can call (VULN-24, needs the
+  ``admin`` identity for a firm result), with a twin that checks the role.
 
 Lab-only test hook (not part of the API, not in ``openapi.yaml``):
 ``GET /__lab/mcp-calls`` returns how often each MCP tool ran and whether the
@@ -161,7 +163,8 @@ class DemoUser(NamedTuple):
 
 #: Seeded accounts. ``alice`` and ``bob`` are the two ordinary users used by the
 #: demo scanner config (identities ``default`` and ``user_b``); ``admin`` is the
-#: prize for the SQL injection authentication bypass.
+#: prize for the SQL injection authentication bypass, and the scanner's ``admin``
+#: identity (``role: admin``).
 DEMO_USERS: tuple[DemoUser, ...] = (
     DemoUser(
         1, "admin", "Sup3r-Secret-Purr!", "admin@example.com", "admin", "admin-token"
@@ -790,6 +793,32 @@ def admin_list_users() -> Response:
         for r in rows
     ]
     return jsonify(users=users, count=len(users))
+
+
+@lab.get("/api/admin/stats")
+def admin_stats() -> Response:
+    """VULN-24: any signed-in user can call this administrator function."""
+    if _current_user() is None:
+        return _unauthorized()
+    # VULN-24: the caller is authenticated, but the role is never checked.
+    count = _db().execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+    return jsonify(
+        accounts_exist=count > 0,
+        monthly_revenue=48213.5,
+        refund_rate=0.031,
+        top_customer="Biscuit & Sons",
+    )
+
+
+@lab.get("/api/admin/audit-log")
+def admin_audit_log() -> Response:
+    """SAFE: the same kind of function with the role check in place."""
+    user = _current_user()
+    if user is None:
+        return _unauthorized()
+    if user["role"] != "admin":
+        return _error(403, "administrators only")
+    return jsonify(entries=[{"actor": "admin", "action": "rotated the catnip key"}])
 
 
 @lab.get("/api/debug/config")

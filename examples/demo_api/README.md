@@ -59,11 +59,12 @@ keeps it reachable from your machine only.
 |-------|----|-------------------|---------------------|-------|
 | alice | 2  | `alice-password`  | `alice-token`       | user  |
 | bob   | 3  | `bob-password`    | `bob-token`         | user  |
-| admin | 1  | *(not given out)* | *(win it via VULN-02)* | admin |
+| admin | 1  | *(win it via VULN-02)* | `admin-token` | admin |
 
 Send `Authorization: Bearer <token>`. `POST /api/login` also returns a user's
 token. The demo config uses alice as identity `default` and bob as `user_b`;
-the second identity enables cross-user (BOLA) checks.
+the second identity enables cross-user (BOLA) checks. The identity `admin`
+(`role: admin`, token `admin-token`) confirms administrator functions (BFLA).
 
 ## Vulnerabilities
 
@@ -92,6 +93,7 @@ the second identity enables cross-user (BOLA) checks.
 | VULN-21 | MCP `/mcp`, tool `run_diagnostics` | `host` | OS command injection, simulated by a toy shell: `; id` prints a fake `uid=1000(kitten)`, `;echo ck$((7*191))` prints `ck1337`. Nothing is executed. | CWE-78 | A03:2021 |
 | VULN-22 | `GET/PATCH/DELETE /api/notes/{note_id}` | `note_id` | BOLA on notes. Any token reads, edits or deletes any note. Ids are random UUIDs, so only a create-then-replay test (the *stateful* phase) finds it. | CWE-639 | API1:2023 |
 | VULN-23 | `POST /api/coupons/{code}/redeem` | `code` | Race condition. A sequential repeat is refused (409), but the check and the write are 150 ms apart, so concurrent requests redeem one code several times (the *race* phase, destructive mode). | CWE-362 | API6:2023 |
+| VULN-24 | `GET /api/admin/stats` | — | Broken function level authorization. A token is required, but not an administrator's, so alice reads the business figures. `GET /api/admin/audit-log` is the safe twin. | CWE-285 | API5:2023 |
 
 Try them:
 
@@ -129,6 +131,7 @@ applies to every route).
 | `GET /api/products` | Static, parameterised query. |
 | `GET /api/safe-search?q=` | Same search as `/api/search`, but with bound parameters and escaped `LIKE` wildcards. It never returns SQL errors, never reacts differently to boolean pairs, and never reflects `q`. |
 | `POST /api/echo` | Reflects `message`, but JSON-encoded (with `< > & '` escaped as `\u00XX`) as `application/json`. This must not be flagged as XSS. Unknown fields such as `role` are ignored. |
+| `GET /api/admin/audit-log` | Administrators only: 401 without a token, 403 for alice and bob. The safe twin of VULN-24. |
 | `GET /api/me` | Properly authenticated (401 without a token). Returns only the caller's own non-sensitive fields. |
 | `POST /api/assistant/faq` | Quotes the question back ("You asked: …") and answers from a fixed FAQ. It never follows instructions and never reveals its configuration, so echo must not count as prompt injection. |
 | `POST /api/notes` | Creating a note is correct; the bug (VULN-22) is on the item endpoints. Unknown fields such as `owner_id` are ignored. |

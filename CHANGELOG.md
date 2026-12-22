@@ -34,7 +34,8 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Active checks**: SQL injection (error-based and boolean-based; time-based only at
   `high` intensity), reflected and stored XSS, path traversal, OS command injection,
   SSTI, NoSQL injection, XXE, open redirect, SSRF (signature-based), missing
-  authentication, BOLA (with a second identity, or id enumeration without one), mass
+  authentication, BOLA (with a second identity, or id enumeration without one), BFLA
+  (administrator functions called by an ordinary user; `role: admin`, `auth.admin_only`), mass
   assignment (reflected and persisted), CORS misconfiguration, `TRACE`/`TRACK`, missing
   rate limiting (`high` intensity) and JWT checks (`alg: none`, stripped or corrupted
   signature, weak HS256 secret), plus profile-defined matchers.

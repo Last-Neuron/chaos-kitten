@@ -55,6 +55,54 @@ export const BUILTIN_PROFILES: AttackProfile[] = [
   },
   {
     "schema_version": 2,
+    "id": "bfla",
+    "name": "Broken Function Level Authorization",
+    "category": "access-control",
+    "check": "bfla",
+    "severity": "high",
+    "confidence": "firm",
+    "description": "Detects Broken Function Level Authorization (BFLA), where an ordinary user can call operations that are meant for administrators. This is an endpoint-level differential check, not a payload fuzzer. An operation counts as administrator-only when auth.admin_only lists it, or when its path, scope, tag or operation id says so. The check calls it as an identity without the admin role and compares the answer with an anonymous request and, when one is configured, with an identity that has the admin role. State-changing operations are never replayed in non-destructive mode.",
+    "cwe": [
+      "CWE-285",
+      "CWE-862"
+    ],
+    "owasp": [
+      "API5:2023 Broken Function Level Authorization",
+      "A01:2021 Broken Access Control"
+    ],
+    "targets": {
+      "locations": [
+        "query",
+        "body",
+        "path"
+      ],
+      "fields": [],
+      "json_types": [],
+      "methods": [],
+      "paths": [],
+      "content_types": [],
+      "requires_auth": null
+    },
+    "payloads": [],
+    "matchers": [],
+    "matchers_condition": "or",
+    "remediation": "Deny by default and check the caller's role in every administrator function, on the server, in one shared place such as middleware or a policy layer. Do not rely on hidden links or on the client. Add a test for each administrator operation that calls it as an ordinary user and expects a refusal.",
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/",
+      "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+    ],
+    "tags": [
+      "access-control",
+      "bfla",
+      "authorization",
+      "owasp-api5"
+    ],
+    "default_enabled": true,
+    "experimental": false,
+    "options": {}
+  },
+  {
+    "schema_version": 2,
     "id": "bola",
     "name": "Broken Object Level Authorization",
     "category": "access-control",

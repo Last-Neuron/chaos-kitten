@@ -37,6 +37,9 @@ EXPECTED: dict[str, tuple[list[list[str]], list[tuple[str, str, bool]]]] = {
     "GET /api/me": ([["bearerAuth"]], []),
     "GET /api/users/{user_id}": ([["bearerAuth"]], [("user_id", "path", True)]),
     "GET /api/admin/users": ([["bearerAuth"]], []),
+    # VULN-24 (BFLA) and its safe twin
+    "GET /api/admin/stats": ([["bearerAuth"]], []),
+    "GET /api/admin/audit-log": ([["bearerAuth"]], []),
     "GET /api/debug/config": ([], []),
     "GET /api/files": ([], [("name", "query", True)]),
     "GET /api/redirect": ([], [("next", "query", True)]),
@@ -225,7 +228,8 @@ async def test_baselines_are_accepted_by_the_lab(tmp_path: Path) -> None:
         for k, s in statuses.items()
         if s >= 400 and k != "GET /api/crash" and k not in UUID_ITEM_ENDPOINTS
     }
-    assert rejected == {}, statuses
+    # alice is not an administrator: the safe twin of VULN-24 refuses that user.
+    assert rejected == {"GET /api/admin/audit-log": 403}, statuses
     assert {k: statuses[k] for k in UUID_ITEM_ENDPOINTS} == dict.fromkeys(
         UUID_ITEM_ENDPOINTS, 404
     )

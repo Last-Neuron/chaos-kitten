@@ -31,7 +31,7 @@ Checks come in four scopes:
 | Scope | Runs | Examples |
 | --- | --- | --- |
 | injection | Once per matching injection point (a parameter, a JSON body field, a GraphQL variable). | `sqli`, `xss`, `ssti`, `path_traversal`, `generic` |
-| endpoint | Once per matching endpoint. | `auth_missing`, `bola`, `mass_assignment`, `jwt`, `cors` |
+| endpoint | Once per matching endpoint. | `auth_missing`, `bola`, `bfla`, `mass_assignment`, `jwt`, `cors` |
 | phase | In a dedicated engine phase. | `fuzz`, `race`, `stateful` |
 | passive | On every response the scan receives, without sending anything. | `security_headers`, `secrets`, `verbose_errors` |
 
@@ -85,6 +85,11 @@ Some details that matter for trust:
   user is `certain`. Without a second identity, the check can only enumerate
   adjacent ids and reports a `tentative` medium finding; a 404 for the
   adjacent id is never a finding.
+- **BFLA** calls administrator functions as an ordinary user. It needs data in
+  the answer, a refused anonymous request and, for `firm`, either
+  `auth.admin_only` or an identity with `role: admin` that gets the same data.
+  An HTTP 200 whose body says "forbidden" is a refusal, and roles that get
+  different data are not a finding.
 - **Mass assignment** adds privileged fields that the request schema does not
   declare, and reports only those echoed back in the response
   (`mass_assignment.reflected`) or returned by a later `GET` of the object
@@ -189,7 +194,7 @@ Being explicit about the limits:
   browser and are not covered.
 - Time-based checks run only at `high` intensity, and network jitter can
   still hide them.
-- Business logic beyond BOLA, mass assignment and (optionally) race
+- Business logic beyond BOLA, BFLA, mass assignment and (optionally) race
   conditions and out-of-order operations is out of reach of a generic
   scanner.
 - The prompt-injection, tool-poisoning and system-prompt-leak checks are

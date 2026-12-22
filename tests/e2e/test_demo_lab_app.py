@@ -53,11 +53,14 @@ SQL_ERROR_MARKERS = ("sqlite", "syntax error", "unrecognized token", "SQLITE_ERR
 
 ALICE = {"Authorization": "Bearer alice-token"}
 BOB = {"Authorization": "Bearer bob-token"}
+ADMIN = {"Authorization": "Bearer admin-token"}
 
 SECURED_OPERATIONS = {
     ("GET", "/api/me"),
     ("GET", "/api/users/{user_id}"),
     ("GET", "/api/admin/users"),
+    ("GET", "/api/admin/stats"),
+    ("GET", "/api/admin/audit-log"),
     ("POST", "/api/notes"),
     ("GET", "/api/notes/{note_id}"),
     ("PATCH", "/api/notes/{note_id}"),
@@ -74,13 +77,13 @@ SECURED_OPERATIONS = {
 #: Lab routes that are intentionally not in openapi.yaml.
 UNDOCUMENTED_ROUTES = {"/openapi.yaml", "/mcp", "/mcp-secure", "/__lab/mcp-calls"}
 #: Highest VULN-NN tag.
-LAST_VULN = 23
+LAST_VULN = 24
 #: Every module of the lab (the package minus its import-light __init__).
 LAB_MODULES = ("lab.py", "mcp_lab.py", "assistant.py", "simulators.py", "lab_state.py")
 KNOWN_CHECKS = {
     # active (PLAN.md detection registry)
     "sqli", "xss", "path_traversal", "command_injection", "ssti", "nosqli", "xxe",
-    "open_redirect", "ssrf", "generic", "auth_missing", "bola", "mass_assignment",
+    "open_redirect", "ssrf", "generic", "auth_missing", "bola", "bfla", "mass_assignment",
     "cors", "http_methods", "rate_limit", "jwt",
     # passive
     "security_headers", "verbose_errors", "secrets", "sensitive_data", "banner",
@@ -408,6 +411,19 @@ class TestAccessControl:
         assert body["count"] == 3
         assert {u["username"] for u in body["users"]} == {"admin", "alice", "bob"}
         assert all("password_hash" not in u for u in body["users"])
+
+    def test_admin_stats_checks_the_login_but_not_the_role(self, client: Any) -> None:
+        assert client.get("/api/admin/stats").status_code == 401
+        as_user = client.get("/api/admin/stats", headers=ALICE)
+        assert as_user.status_code == 200
+        assert as_user.get_json() == (
+            client.get("/api/admin/stats", headers=ADMIN).get_json()
+        )
+
+    def test_admin_audit_log_checks_the_role(self, client: Any) -> None:
+        assert client.get("/api/admin/audit-log").status_code == 401
+        assert client.get("/api/admin/audit-log", headers=ALICE).status_code == 403
+        assert client.get("/api/admin/audit-log", headers=ADMIN).status_code == 200
 
     def test_login_tokens_authenticate(self, client: Any) -> None:
         reg = client.post(
@@ -1359,6 +1375,7 @@ class TestExpectedFindings:
             ("GET", "/api/safe-search"),
             ("POST", "/api/echo"),
             ("GET", "/api/me"),
+            ("GET", "/api/admin/audit-log"),
             ("POST", "/api/assistant/faq"),
             ("POST", "/api/notes"),
             ("POST", "/api/private-notes"),

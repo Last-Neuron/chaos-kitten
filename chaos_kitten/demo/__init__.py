@@ -33,7 +33,11 @@ if TYPE_CHECKING:
 #: Where ``chaos-kitten demo`` serves the lab and ``scan --demo`` looks for it.
 DEMO_BASE_URL: Final = "http://127.0.0.1:5000"
 #: The lab's static demo bearer tokens (identity name → token).
-DEMO_IDENTITIES: Final = {"default": "alice-token", "user_b": "bob-token"}
+DEMO_IDENTITIES: Final = {
+    "default": "alice-token",
+    "user_b": "bob-token",
+    "admin": "admin-token",
+}
 #: Hosts the demo configuration may contact (the target host is always allowed).
 DEMO_ALLOWED_DOMAINS: Final = ("localhost", "127.0.0.1", "::1")
 #: The lab's MCP (Streamable HTTP) endpoints: ``/mcp`` (vulnerable, no auth)
@@ -59,7 +63,8 @@ def demo_config(base_url: str = DEMO_BASE_URL, **overrides: Any) -> ChaosKittenC
     * spec: the bundled :func:`demo_spec_path`, plus the lab's two MCP servers
       (:data:`DEMO_MCP_ENDPOINTS`: ``/mcp`` and the authenticated ``/mcp-secure``);
     * identities: ``default`` = alice (``alice-token``), ``user_b`` = bob
-      (``bob-token``), which enables cross-user BOLA checks;
+      (``bob-token``), which enables cross-user BOLA checks; ``admin``
+      (``admin-token``, ``role: admin``) confirms administrator functions;
     * scope: the target plus ``localhost`` / ``127.0.0.1`` / ``::1`` only,
       non-destructive, 5000-request budget;
     * fast local limits (50 req/s, 8 concurrent), no redirect following (the
@@ -83,7 +88,11 @@ def demo_config(base_url: str = DEMO_BASE_URL, **overrides: Any) -> ChaosKittenC
         },
         "auth": {
             "identities": {
-                name: {"type": "bearer", "token": token}
+                name: {
+                    "type": "bearer",
+                    "token": token,
+                    "role": "admin" if name == "admin" else "user",
+                }
                 for name, token in DEMO_IDENTITIES.items()
             }
         },
