@@ -205,6 +205,47 @@ limiting do not run on MCP tools.
 
 All rules, with their options, are in the [Rules reference](../reference/rules.md).
 
+## Notice when an approved tool changes
+
+An agent reads tool descriptions as trusted context. A server can show a harmless
+description while you review it and a different one later (a "rug pull"). A lock
+file records what you approved:
+
+```bash
+chaos-kitten mcp-lock -t https://staging.example.com --mcp /mcp
+git add chaos-kitten.mcp-lock.json
+```
+
+The command lists the tools, calls none of them, and writes every definition to
+`chaos-kitten.mcp-lock.json`. Read the file before you commit it: this is the
+review. Hidden characters show up as `\uXXXX`. Then compare in CI:
+
+```bash
+chaos-kitten mcp-lock -t https://staging.example.com --mcp /mcp --check
+```
+
+It exits with 1 when a tool was changed or added, and shows each field before
+and after. Removed tools are listed but do not fail the check. To accept a
+change, run the command again without `--check` and commit the new file.
+
+A scan makes the same comparison when it knows the file, and reports it with
+the other findings (SARIF included):
+
+```yaml
+target:
+  mcp_endpoints: [/mcp]
+  mcp_lock: chaos-kitten.mcp-lock.json
+```
+
+| Rule id | Detects | Severity, confidence | OWASP, CWE |
+| --- | --- | --- | --- |
+| `mcp.tool-changed` | A title, description, schema or annotation, or the server's instructions, differ from the lock file. | medium; high when the change adds instructions for the model or a high-impact capability, or changes a safety annotation; certain | LLM03:2025; CWE-494 |
+| `mcp.tool-added` | A tool, or a whole server, that the lock file does not have. | low; medium when the tool has a high-impact capability or hidden instructions; certain | LLM03:2025; CWE-494 |
+
+The lock file covers definitions, not behavior: a tool can do something else
+behind the same description. It also shows what this client is served, and a
+server could answer other clients differently.
+
 ## Which endpoints get prompt-injection tests
 
 The `prompt-injection` profile is on by default. It tests a string field when

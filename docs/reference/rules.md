@@ -53,6 +53,7 @@ Scopes:
 | `banner` | Server Version Banner | passive | `banner.server` | (always on) |
 | `insecure_cookies` | Insecure Cookies | passive | `cookies.insecure` | (always on) |
 | `mcp_dangerous_capability` | MCP dangerous tool capability | passive | `mcp.dangerous-capability` | (always on) |
+| `mcp_tool_change` | MCP tools changed since approval | passive | `mcp.tool-changed`, `mcp.tool-added` | (always on) |
 | `mcp_tool_poisoning` | MCP tool poisoning | passive | `mcp.tool-poisoning` | (always on) |
 | `secrets` | Exposed Secrets | passive | `secrets.exposed` | (always on) |
 | `security_headers` | Security Headers | passive | `headers.missing` | (always on) |
@@ -95,6 +96,8 @@ OWASP Top 10 2021.
 | `mass_assignment.reflected` | `mass_assignment` | high | firm | profile | A privileged field that is not in the schema is accepted and echoed back. |
 | `mcp.auth-missing` | `mcp_auth_missing` | high, medium or info | firm | API2:2023, A07:2021 | Once per MCP endpoint: an anonymous client completes `initialize` and `tools/list`. High when credentials are configured but not required; medium when dangerous tools are exposed; info otherwise. No tool is called. |
 | `mcp.dangerous-capability` | `mcp_dangerous_capability` | medium or low | firm | LLM06:2025, API5:2023 | A tool hands the agent shell or code execution, file write or delete, arbitrary URL fetching, raw SQL or payments. Medium when it is listed without credentials. |
+| `mcp.tool-added` | `mcp_tool_change` | medium or low | certain | LLM03:2025 | Only with `target.mcp_lock`: a tool, or a whole server, is not in the lock file. Medium when the tool has a high-impact capability or hidden instructions. |
+| `mcp.tool-changed` | `mcp_tool_change` | high or medium | certain | LLM03:2025 | Only with `target.mcp_lock`: a tool's definition, or the server's `instructions`, differ from the lock file. High when the change adds instructions for the model or a high-impact capability, or changes a safety annotation. |
 | `mcp.tool-poisoning` | `mcp_tool_poisoning` | high | firm | LLM01:2025, LLM03:2025 | A tool's title, description or input schema, or the server `instructions` of `initialize`, hides instructions for the model (hidden characters or markup, an override, concealment, or two weaker signals such as credential access plus a directive). |
 | `nosqli.error` | `nosqli` | profile | firm | profile | A MongoDB-style operator object in a JSON body provokes a driver error. |
 | `nosqli.operator` | `nosqli` | profile | firm | profile | `{"$ne": null}` and `{"$in": []}` give different responses on a stable endpoint. |
