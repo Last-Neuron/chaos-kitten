@@ -1,0 +1,8 @@
+version: 1
+target:
+  base_url: http://127.0.0.1:8000
+  spec: http://127.0.0.1:8000/openapi.json
+auth:
+  identities:
+    default: { type: bearer, token: "${API_TOKEN}" }
+    user_b: { type: bearer, token: "${API_TOKEN_USER_B}" }

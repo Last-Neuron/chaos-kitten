@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-light.png" width="860" alt="Chaos Kitten: API security testing that knocks things over before attackers do">
+</p>
+
 # chaos-kitten
 
 Run [Chaos Kitten](https://chaos-kitten.vercel.app), the open-source security
