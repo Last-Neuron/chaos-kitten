@@ -48,6 +48,7 @@ chaos-kitten scan [OPTIONS]
 | `--target`, `-t` | text |   | Base URL of the API to scan. Env: `CHAOS_KITTEN_TARGET`. |
 | `--spec`, `-s` | text |   | OpenAPI, Postman or GraphQL spec: a file path or URL. Env: `CHAOS_KITTEN_SPEC`. |
 | `--mcp` | text, repeatable |   | Streamable HTTP MCP endpoint to scan, a path such as /mcp or an in-scope URL (repeatable; works without --spec). |
+| `--mcp-lock` | path |   | Report MCP tools that differ from this lock file (see 'chaos-kitten mcp-lock'). |
 | `--header`, `-H` | text, repeatable |   | Extra header for every request, "Name: value" (repeatable). |
 | `--token` | text |   | Bearer token for the default identity (replaces auth.identities.default). Prefer the environment variable over the command line. Env: `CHAOS_KITTEN_TOKEN`. |
 | `--demo` | flag |   | Scan the local demo lab (start it first with 'chaos-kitten demo'). |
@@ -247,6 +248,24 @@ chaos-kitten mcp [OPTIONS]
 | `--workspace` | path |   | Directory the agent may read spec and config files from. Default: the current directory. |
 | `--config`, `-c` | path |   | chaos-kitten.yaml used as defaults for every scan (headers, identities with ${ENV} secrets, rate limits). Its identities and headers are only sent to the origin of its target.base_url. Its safety and llm sections are replaced by these options. |
 | `--loopback-only` | flag |   | Allow only loopback targets by default (not private networks). |
+
+## `chaos-kitten mcp-lock`
+
+Record the MCP tool definitions you approve, or check them for changes.
+
+```bash
+chaos-kitten mcp-lock [OPTIONS]
+```
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--config`, `-c` | path |   | Config file. Default: ./chaos-kitten.yaml when it exists. Env: `CHAOS_KITTEN_CONFIG`. |
+| `--target`, `-t` | text |   | Base URL the MCP paths belong to. Env: `CHAOS_KITTEN_TARGET`. |
+| `--mcp` | text, repeatable |   | MCP endpoint, a path such as /mcp or an in-scope URL (repeatable). |
+| `--token` | text |   | Bearer token for the default identity. Env: `CHAOS_KITTEN_TOKEN`. |
+| `--file`, `-f` | path |   | The lock file. Default: target.mcp_lock of the config, else ./chaos-kitten.mcp-lock.json. |
+| `--check` | flag |   | Write nothing; exit 1 when a tool was changed or added. |
+| `--json` | flag |   | Print the changes as one JSON object on stdout. |
 
 ## `chaos-kitten profiles`
 

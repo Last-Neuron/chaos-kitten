@@ -28,6 +28,7 @@ No network access happens in this module.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -40,11 +41,22 @@ from chaos_kitten.models.surface import ApiSurface, Endpoint, McpTool, RequestBo
 MCP_PROTOCOL_VERSION: Final = "2025-06-18"
 """Protocol revision the client asks for in ``initialize``."""
 
+MCP_MODERN_VERSION: Final = "2026-07-28"
+"""First revision without a handshake: every request describes itself."""
+
+MCP_META_VERSION: Final = "io.modelcontextprotocol/protocolVersion"
+MCP_META_CLIENT: Final = "io.modelcontextprotocol/clientInfo"
+MCP_META_CAPABILITIES: Final = "io.modelcontextprotocol/clientCapabilities"
+MCP_META_SERVER: Final = "io.modelcontextprotocol/serverInfo"
+
 MCP_ACCEPT: Final = "application/json, text/event-stream"
 """``Accept`` header Streamable HTTP requires on every POST."""
 
 MCP_SESSION_HEADER: Final = "Mcp-Session-Id"
 MCP_PROTOCOL_HEADER: Final = "MCP-Protocol-Version"
+MCP_METHOD_HEADER: Final = "Mcp-Method"
+MCP_NAME_HEADER: Final = "Mcp-Name"
+MCP_PARAM_PREFIX: Final = "Mcp-Param-"
 
 MCP_ENDPOINT_TAG: Final = "mcp_endpoint"
 """Request tag naming the MCP endpoint a planner-built request belongs to."""
@@ -241,6 +253,80 @@ def find_response(
         if got is None:
             orphans.append(message)
     return orphans[0] if len(orphans) == 1 else None
+
+
+# ---------------------------------------------- request headers (2026-07-28)
+
+_HEADER_TOKEN_RE: Final = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}")
+_MAX_PARAM_HEADERS: Final = 32
+_MAX_SAFE_INTEGER: Final = 2**53 - 1
+
+
+def mcp_header_value(text: str) -> str:
+    """``text`` as an MCP request-metadata header value.
+
+    Visible ASCII (and inner spaces or tabs) is sent as is. Anything else,
+    and text that already looks encoded, becomes ``=?base64?...?=``, so a
+    payload with a line break can never split the header.
+    """
+    plain = all(0x20 <= ord(ch) <= 0x7E or ch == "\t" for ch in text)
+    marked = text.startswith("=?base64?") and text.endswith("?=")
+    if plain and text == text.strip() and not marked:
+        return text
+    encoded = base64.b64encode(text.encode("utf-8", "surrogatepass")).decode("ascii")
+    return f"=?base64?{encoded}?="
+
+
+def mcp_param_headers(input_schema: Any) -> dict[str, tuple[str, ...]]:
+    """``{header name: property path}`` for the ``x-mcp-header`` annotations.
+
+    Follows ``properties`` only, as the specification requires. Annotations
+    that break its rules (bad token, not a string, integer or boolean, a name
+    used twice) are dropped: the tool is still worth testing.
+    """
+    out: dict[str, tuple[str, ...]] = {}
+    clashes: set[str] = set()
+    stack: list[tuple[tuple[str, ...], Any]] = [((), input_schema)]
+    nodes = 0
+    while stack and nodes < _MAX_SCHEMA_NODES:
+        path, node = stack.pop()
+        nodes += 1
+        if not isinstance(node, Mapping) or len(path) > _MAX_SCHEMA_DEPTH:
+            continue
+        name = node.get("x-mcp-header")
+        if (
+            path
+            and isinstance(name, str)
+            and _HEADER_TOKEN_RE.fullmatch(name)
+            and node.get("type") in ("string", "integer", "boolean")
+        ):
+            header = MCP_PARAM_PREFIX + name.lower()
+            if header in out:
+                clashes.add(header)
+            elif len(out) < _MAX_PARAM_HEADERS:
+                out[header] = path
+        props = node.get("properties")
+        if isinstance(props, Mapping):
+            stack.extend(((*path, str(key)), sub) for key, sub in props.items())
+    return {header: path for header, path in out.items() if header not in clashes}
+
+
+def mcp_param_values(
+    headers: Mapping[str, tuple[str, ...]], arguments: Any
+) -> dict[str, str]:
+    """The ``Mcp-Param-*`` headers that mirror ``arguments`` (absent ones omitted)."""
+    out: dict[str, str] = {}
+    for header, path in headers.items():
+        value = arguments
+        for key in path:
+            value = value.get(key) if isinstance(value, Mapping) else None
+        if isinstance(value, bool):
+            out[header] = "true" if value else "false"
+        elif isinstance(value, int) and abs(value) <= _MAX_SAFE_INTEGER:
+            out[header] = str(value)
+        elif isinstance(value, str):
+            out[header] = mcp_header_value(value)
+    return out
 
 
 # ------------------------------------------------------------- effective text
@@ -579,6 +665,14 @@ __all__ = [
     "MAX_MCP_TOOLS",
     "MCP_ACCEPT",
     "MCP_ENDPOINT_TAG",
+    "MCP_META_CAPABILITIES",
+    "MCP_META_CLIENT",
+    "MCP_META_SERVER",
+    "MCP_META_VERSION",
+    "MCP_METHOD_HEADER",
+    "MCP_MODERN_VERSION",
+    "MCP_NAME_HEADER",
+    "MCP_PARAM_PREFIX",
     "MCP_PROTOCOL_HEADER",
     "MCP_PROTOCOL_VERSION",
     "MCP_SESSION_HEADER",
@@ -590,7 +684,10 @@ __all__ = [
     "looks_like_sse",
     "mcp_effective_text",
     "mcp_endpoint_path",
+    "mcp_header_value",
     "mcp_message_text",
+    "mcp_param_headers",
+    "mcp_param_values",
     "mcp_request_body",
     "mcp_surface",
     "parse_mcp_messages",

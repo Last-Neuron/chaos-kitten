@@ -6,12 +6,22 @@ sent through a :data:`SendFn` (normally :meth:`HttpExecutor.send` or the
 engine's instrumented ``send``), so scope, safety, budget, rate limiting,
 redaction and the audit log apply to MCP traffic exactly as to REST traffic.
 
-Protocol handling (MCP revision ``2025-06-18``):
+Two protocol eras are spoken, and the server decides which:
+
+* the handshake revisions (up to ``2025-11-25``; the client asks for
+  ``2025-06-18``), tried first;
+* ``2026-07-28`` and later, which dropped ``initialize`` and sessions. When a
+  server rejects ``initialize``, the client sends ``server/discover`` once.
+  If that works, every later request carries the protocol version, client
+  and capabilities in ``params._meta``, plus the ``Mcp-Method``, ``Mcp-Name``
+  and ``Mcp-Param-*`` headers that mirror the body.
+
+Protocol handling:
 
 * every POST carries ``Accept: application/json, text/event-stream`` and a
   JSON body; responses may be JSON or a Server-Sent-Events stream whose
   ``data:`` lines hold the messages (the one whose id matches is used);
-* the handshake is ``initialize`` then the ``notifications/initialized``
+* the older handshake is ``initialize`` then the ``notifications/initialized``
   notification; the ``Mcp-Session-Id`` the server returns (if any) and the
   negotiated ``MCP-Protocol-Version`` are sent on every later request;
 * a ``404`` to a request that carried a session id means the session
@@ -45,11 +55,22 @@ from chaos_kitten.ingest.mcp import (
     MAX_MCP_TOOLS,
     MCP_ACCEPT,
     MCP_ENDPOINT_TAG,
+    MCP_META_CAPABILITIES,
+    MCP_META_CLIENT,
+    MCP_META_SERVER,
+    MCP_META_VERSION,
+    MCP_METHOD_HEADER,
+    MCP_MODERN_VERSION,
+    MCP_NAME_HEADER,
+    MCP_PARAM_PREFIX,
     MCP_PROTOCOL_HEADER,
     MCP_PROTOCOL_VERSION,
     MCP_SESSION_HEADER,
     find_response,
     jsonrpc_method,
+    mcp_header_value,
+    mcp_param_headers,
+    mcp_param_values,
     parse_mcp_messages,
 )
 from chaos_kitten.models.http import ErrorKind, Exchange, JsonBody, RequestSpec
@@ -68,6 +89,12 @@ _MAX_CURSOR: Final = 4_096
 _MAX_SESSION_ID: Final = 1_024
 _MAX_CLIENTS: Final = 64
 _VERSION_RE: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Statuses a server without ``initialize`` answers it with (never 401/403: a
+# refusal for missing credentials says nothing about the protocol).
+_NO_HANDSHAKE_STATUS: Final = frozenset({400, 404, 405, 406, 415, 422, 501})
+
+#: ``{tool name: {header: property path}}``, shared by an endpoint's clients.
+ParamHeaders = dict[str, dict[str, tuple[str, ...]]]
 
 McpErrorKind = Literal[
     "transport", "blocked", "dry_run", "budget", "auth", "http", "protocol", "jsonrpc"
@@ -96,7 +123,7 @@ class McpError(Exception):
 
 @dataclass
 class McpServerInfo:
-    """What ``initialize`` told us about the server."""
+    """What ``initialize`` (or ``server/discover``) told us about the server."""
 
     protocol_version: str
     server_info: dict[str, Any] = field(default_factory=dict)
@@ -188,6 +215,8 @@ class McpClient:
         identity: the credentials to use (``None`` = anonymous).
         on_secret: called with every session id the server hands out.
         client_version: version reported in ``clientInfo``.
+        param_headers: ``x-mcp-header`` annotations per tool, shared between
+            the clients of one endpoint (filled by :meth:`list_tools`).
     """
 
     def __init__(
@@ -198,9 +227,14 @@ class McpClient:
         identity: str | None = "default",
         on_secret: SecretSink | None = None,
         client_version: str = __version__,
+        param_headers: ParamHeaders | None = None,
     ) -> None:
         self._send = send
         self.endpoint = endpoint
+        self._param_headers: ParamHeaders = (
+            param_headers if param_headers is not None else {}
+        )
+        self._modern = False
         self.identity = identity
         self._on_secret = on_secret
         self._client_version = client_version
@@ -231,6 +265,11 @@ class McpClient:
         return self._protocol_version
 
     @property
+    def modern(self) -> bool:
+        """Whether the server speaks a revision without the handshake."""
+        return self._modern
+
+    @property
     def ready(self) -> bool:
         return self._state == "ready"
 
@@ -240,12 +279,51 @@ class McpClient:
         self._next_id += 1
         return self._next_id
 
-    def _headers(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
-        headers = dict(base or {})
+    def _headers(
+        self, base: Mapping[str, str] | None = None, body: Any = None
+    ) -> dict[str, str]:
+        headers = {
+            name: value
+            for name, value in (base or {}).items()
+            if not name.lower().startswith(MCP_PARAM_PREFIX.lower())
+        }
         _set_header(headers, "Accept", MCP_ACCEPT)
         _set_header(headers, MCP_SESSION_HEADER, self._session_id)
         _set_header(headers, MCP_PROTOCOL_HEADER, self._protocol_version)
+        method = jsonrpc_method(body) if self._modern else None
+        _set_header(headers, MCP_METHOD_HEADER, method)
+        name: str | None = None
+        if method is not None:
+            params = body.get("params")
+            params = params if isinstance(params, Mapping) else {}
+            key = "uri" if method == "resources/read" else "name"
+            if method in ("tools/call", "prompts/get", "resources/read"):
+                value = params.get(key)
+                name = value if isinstance(value, str) else None
+            if method == "tools/call" and name is not None:
+                headers.update(
+                    mcp_param_values(
+                        self._param_headers.get(name, {}), params.get("arguments")
+                    )
+                )
+        _set_header(
+            headers, MCP_NAME_HEADER, None if name is None else mcp_header_value(name)
+        )
         return headers
+
+    def _describe(self, body: dict[str, Any]) -> dict[str, Any]:
+        """``body`` with the per-request ``_meta`` of revision 2026-07-28."""
+        if not self._modern:
+            return body
+        params = body.get("params")
+        if params is not None and not isinstance(params, Mapping):
+            return body
+        meta = {
+            MCP_META_VERSION: self._protocol_version,
+            MCP_META_CLIENT: {"name": "chaos-kitten", "version": self._client_version},
+            MCP_META_CAPABILITIES: {},
+        }
+        return {**body, "params": {**(params or {}), "_meta": meta}}
 
     def build(
         self,
@@ -261,10 +339,11 @@ class McpClient:
         body["method"] = method
         if params is not None:
             body["params"] = dict(params)
+        body = self._describe(body)
         return RequestSpec(
             method="POST",
             path=self.endpoint,
-            headers=self._headers(),
+            headers=self._headers(body=body),
             body=JsonBody(value=body),
             identity=self.identity,
             tags={"endpoint": self.server_key, MCP_METHOD_TAG: method},
@@ -273,18 +352,22 @@ class McpClient:
     def prepare(self, spec: RequestSpec) -> RequestSpec:
         """``spec`` with this session's headers and a fresh JSON-RPC id.
 
-        Only the ``Accept``, ``Mcp-Session-Id`` and ``MCP-Protocol-Version``
-        headers and the body's ``id`` change; payloads stay as built.
+        Only the protocol headers (``Accept``, ``Mcp-*``,
+        ``MCP-Protocol-Version``), the body's ``id`` and, from revision
+        2026-07-28, ``params._meta`` change; payloads stay as built.
         """
-        update: dict[str, Any] = {"headers": self._headers(spec.headers)}
         body = spec.body
+        value: Any = None
+        update: dict[str, Any] = {}
         if (
             isinstance(body, JsonBody)
             and isinstance(body.value, dict)
             and "id" in body.value
             and jsonrpc_method(body.value) is not None
         ):
-            update["body"] = JsonBody(value={**body.value, "id": self._new_id()})
+            value = self._describe({**body.value, "id": self._new_id()})
+            update["body"] = JsonBody(value=value)
+        update["headers"] = self._headers(spec.headers, value)
         return spec.model_copy(update=update)
 
     # ----------------------------------------------------------- handshake
@@ -347,11 +430,16 @@ class McpClient:
         return message, exchange
 
     async def initialize(self) -> McpServerInfo:
-        """Run the ``initialize`` handshake (a new session) and return its facts.
+        """Open the conversation with the server and return its facts.
+
+        Runs the ``initialize`` handshake (a new session). A server that
+        rejects it may speak revision 2026-07-28 or later, which has none, so
+        ``server/discover`` is tried once before giving up.
 
         Raises:
             McpError: the server refused, failed or answered nonsense.
         """
+        self._modern = False
         self._session_id = None
         self._protocol_version = None
         spec = self.build(
@@ -365,6 +453,9 @@ class McpClient:
         try:
             message, exchange = await self._call(spec, "MCP initialize")
         except McpError as exc:
+            info = await self._discover(exc)
+            if info is not None:
+                return info
             self._state = "failed"
             self.failure = exc
             raise
@@ -376,21 +467,7 @@ class McpClient:
             if isinstance(version, str) and _VERSION_RE.fullmatch(version)
             else MCP_PROTOCOL_VERSION
         )
-        capabilities = result.get("capabilities")
-        server_info = result.get("serverInfo")
-        instructions = result.get("instructions")
-        info = McpServerInfo(
-            protocol_version=self._protocol_version,
-            server_info=dict(server_info) if isinstance(server_info, Mapping) else {},
-            capabilities=sorted(str(k) for k in capabilities)[:32]
-            if isinstance(capabilities, Mapping)
-            else [],
-            instructions=instructions[:4_000]
-            if isinstance(instructions, str)
-            else None,
-            stateful=self._session_id is not None,
-            exchanges=[exchange],
-        )
+        info = self._server_info(result, result.get("serverInfo"), exchange)
         # The notification gets "202 Accepted"; servers that answer anything
         # else still work, so a failure here is only logged.
         note = await self._send(
@@ -401,11 +478,70 @@ class McpClient:
             log.debug(
                 "MCP %s: notifications/initialized was not accepted", self.endpoint
             )
+        return self._ready(info)
+
+    def _server_info(
+        self, result: Mapping[str, Any], server_info: Any, exchange: Exchange
+    ) -> McpServerInfo:
+        capabilities = result.get("capabilities")
+        instructions = result.get("instructions")
+        return McpServerInfo(
+            protocol_version=self._protocol_version or MCP_PROTOCOL_VERSION,
+            server_info=dict(server_info) if isinstance(server_info, Mapping) else {},
+            capabilities=sorted(str(k) for k in capabilities)[:32]
+            if isinstance(capabilities, Mapping)
+            else [],
+            instructions=instructions[:4_000]
+            if isinstance(instructions, str)
+            else None,
+            stateful=self._session_id is not None,
+            exchanges=[exchange],
+        )
+
+    def _ready(self, info: McpServerInfo) -> McpServerInfo:
         self.info = info
         self.failure = None
         self._state = "ready"
         self._generation += 1
         return info
+
+    async def _discover(self, refused: McpError) -> McpServerInfo | None:
+        """Try revision 2026-07-28 after ``initialize`` was ``refused``.
+
+        ``None`` means the server does not speak it either, and the caller
+        reports the original failure.
+
+        Raises:
+            McpError: the server speaks it but wants credentials.
+        """
+        if refused.kind != "jsonrpc" and not (
+            refused.kind == "http" and refused.status in _NO_HANDSHAKE_STATUS
+        ):
+            return None
+        self._modern = True
+        self._protocol_version = MCP_MODERN_VERSION
+        try:
+            message, exchange = await self._call(
+                self.build("server/discover", {}), "MCP server/discover"
+            )
+        except McpError as exc:
+            self._modern = False
+            self._protocol_version = None
+            log.debug("MCP %s: %s", self.endpoint, exc)
+            if exc.kind == "auth":
+                self._state = "failed"
+                self.failure = exc
+                raise
+            return None
+        result = message["result"]
+        supported = result.get("supportedVersions")
+        if not isinstance(supported, list) or MCP_MODERN_VERSION not in supported:
+            self._modern = False
+            self._protocol_version = None
+            return None
+        meta = result.get("_meta")
+        server_info = meta.get(MCP_META_SERVER) if isinstance(meta, Mapping) else None
+        return self._ready(self._server_info(result, server_info, exchange))
 
     async def ensure_initialized(self) -> bool:
         """Initialize once (lazily, concurrency-safe). False if it failed."""
@@ -510,6 +646,7 @@ class McpClient:
                 break
             room = max_tools - len(listing.tools)
             listing.tools.extend(tools[:room])
+            self._learn_param_headers(tools[:room])
             nxt = result.get("nextCursor")
             more = isinstance(nxt, str) and bool(nxt)
             if len(tools) > room or (more and len(listing.tools) >= max_tools):
@@ -534,6 +671,14 @@ class McpClient:
             f"MCP {self.endpoint}: tools/list has more than {max_pages} pages; stopped"
         )
         return listing
+
+    def _learn_param_headers(self, tools: Sequence[Any]) -> None:
+        for tool in tools:
+            name = tool.get("name") if isinstance(tool, Mapping) else None
+            if isinstance(name, str):
+                headers = mcp_param_headers(tool.get("inputSchema"))
+                if headers:
+                    self._param_headers[name] = headers
 
     def call_spec(self, name: str, arguments: Mapping[str, Any]) -> RequestSpec:
         """A ``tools/call`` request for ``name`` (safety decides if it is sent)."""
@@ -566,6 +711,7 @@ class McpSessions:
         self._client_version = client_version
         self._endpoints: list[str] = list(dict.fromkeys(endpoints))
         self._clients: dict[tuple[str, str | None], McpClient] = {}
+        self._param_headers: dict[str, ParamHeaders] = {}
 
     @property
     def endpoints(self) -> list[str]:
@@ -586,6 +732,7 @@ class McpSessions:
                 identity=identity,
                 on_secret=self._on_secret,
                 client_version=self._client_version,
+                param_headers=self._param_headers.setdefault(endpoint, {}),
             )
             if len(self._clients) < _MAX_CLIENTS:
                 self._clients[key] = client
@@ -601,6 +748,7 @@ class McpSessions:
             identity=identity,
             on_secret=self._on_secret,
             client_version=self._client_version,
+            param_headers=self._param_headers.setdefault(endpoint, {}),
         )
 
     def handles(self, spec: RequestSpec) -> bool:

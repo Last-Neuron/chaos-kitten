@@ -16,6 +16,7 @@ from chaos_kitten.cli.commands.diff import diff
 from chaos_kitten.cli.commands.doctor import doctor
 from chaos_kitten.cli.commands.init import init
 from chaos_kitten.cli.commands.mcp import mcp
+from chaos_kitten.cli.commands.mcp_lock import mcp_lock
 from chaos_kitten.cli.commands.report import report
 from chaos_kitten.cli.commands.scan import JsonOutputCommand, scan
 from chaos_kitten.cli.commands.serve import serve
@@ -116,6 +117,7 @@ app.command("doctor")(doctor)
 app.command("demo")(demo)
 app.command("serve")(serve)
 app.command("mcp")(mcp)
+app.command("mcp-lock")(mcp_lock)
 
 
 def main() -> None:

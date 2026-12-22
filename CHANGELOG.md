@@ -28,6 +28,9 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   environments, inherited auth), GraphQL (SDL, an introspection result or live
   introspection) and MCP servers over Streamable HTTP (`target.mcp_endpoints`, `--mcp`).
   With no spec and no MCP endpoints, well-known spec locations on the target are probed.
+- **MCP revision 2026-07-28**: servers without the `initialize` handshake and sessions
+  are scanned too. The client tries the handshake first and falls forward to
+  `server/discover`; requests then carry `_meta` and the mirrored `Mcp-*` headers.
 - **Active checks**: SQL injection (error-based and boolean-based; time-based only at
   `high` intensity), reflected and stored XSS, path traversal, OS command injection,
   SSTI, NoSQL injection, XXE, open redirect, SSRF (signature-based), missing
@@ -42,6 +45,9 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   prompt-injection oracle needs a token the model can only produce by joining two
   fragments, so an echo of the payload never matches. Findings map to the OWASP Top 10
   for LLM Applications 2025 (LLM01, LLM03, LLM06, LLM07).
+- **MCP lock file**: `chaos-kitten mcp-lock` records the tool definitions you approve;
+  `--check`, `scan --mcp-lock` and `target.mcp_lock` report tools and server
+  instructions that changed since (`mcp.tool-changed`, `mcp.tool-added`).
 - **Agent file audit** (`chaos-kitten audit`): reads the files that steer coding agents
   (`AGENTS.md`, `CLAUDE.md`, rules, skills, hooks, settings and MCP configs) and reports
   hidden text, instructions against the user, commands that run downloaded code,
