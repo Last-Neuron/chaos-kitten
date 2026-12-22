@@ -190,6 +190,14 @@ export interface McpRef {
   tool: string | null;
 }
 
+/** `chaos_kitten/models/scan.py::UntestedCheck`. */
+export interface UntestedCheck {
+  check: string;
+  outcome: "not_tested" | "unclear";
+  reason: string;
+  blocking: boolean;
+}
+
 /** `chaos_kitten/server/schemas.py::CoverageEntry` (EndpointCoverage + `mcp`). */
 export interface EndpointCoverage {
   key: string;
@@ -202,6 +210,8 @@ export interface EndpointCoverage {
   skipped_reason: string | null;
   /** Notes from optional phases (fuzz / stateful / race); informational. */
   notes: string[];
+  /** Checks that gave no answer here: "no finding" is not a pass. Missing in results of older versions. */
+  untested?: UntestedCheck[];
   /**
    * Set by the server for MCP endpoints (`null` otherwise). Optional because
    * results written by older servers (and the run-store JSON) lack it.

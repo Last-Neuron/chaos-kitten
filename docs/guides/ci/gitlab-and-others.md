@@ -167,7 +167,7 @@ python -m venv .ck
 | 0 | Nothing at or above `--fail-on`. |
 | 1 | At least one finding at or above `--fail-on`. |
 | 2 | Usage, config, spec or authentication error. |
-| 3 | The scan did not complete (budget, time limit, nothing to test, unreachable target) or hit an internal error. |
+| 3 | The scan did not complete (budget, time limit, nothing to test, unreachable target) or hit an internal error, or an endpoint got [no answer from the two-user test](../authentication.md#endpoints-without-an-answer). |
 | 130 | Interrupted. |
 
 Useful flags in CI:

@@ -91,7 +91,7 @@ export function Ci() {
               <Link href={`${DOCS.installation}#docker`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
                 Docker
               </Link>
-              ). Exit codes are stable: 0 clean, 1 findings at or above --fail-on, 2 usage or setup error, 3 incomplete scan.
+              ). Exit codes are stable: 0 clean, 1 findings at or above --fail-on, 2 usage or setup error, 3 incomplete scan or an endpoint without an answer.
             </p>
           </div>
         </div>

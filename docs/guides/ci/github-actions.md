@@ -135,13 +135,14 @@ example `args: --concurrency 2 --exclude-profile rate-limit`.
 | Output | Description |
 | --- | --- |
 | `status` | Scan status (completed \| incomplete \| failed \| cancelled \| error). |
-| `exit-code` | Exit code of the scan (0 ok, 1 fail-on exceeded, 2 usage/config error, 3 incomplete). |
+| `exit-code` | Exit code of the scan (0 ok, 1 fail-on exceeded, 2 usage/config error, 3 incomplete or endpoints not tested for BOLA). |
 | `findings` | Number of reported findings. |
 | `critical` | Number of critical findings. |
 | `high` | Number of high findings. |
 | `medium` | Number of medium findings. |
 | `low` | Number of low findings. |
 | `max-severity` | Highest finding severity, empty when there are no findings. |
+| `untested` | Number of endpoints that got no answer from the two-user (BOLA) test. |
 | `sarif-file` | Path of the SARIF report (empty if not generated). |
 | `html-report` | Path of the HTML report (empty if not generated). |
 | `json-report` | Path of the JSON report (empty if not generated). |
@@ -170,7 +171,7 @@ run. A final step then exits with the scan's exit code:
 | 0 | Nothing at or above `fail-on`. |
 | 1 | At least one finding at or above `fail-on`. |
 | 2 | Usage, config, spec or authentication error. |
-| 3 | The scan did not complete (budget, time limit, unreachable target). |
+| 3 | The scan did not complete (budget, time limit, unreachable target), or an endpoint got [no answer from the two-user test](../authentication.md#endpoints-without-an-answer). |
 
 To report findings without failing the job, set `fail-on: none`. To fail on
 anything, set `fail-on: info`. `min-confidence` (default `firm`) drops

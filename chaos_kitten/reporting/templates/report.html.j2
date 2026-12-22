@@ -140,12 +140,18 @@
     {% endif %}
   </section>
 
-  {% if v.result.errors or v.result.warnings %}
+  {% if v.result.errors or v.result.warnings or v.unanswered %}
   <section class="notices" aria-label="Scan notices">
     {% if v.result.errors %}
     <div class="callout callout-bad" role="alert">
       <strong>The scan reported {{ v.result.errors|length }} error{{ "s" if v.result.errors|length != 1 }}.</strong>
       <ul>{% for e in v.result.errors[:50] %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if v.unanswered %}
+    <div class="callout callout-warn">
+      <strong>{{ v.unanswered }} endpoint{{ "s" if v.unanswered != 1 }} got no answer on broken object level authorization (BOLA).</strong>
+      <p>No finding there is not a pass. The reasons are in the <a href="#coverage">endpoint coverage</a>.</p>
     </div>
     {% endif %}
     {% if v.result.warnings %}
@@ -291,7 +297,7 @@
       </svg>
       <h3>No vases were harmed 🐱</h3>
       {% if v.result.status.value == "completed" %}
-      <p>The kitten {{ "read" if v.result.kind == "audit" else "prowled" }} {{ v.endpoints }} {{ "agent file" if v.result.kind == "audit" else "endpoint" }}{{ "s" if v.endpoints != 1 }} and found nothing to knock over.</p>
+      <p>The kitten {{ "read" if v.result.kind == "audit" else "prowled" }} {{ v.endpoints }} {{ "agent file" if v.result.kind == "audit" else "endpoint" }}{{ "s" if v.endpoints != 1 }} and found nothing to knock over.{% if v.unanswered %} {{ v.unanswered }} of them gave no answer on BOLA, so this is not a pass yet.{% endif %}</p>
       {% else %}
       <p>No findings — but the scan is <strong>{{ v.status }}</strong>, so coverage may be partial. Check the notices above.</p>
       {% endif %}
@@ -324,7 +330,7 @@
             <td class="num" data-v="{{ row.requests }}">{{ "{:,}".format(row.requests) }}</td>
             <td class="num" data-v="{{ row.attack_cases }}">{{ "{:,}".format(row.attack_cases) }}</td>
             <td class="num" data-v="{{ row.findings }}">{% if row.findings %}<span class="badge sev-badge-{{ row.worst }}">{{ row.findings }}</span>{% else %}0{% endif %}</td>
-            <td data-v="{{ -1 if row.skipped_reason else row.worst_rank }}">{% if row.skipped_reason %}<span class="pill status-warn" title="{{ row.skipped_reason }}">skipped</span> <span class="muted small">{{ row.skipped_reason }}</span>{% elif row.findings %}<span class="muted">worst: {{ row.worst }}</span>{% else %}<span class="pill status-ok">clean</span>{% endif %}</td>
+            <td data-v="{{ -1 if row.skipped_reason else row.worst_rank }}">{% if row.skipped_reason %}<span class="pill status-warn" title="{{ row.skipped_reason }}">skipped</span> <span class="muted small">{{ row.skipped_reason }}</span>{% elif row.findings %}<span class="muted">worst: {{ row.worst }}</span>{% elif not row.untested %}<span class="pill status-ok">clean</span>{% endif %}{% for u in row.untested %} <span class="pill {{ "status-warn" if u.blocking else "subtle" }}">{{ u.check }} {{ u.label }}</span> <span class="muted small">{{ u.reason }}</span>{% endfor %}</td>
           </tr>
           {% endfor %}
         </tbody>

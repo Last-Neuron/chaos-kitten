@@ -268,6 +268,14 @@ class AuthConfig(_Section):
             "found without it."
         ),
     )
+    shared: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Operations whose objects every signed-in user may read, as endpoint globs "
+            "such as `GET /products/*`. They are not tested for broken object level "
+            "authorization (BOLA)."
+        ),
+    )
 
     @property
     def default(self) -> IdentityConfig:
@@ -414,6 +422,14 @@ class ReportingConfig(_Section):
     fail_on: Severity | None = Field(
         default=None,
         description="Exit non-zero when a finding is at or above this severity.",
+    )
+    fail_on_untested: bool = Field(
+        default=True,
+        description=(
+            "With `fail_on` set and two identities, exit 3 when an endpoint could not be "
+            "tested for broken object level authorization (BOLA), because no finding "
+            "there is not a pass."
+        ),
     )
     min_confidence: Literal["tentative", "firm", "certain"] = "tentative"
     accepted: str | None = Field(

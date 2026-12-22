@@ -110,7 +110,7 @@ SARIF 2.1.0 for [GitHub code scanning](ci/github-actions.md) and other tools:
   `low` severity or worse are failures; `info` findings pass and carry their
   details in the output.
 - A `coverage` suite: a passing test for each endpoint without findings, a
-  skipped one for each endpoint that was not tested.
+  skipped one for each endpoint that was not tested or got no answer on BOLA.
 - A `scan` suite whose test fails when the scan was incomplete and errors when
   it failed or was cancelled.
 

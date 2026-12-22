@@ -30,7 +30,11 @@ Most false positives come from a spec or config that does not match the API.
   identity: then it either shows cross-user access (`bola.cross_user`) or
   stays quiet. See [Authentication](authentication.md).
 - **`bola.cross_user` everywhere.** `user_b` is probably an admin, or the
-  objects are shared by design. Use two ordinary users with the same role.
+  objects are shared by design. Use two ordinary users with the same role, and
+  list what everybody may read in `auth.shared`.
+- **"No answer on BOLA" and exit code `3`.** The two-user test had no object to
+  work with, or could not tell whose it was. See
+  [Endpoints without an answer](authentication.md#endpoints-without-an-answer).
 - **Host-wide header and cookie findings.** These are reported once per host.
   If a gateway in front of staging behaves differently from production, scan
   through the same gateway as production.

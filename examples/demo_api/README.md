@@ -9,7 +9,7 @@ loopback only. Never deploy it or expose it to a network you do not control.
 The lab is a single Flask app with Flask as its only dependency. It ships inside the
 Chaos Kitten package as `chaos_kitten/demo/lab.py` (`pip install "chaos-kitten[demo]"`,
 then `chaos-kitten demo`); `app.py` here is a thin entry point that re-exports it. It has
-twenty-three documented vulnerabilities (`VULN-01` to `VULN-23`) and a set of *safe
+twenty-four documented vulnerabilities (`VULN-01` to `VULN-24`) and a set of *safe
 control* endpoints where a good scanner must stay quiet. Besides the classic REST
 API it covers the agentic attack surface -- a simulated AI assistant and two
 [MCP](https://modelcontextprotocol.io/) servers -- and multi-step bugs that only
@@ -91,7 +91,7 @@ the second identity enables cross-user (BOLA) checks. The identity `admin`
 | VULN-19 | MCP `/mcp`, tool `read_file` | `path` | Path traversal in a fake, in-memory file system: `../../../../etc/passwd` returns a synthetic passwd. | CWE-22 | A01:2021 |
 | VULN-20 | MCP `/mcp`, tool `fetch_url` | `url` | SSRF, simulated: cloud-metadata and loopback URLs return canned responses (fake credentials). Nothing is fetched. | CWE-918 | API7:2023 |
 | VULN-21 | MCP `/mcp`, tool `run_diagnostics` | `host` | OS command injection, simulated by a toy shell: `; id` prints a fake `uid=1000(kitten)`, `;echo ck$((7*191))` prints `ck1337`. Nothing is executed. | CWE-78 | A03:2021 |
-| VULN-22 | `GET/PATCH/DELETE /api/notes/{note_id}` | `note_id` | BOLA on notes. Any token reads, edits or deletes any note. Ids are random UUIDs, so only a create-then-replay test (the *stateful* phase) finds it. | CWE-639 | API1:2023 |
+| VULN-22 | `GET/PATCH/DELETE /api/notes/{note_id}` | `note_id` | BOLA on notes. Any token reads, edits or deletes any note. Ids are random UUIDs, so no example id works: the scan uses the note it created itself. | CWE-639 | API1:2023 |
 | VULN-23 | `POST /api/coupons/{code}/redeem` | `code` | Race condition. A sequential repeat is refused (409), but the check and the write are 150 ms apart, so concurrent requests redeem one code several times (the *race* phase, destructive mode). | CWE-362 | API6:2023 |
 | VULN-24 | `GET /api/admin/stats` | — | Broken function level authorization. A token is required, but not an administrator's, so alice reads the business figures. `GET /api/admin/audit-log` is the safe twin. | CWE-285 | API5:2023 |
 
@@ -241,7 +241,7 @@ and must not be scanned.
   scanner must report. Each entry gives `rule_category`, `check`, `method`,
   `path`, `parameter`, `min_severity` and `min_confidence`; MCP entries add
   `mcp_tool`, and entries that need the fuzz, stateful or race phases or
-  destructive mode say so in `requires` (VULN-22 needs `stateful`, VULN-23
+  destructive mode say so in `requires` (changing a note, VULN-22, needs `stateful`, VULN-23
   `destructive_mode` and `race`; the default demo scan runs none of them). The
   file also lists tolerated `optional_findings`, the `safe_endpoints` and
   `safe_mcp_tools`, and the policy for host-wide findings. Its header explains

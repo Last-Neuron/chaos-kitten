@@ -6,12 +6,13 @@ The JSON document is a CI contract (``action.yml`` reads it)::
      "stats": {...ScanStats}, "counts": {"critical", "high", "medium", "low", "info"},
      "findings": int, "max_severity": str | null, "reports": {"html": path, ...},
      "exit_code": int, "data_dir": str, "fail_on": str | null, "errors": [str],
-     "failure": str | null, "accepted": int}
+     "failure": str | null, "accepted": int,
+     "untested": [{"endpoint", "check", "outcome", "reason", "blocking"}]}
 
 ``failure`` is ``ScanResult.failure`` for a ``failed`` scan (``auth``, ``spec``,
 ``config``, ``target_unreachable``, ``no_endpoints``, ``internal``); when the
 scan never started it is ``"usage"`` (exit 2) or ``"internal"`` (exit 3); it is
-``null`` otherwise.
+``null`` otherwise. ``untested`` has the endpoints a check gave no answer for.
 
 It is printed as exactly one line on stdout.
 """
@@ -19,6 +20,7 @@ It is printed as exactly one line on stdout.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -57,6 +59,7 @@ SUMMARY_KEYS: tuple[str, ...] = (
     "errors",
     "failure",
     "accepted",
+    "untested",
 )
 
 
@@ -87,6 +90,10 @@ def json_summary(
         "errors": list(result.errors),
         "failure": result.failure,
         "accepted": result.accepted_count(),
+        "untested": [
+            {"endpoint": key, **item.model_dump(mode="json")}
+            for key, item in result.untested()
+        ],
     }
 
 
@@ -120,6 +127,7 @@ def error_summary(
         "errors": [message],
         "failure": {2: "usage", 3: "internal"}.get(int(exit_code)),
         "accepted": 0,
+        "untested": [],
     }
 
 
@@ -222,6 +230,8 @@ def render_summary(
         )
         ordered = sorted(result.findings, key=lambda f: f.accepted is not None)
         console.print(findings_table(ordered, limit=limit, title=title))
+    for line in untested_lines(result):
+        console.print(line)
     for error in result.errors[:10]:
         console.print(
             Text.assemble(("error: ", "bold red"), clean(error, 500, single_line=True))
@@ -253,6 +263,53 @@ def render_summary(
         console.print(gate_text(result, exit_code=exit_code, fail_on=fail_on))
 
 
+#: Endpoints without an answer that the summary names (the rest are counted).
+MAX_UNTESTED: int = 10
+
+
+def untested_lines(result: ScanResult) -> list[Text]:
+    """Which endpoints got no answer from the two-user test, and why.
+
+    Those that nobody would expect (writes in safe mode, a scan with one user)
+    are counted per reason instead of listed.
+    """
+    items = [(key, item) for key, item in result.untested() if item.check == "bola"]
+    if not items:
+        return []
+    out: list[Text] = []
+    open_ones = [(key, item) for key, item in items if item.blocking]
+    if open_ones:
+        out.append(
+            Text(
+                f"No answer on BOLA for {len(open_ones)} endpoint(s). This is not a pass:",
+                style="bold yellow",
+            )
+        )
+    for key, item in open_ones[:MAX_UNTESTED]:
+        out.append(
+            Text.assemble(
+                "  ",
+                (clean(key, 120, single_line=True), "bold"),
+                "  not tested: " if item.outcome == "not_tested" else "  unclear: ",
+                (clean(item.reason, 400, single_line=True), "dim"),
+            )
+        )
+    if len(open_ones) > MAX_UNTESTED:
+        out.append(
+            Text(f"  ... and {len(open_ones) - MAX_UNTESTED} more; see the report")
+        )
+    reasons = Counter(item.reason for _, item in items if not item.blocking)
+    for reason, count in reasons.items():
+        out.append(
+            Text(
+                f"{count} endpoint(s) not tested for BOLA: "
+                f"{clean(reason, 200, single_line=True)}",
+                style="dim",
+            )
+        )
+    return out
+
+
 def gate_text(result: ScanResult, *, exit_code: int, fail_on: Severity | None) -> Text:
     """One line explaining the exit code."""
     if exit_code == 0:
@@ -272,6 +329,12 @@ def gate_text(result: ScanResult, *, exit_code: int, fail_on: Severity | None) -
     if result.status is ScanStatus.FAILED:
         why = f" ({result.failure.replace('_', ' ')})" if result.failure else ""
         return Text(f"exit {exit_code}: the scan failed{why}", style="bold yellow")
+    if exit_code == 3 and result.status is ScanStatus.COMPLETED:
+        return Text(
+            f"exit 3: {len(result.untested(blocking=True))} endpoint(s) got no answer on "
+            "BOLA (set reporting.fail_on_untested: false to let that pass)",
+            style="bold yellow",
+        )
     return Text(
         f"exit {exit_code}: the scan is {result.status.value}", style="bold yellow"
     )
@@ -296,6 +359,9 @@ def quiet_line(
         text.append(f" ({parts})")
     if result.accepted_count():
         text.append(f", {result.accepted_count()} accepted")
+    untested = len(result.untested(blocking=True))
+    if untested:
+        text.append(f", {untested} endpoint(s) with no answer on BOLA")
     directories = sorted({str(Path(p).parent) for p in reports.values()})
     if directories:
         text.append(f"; reports in {clean(', '.join(directories), 300)}")

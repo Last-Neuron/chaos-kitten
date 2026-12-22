@@ -98,6 +98,7 @@ Credentials. Secrets accept `${ENV_VAR}` references, so keep real values out of 
 | `auth.identities.<name>.login.totp_field` | string \| null | `null` | Body field that receives the current TOTP code. |   |
 | `auth.identities.<name>.totp_secret` | secret string \| null | `null` | Base32 TOTP secret for MFA logins. Needs the `mfa` extra (`pyotp`). |   |
 | `auth.admin_only` | list of string | `[]` | Operations that only administrators may call, as endpoint globs such as `* /internal/*`. Operations with `admin` in their path, scope or tag are found without it. |   |
+| `auth.shared` | list of string | `[]` | Operations whose objects every signed-in user may read, as endpoint globs such as `GET /products/*`. They are not tested for broken object level authorization (BOLA). |   |
 
 ### Required keys per identity type
 
@@ -201,6 +202,7 @@ Report files and filtering. Optional.
 | `reporting.formats` | list of `html` \| `json` \| `markdown` \| `sarif` \| `junit` \| `pdf` | `["html", "json"]` | Report formats to write. |   |
 | `reporting.output_dir` | string | `"./chaos-kitten-reports"` | Directory for report files. |   |
 | `reporting.fail_on` | `info` \| `low` \| `medium` \| `high` \| `critical` \| null | `null` | Exit non-zero when a finding is at or above this severity. |   |
+| `reporting.fail_on_untested` | boolean | `true` | With `fail_on` set and two identities, exit 3 when an endpoint could not be tested for broken object level authorization (BOLA), because no finding there is not a pass. |   |
 | `reporting.min_confidence` | `tentative` \| `firm` \| `certain` | `"tentative"` | Drop findings below this confidence from reports. |   |
 | `reporting.accepted` | string \| null | `null` | File with accepted findings, written by `chaos-kitten accept`. They stay in the reports but do not count towards `fail_on`. |   |
 | `reporting.include_poc` | boolean | `true` | Add a reproducible `curl` command to each finding. |   |

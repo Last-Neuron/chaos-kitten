@@ -125,6 +125,18 @@ What was tested on one endpoint.
 | `findings` | integer | no | Findings on it. |
 | `skipped_reason` | string \| null | no | Why it was not tested, if it was skipped, for example `destructive operation skipped (enable safety.destructive_mode / --allow-destructive to test it)` or, for an MCP tool that is not provably read-only in safe mode, `mcp tool may change state; use --allow-destructive`. |
 | `notes` | list of string | no | Short notes from the optional phases (fuzz, stateful, race): what was tested and why a test was skipped. |
+| `untested` | list of object | no | Checks that gave no answer on this endpoint, so that no finding is not a pass there. Today only `bola`. |
+
+### `UntestedCheck`
+
+A check without an answer, in `coverage[].untested`.
+
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| `check` | string | yes | The check, for example `bola`. |
+| `outcome` | `not_tested` \| `unclear` | no | `not_tested`: the test could not run. `unclear`: it ran, but the answers do not show whether the endpoint is safe. |
+| `reason` | string | yes | Why, and what to change. |
+| `blocking` | boolean | no | Whether `reporting.fail_on_untested` counts it. False for what the setup leaves out on purpose, such as writes in safe mode. |
 
 ### `Finding`
 

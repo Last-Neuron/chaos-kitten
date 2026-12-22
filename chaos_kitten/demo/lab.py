@@ -22,7 +22,7 @@ attack surface and the scanner's multi-step phases:
   FAQ twin;
 * two MCP servers over Streamable HTTP (``/mcp`` with VULN-15 to VULN-21 and
   the authenticated control ``/mcp-secure``; :mod:`chaos_kitten.demo.mcp_lab`);
-* notes without an owner check (VULN-22, found by the *stateful* phase) and a
+* notes without an owner check (VULN-22; changing one is found by the *stateful* phase) and a
   single-use coupon with a race window (VULN-23, found by the *race* phase in
   destructive mode), each with a correct twin;
 * an administrator function that any signed-in user can call (VULN-24, needs the

@@ -74,6 +74,10 @@ def _why_not_tested(finding: Finding, old: ScanResult, new: ScanResult) -> str |
             return "the endpoint was not in the new scan"
         if row.skipped_reason:
             return f"the endpoint was skipped: {row.skipped_reason}"
+        check = finding.rule_id.partition(".")[0]
+        for where, item in new.untested():
+            if where == key and item.check == check:
+                return f"the new scan got no answer: {item.reason}"
     return None
 
 

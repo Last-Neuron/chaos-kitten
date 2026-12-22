@@ -7,6 +7,9 @@ These are differential checks, not payload fuzzers:
   authenticated baseline.
 * :class:`BolaCheck` fetches the default identity's object as a second identity
   (cross-user access), or, without a second identity, enumerates adjacent ids.
+  When the example id of the API description does not work or proves nothing, it
+  finds an object of the default identity in what the API lists. An endpoint it
+  gets no answer for is reported as untested, never as clean.
   Both modes send an anonymous control (an object that anyone can fetch is
   public, not a BOLA) and the cross-user result is only *firm* when the object
   is shown to belong to the default identity. Only safe methods are replayed
@@ -29,10 +32,11 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Any, Final
+from typing import Any, Final, Literal
 from urllib.parse import urljoin, urlsplit
 
 from chaos_kitten.detection.active.jwt import jwt_claims
+from chaos_kitten.detection.active.own_objects import OwnObject, find_own_objects
 from chaos_kitten.detection.base import (
     ActiveCheck,
     CheckContext,
@@ -50,6 +54,7 @@ from chaos_kitten.models.common import Confidence, ParamLocation, Severity
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange, JsonBody, RequestSpec
 from chaos_kitten.models.profile import AttackProfile
+from chaos_kitten.models.scan import UntestedCheck
 from chaos_kitten.models.surface import Endpoint
 from chaos_kitten.planning.requests import (
     build_baseline_request,
@@ -306,16 +311,27 @@ class _Markers:
 
     strings: set[str] = field(default_factory=set)
     numbers: set[str] = field(default_factory=set)
+    #: The same values by key, as the API spells them.
+    fields: dict[str, Any] = field(default_factory=dict)
 
-    def add(self, value: Any) -> None:
+    def add(self, key: str, value: Any) -> None:
         canon = _canon(value)
         if canon is None:
             return
+        self.fields.setdefault(key, value)
         kind, text = canon
         (self.numbers if kind == "num" else self.strings).add(text)
 
-    def __bool__(self) -> bool:
-        return bool(self.strings or self.numbers)
+    def own_id(self, parameter: str, resource: str) -> str | None:
+        """This identity's value for ``/users/{parameter}`` or ``?user_id=``."""
+        name = _snake(parameter)
+        for key in (name, "id", "user_id", "uid", "uuid", "sub"):
+            value = self.fields.get(key)
+            if value is not None and (
+                key == name or name.rpartition("_")[2] in ("id", "uid", "uuid", "guid")
+            ):
+                return str(value)
+        return None
 
 
 def _canon(value: Any) -> tuple[str, str] | None:
@@ -387,6 +403,165 @@ def _config_fields(ctx: CheckContext, identity: str) -> dict[str, Any]:
     return out
 
 
+#: Why an operation got no answer from the BOLA check.
+BOLA_SAFE_MODE: Final = "it changes data, which needs --allow-destructive"
+BOLA_ONE_USER: Final = (
+    "it needs a second user; only one is configured (auth.identities.user_b)"
+)
+BOLA_NO_USER: Final = "it needs two users; none is configured (auth.identities)"
+
+
+@dataclass(frozen=True)
+class _Verdict:
+    """What one object says: ``safe``, ``broken`` (proven), ``unclear``, or
+    ``shared`` (the API lists it to both users and it names no owner)."""
+
+    kind: Literal["safe", "broken", "unclear", "shared"]
+    finding: Finding | None = None
+    why: str = ""
+    #: The object is the first user's, so what is shared elsewhere settles nothing.
+    owned: bool = False
+
+
+def _no_answer(
+    ctx: CheckContext,
+    reason: str,
+    *,
+    outcome: Literal["not_tested", "unclear"] = "not_tested",
+    blocking: bool,
+) -> None:
+    ctx.untested(
+        UntestedCheck(check="bola", outcome=outcome, reason=reason, blocking=blocking)
+    )
+
+
+def _declared_shared(endpoint: Endpoint, ctx: CheckContext) -> bool:
+    from chaos_kitten.planning.planner import matches_endpoint_pattern
+
+    return any(matches_endpoint_pattern(endpoint, p) for p in ctx.config.auth.shared)
+
+
+def _expects_answer(
+    endpoint: Endpoint, point: InjectionPoint, ctx: CheckContext
+) -> bool:
+    """Whether a CI gate may count on this operation being tested.
+
+    Not when the API description says that it is public while others need a
+    login, nor for a query parameter such as ``category_id``, which filters a
+    list more often than it addresses somebody's object.
+    """
+    if point.location != ParamLocation.PATH and _snake(point.name) not in _OWNER_KEYS:
+        return False
+    return endpoint.requires_auth or not any(
+        e.requires_auth for e in ctx.surface.endpoints
+    )
+
+
+def _shows_object(exchange: Exchange) -> bool:
+    """A 2xx answer with something in it (an empty list has no owner)."""
+    text = response_text(exchange).strip()
+    if not is_success(exchange) or not text:
+        return False
+    data = _parse_json(text)
+    if isinstance(data, dict) and data:
+        nested = [v for v in data.values() if isinstance(v, (dict, list))]
+        lists = [v for v in nested if isinstance(v, list)]
+        # {"items": [], "total": 0}: a page without objects
+        return not (
+            lists
+            and not any(nested)
+            and all(
+                v is None or isinstance(v, (int, float, list, dict))
+                for v in data.values()
+            )
+        )
+    return not isinstance(data, (dict, list)) or bool(data)
+
+
+def _is_principal(segment: str) -> bool:
+    return segment.lower().replace("-", "_") in _PRINCIPAL_COLLECTIONS
+
+
+def _owner_field(found: OwnObject, documents: list[Any]) -> str | None:
+    """An owner field that is the same on all objects listed to the first user,
+    and different on those listed to the second."""
+    ours, theirs = found.listed
+    if not ours or not theirs:
+        return None
+
+    def values(items: tuple[Any, ...], key: str) -> set[tuple[str, str] | None]:
+        return {
+            _canon(next((v for k, v in item.items() if _snake(str(k)) == key), None))
+            if isinstance(item, dict)
+            else None
+            for item in items
+        }
+
+    for key, value in (leaf for d in documents for leaf in _leaves(d, max_depth=1)):
+        if key not in _OWNER_KEYS or (canon := _canon(value)) is None:
+            continue
+        others = values(theirs, key)
+        if values(ours, key) == {canon} and None not in others and canon not in others:
+            return key
+    return None
+
+
+async def _refusal(
+    ctx: CheckContext,
+    answer: Exchange,
+    replay: RequestSpec,
+    secondary: str,
+    unsafe: bool,
+) -> _Verdict:
+    """Whether the second user was refused the object, or could not even ask.
+
+    A 5xx, a 429 or no answer says nothing. Nor does a 401 or 403 when the
+    second user's credentials work nowhere: expired ones are refused everywhere.
+    """
+    status = response_status(answer)
+    if (status is None or status >= 500 or status in (408, 425, 429)) and not unsafe:
+        answer = await ctx.send(replay)
+        status = response_status(answer)
+        if is_success(answer):
+            return _Verdict(
+                "unclear", why=f"the API did not answer {secondary!r} reliably"
+            )
+    if status is None or status >= 500 or status in (408, 425, 429):
+        shown = f"HTTP {status}" if status is not None else "no answer"
+        return _Verdict("unclear", why=f"the request as {secondary!r} got {shown}")
+    if status in (401, 403):
+        works = await _credentials_work(ctx, secondary)
+        if works is False or (works is None and status == 401):
+            return _Verdict(
+                "unclear",
+                why=(
+                    f"the API refused the credentials of {secondary!r} (HTTP {status}) "
+                    "on every operation the scan tried"
+                ),
+            )
+    return _Verdict("safe")
+
+
+async def _credentials_work(ctx: CheckContext, identity: str) -> bool | None:
+    """Whether the API accepts ``identity`` anywhere (``None``: nothing to ask)."""
+    keys = [e.key for e in _self_endpoints(ctx)[:2]]
+    keys += [
+        e.key
+        for e in ctx.surface.endpoints
+        if e.method == "GET" and e.requires_auth and "{" not in e.path
+    ]
+    asked = False
+    for key in list(dict.fromkeys(keys))[:4]:
+        own = ctx.baseline(key)
+        if own is None or not is_success(own) or own.spec.identity is None:
+            continue
+        reply = await ctx.send(with_identity(own.spec, identity))
+        if is_success(reply):
+            return True
+        asked = asked or response_status(reply) in (401, 403)
+    return False if asked else None
+
+
 class BolaCheck(ActiveCheck):
     id = "bola"
     name = "Broken Object Level Authorization"
@@ -407,8 +582,12 @@ class BolaCheck(ActiveCheck):
         point = self._object_point(endpoint, profile)
         if point is None:
             return []
+        if _declared_shared(endpoint, ctx):
+            ctx.note("bola: not tested (auth.shared says every user may read it)")
+            return []
         base = case.base_request
         unsafe = base.method.upper() not in SAFE_METHODS
+        secondary = ctx.secondary_identity()
         if unsafe and not ctx.config.safety.destructive_mode:
             # Non-destructive mode is a hard promise: replaying a write (as
             # another user or on a neighbouring id) would modify objects the
@@ -417,33 +596,171 @@ class BolaCheck(ActiveCheck):
                 "bola: %s skipped (state-changing method, non-destructive mode)",
                 endpoint.key,
             )
-            return []
-        baseline = ctx.baseline(case.endpoint_key)
-        if (
-            baseline is None
-            or not is_success(baseline)
-            or not response_text(baseline).strip()
-        ):
+            if secondary is not None:
+                _no_answer(ctx, BOLA_SAFE_MODE, blocking=False)
             return []
         if base.identity is None or base.identity not in ctx.identities:
-            return []  # an unauthenticated baseline has no owner whose object could leak
-
-        secondary = ctx.secondary_identity()
+            # An unauthenticated baseline has no owner whose object could leak.
+            if endpoint.requires_auth:
+                _no_answer(ctx, BOLA_NO_USER, blocking=False)
+            return []
+        baseline = ctx.baseline(case.endpoint_key)
+        usable = baseline is not None and _shows_object(baseline)
         if secondary is not None and secondary != base.identity:
-            return await self._cross_user(
-                case, endpoint, profile, ctx, point, baseline, secondary, unsafe
+            return await self._two_users(
+                case,
+                endpoint,
+                profile,
+                ctx,
+                point,
+                baseline if usable else None,
+                secondary,
+                unsafe,
             )
 
+        if secondary is None:
+            _no_answer(ctx, BOLA_ONE_USER, blocking=False)
         id_point = self._id_point(endpoint, profile)
-        if id_point is None or unsafe:
+        if id_point is None or unsafe or not usable or baseline is None:
             return []  # neighbours are never touched with a state-changing method
         return await self._adjacent(case, endpoint, profile, ctx, id_point, baseline)
 
     # ----------------------------------------------------------- cross-user
 
-    async def _cross_user(
+    async def _two_users(
         self,
         case: AttackCase,
+        endpoint: Endpoint,
+        profile: AttackProfile,
+        ctx: CheckContext,
+        point: InjectionPoint,
+        baseline: Exchange | None,
+        secondary: str,
+        unsafe: bool,
+    ) -> list[Finding]:
+        """Read an object of the first user as the second one.
+
+        The object of the baseline request (the example id of the description)
+        comes first. When it does not exist, or nothing shows that it belongs
+        to the first user, the check looks for one that does
+        (:func:`find_own_objects`). Without an answer it says so: "no finding"
+        would read as a pass.
+        """
+        base = case.base_request
+        mine = base.identity or "default"
+        identities = ctx.config.auth.identities
+        blocking = not unsafe and _expects_answer(endpoint, point, ctx)
+        if mine in identities and identities.get(secondary) == identities[mine]:
+            _no_answer(
+                ctx,
+                f"{secondary!r} has the same credentials as {mine!r}",
+                blocking=blocking,
+            )
+            return []
+
+        markers = await _identity_markers(ctx, mine, secondary)
+        doubt: Finding | None = None
+        why = ""
+        shared = owned = False
+        if baseline is not None:
+            verdict = await self._cross_user(
+                endpoint, profile, ctx, point, baseline, secondary, unsafe, markers
+            )
+            if verdict.kind == "safe":
+                return []
+            if verdict.kind == "broken" and verdict.finding is not None:
+                return [verdict.finding]
+            doubt, why, owned = verdict.finding, verdict.why, verdict.owned
+
+        if unsafe:  # other objects are never touched with a state-changing method
+            looked = "a write is only tried on the example id"
+            objects: list[OwnObject] = []
+        else:
+            objects, looked = await self._own_objects(
+                endpoint, base, ctx, point, secondary, markers[0]
+            )
+        for candidate in objects:
+            if (
+                why
+                and not candidate.documents
+                and candidate.request.path_params == base.path_params
+                and candidate.request.query == base.query
+            ):
+                continue  # the same object again, with nothing new known about it
+            own = await ctx.send(candidate.request)
+            if not _shows_object(own):
+                looked = (
+                    f"{candidate.source}, but reading it as {mine!r} answered "
+                    f"HTTP {response_status(own) or 'nothing'}"
+                    if not is_success(own)
+                    else f"{candidate.source}, but reading it returned nothing to compare"
+                )
+                continue
+            verdict = await self._cross_user(
+                endpoint,
+                profile,
+                ctx,
+                point,
+                own,
+                secondary,
+                unsafe,
+                markers,
+                candidate,
+            )
+            if verdict.kind == "safe":
+                return []
+            if verdict.kind == "broken" and verdict.finding is not None:
+                return [verdict.finding]
+            if verdict.kind == "shared":
+                shared = True
+                continue
+            doubt, why = doubt or verdict.finding, verdict.why
+            owned = owned or verdict.owned
+        if shared and not owned and (not why or doubt is not None):
+            ctx.note(
+                "bola: the API lists the same objects to both users, so they are shared"
+            )
+            return []
+        if why:
+            _no_answer(ctx, why, outcome="unclear", blocking=blocking)
+        else:
+            _no_answer(
+                ctx,
+                f"the scan found no object of {mine!r} to test with ({looked}). Give the "
+                "spec an example id that belongs to that user",
+                blocking=blocking,
+            )
+        return [doubt] if doubt is not None else []
+
+    async def _own_objects(
+        self,
+        endpoint: Endpoint,
+        base: RequestSpec,
+        ctx: CheckContext,
+        point: InjectionPoint,
+        secondary: str,
+        mine: _Markers,
+    ) -> tuple[list[OwnObject], str]:
+        if point.location == ParamLocation.PATH:
+            return await find_own_objects(
+                ctx,
+                endpoint,
+                base,
+                secondary,
+                own_id=mine.own_id,
+                is_principal=_is_principal,
+            )
+        own = mine.own_id(point.name, point.name)
+        if own is None or _snake(point.name) not in _OWNER_KEYS:
+            return [], f"nothing says which {point.name!r} belongs to that user"
+        found = OwnObject(
+            request=_with_id(base, point, own),
+            source=f"it is the id of {base.identity!r}",
+        )
+        return [found], ""
+
+    async def _cross_user(
+        self,
         endpoint: Endpoint,
         profile: AttackProfile,
         ctx: CheckContext,
@@ -451,27 +768,48 @@ class BolaCheck(ActiveCheck):
         baseline: Exchange,
         secondary: str,
         unsafe: bool,
-    ) -> list[Finding]:
-        base = case.base_request
+        markers: tuple[_Markers, _Markers],
+        found: OwnObject | None = None,
+    ) -> _Verdict:
+        """Judge one object: ``baseline`` is the first user's answer for it."""
+        base = baseline.spec
+        mine = base.identity or "default"
         base_body = response_text(baseline)
-        other = await ctx.send(mark_write(with_identity(base, secondary), unsafe))
+        replay = mark_write(with_identity(base, secondary), unsafe)
+        other = await ctx.send(replay)
         if not is_success(other):
-            return []
+            return await _refusal(ctx, other, replay, secondary, unsafe)
         sim = similarity(response_text(other), base_body)
         if sim < _SAME_OBJECT:
-            return []  # user_b gets its own / a different object: authorization holds
+            # user_b gets its own / a different object: authorization holds
+            return _Verdict("safe")
 
         public, anon = await anonymous_control(ctx, base, base_body, unsafe)
         if public is True:
-            return []  # anyone may fetch it: public data (auth_missing covers declared-secured ones)
-        owner = await self._ownership(ctx, endpoint, base, base_body, secondary, point)
+            # Public data (auth_missing covers declared-secured operations).
+            return _Verdict("safe")
+        owner = self._ownership(endpoint, base, base_body, markers, point, mine, found)
         anon_note = (
             f"an anonymous request was refused (HTTP {response_status(anon)})"
             if public is False
             else "the anonymous control request was inconclusive"
         )
+        if found is not None and found.listed_to_other:
+            if owner is None:
+                return _Verdict("shared")
+            return _Verdict(
+                "unclear",
+                why=(
+                    f"{secondary!r} can read an object of {mine!r} ({owner}), but the API "
+                    "also lists it to them. Either it is shared on purpose (then add the "
+                    "operation to auth.shared), or the list shows too much"
+                ),
+                owned=True,
+            )
+        origin = f" The scan found the object itself: {found.source}." if found else ""
         if owner is not None and public is False:
-            return [
+            return _Verdict(
+                "broken",
                 make_finding(
                     rule_id="bola.cross_user",
                     title="Broken object level authorization (cross-user access)",
@@ -481,7 +819,7 @@ class BolaCheck(ActiveCheck):
                         f"Identity {secondary!r} fetched an object that belongs to the default identity "
                         f"({owner}) via {point.display_name!r} and received the same response "
                         f"(similarity {sim:.2f}), while {anon_note}. Object-level authorization is "
-                        "not enforced."
+                        f"not enforced.{origin}"
                     ),
                     evidence=Evidence(
                         summary=f"{secondary!r} read another user's object unchanged.",
@@ -496,57 +834,66 @@ class BolaCheck(ActiveCheck):
                     path=endpoint.path,
                     profile=profile,
                     point=point,
-                )
-            ]
-        return [
-            make_finding(
-                rule_id="bola.cross_user",
-                title="Possible broken object level authorization (cross-user access)",
-                severity=Severity.MEDIUM,
-                confidence=Confidence.TENTATIVE,
-                description=(
-                    f"Identity {secondary!r} received the same response as the default identity for the "
-                    f"object addressed by {point.display_name!r} (similarity {sim:.2f}); {anon_note}. "
-                    + (
-                        f"The object appears to belong to the default identity ({owner}), but "
-                        "the anonymous control could not confirm it is private. "
-                        if owner is not None
-                        else "The scanner found no evidence that the object belongs to the default "
-                        "identity, so this may be data every authenticated user may read (e.g. a "
-                        "shared catalogue). "
-                    )
-                    + "Verify that this object should be visible to other users."
                 ),
-                evidence=Evidence(
-                    summary=f"{secondary!r} received the default identity's response for this object.",
-                    matched=[f"cross-user similarity {sim:.2f}"],
-                    exchanges=[other],
-                    baseline=baseline,
-                ),
-                method=endpoint.method,
-                path=endpoint.path,
-                profile=profile,
-                point=point,
             )
-        ]
+        doubt = make_finding(
+            rule_id="bola.cross_user",
+            title="Possible broken object level authorization (cross-user access)",
+            severity=Severity.MEDIUM,
+            confidence=Confidence.TENTATIVE,
+            description=(
+                f"Identity {secondary!r} received the same response as the default identity for the "
+                f"object addressed by {point.display_name!r} (similarity {sim:.2f}); {anon_note}. "
+                + (
+                    f"The object appears to belong to the default identity ({owner}), but "
+                    "the anonymous control could not confirm it is private. "
+                    if owner is not None
+                    else "The scanner found no evidence that the object belongs to the default "
+                    "identity, so this may be data every authenticated user may read (e.g. a "
+                    "shared catalogue). "
+                )
+                + f"Verify that this object should be visible to other users.{origin}"
+            ),
+            evidence=Evidence(
+                summary=f"{secondary!r} received the default identity's response for this object.",
+                matched=[f"cross-user similarity {sim:.2f}"],
+                exchanges=[other],
+                baseline=baseline,
+            ),
+            method=endpoint.method,
+            path=endpoint.path,
+            profile=profile,
+            point=point,
+        )
+        return _Verdict(
+            "unclear",
+            doubt,
+            why=(
+                f"{secondary!r} can read the same object as {mine!r}, and nothing shows "
+                "whose it is. If every user may read it, add the operation to auth.shared"
+                if owner is None
+                else f"{secondary!r} can read an object of {mine!r} ({owner}), but the "
+                "request without credentials got no clear answer"
+            ),
+            owned=owner is not None,
+        )
 
-    async def _ownership(
-        self,
-        ctx: CheckContext,
+    @staticmethod
+    def _ownership(
         endpoint: Endpoint,
         base: RequestSpec,
         base_body: str,
-        secondary: str,
+        markers: tuple[_Markers, _Markers],
         point: InjectionPoint,
+        owner_name: str,
+        found: OwnObject | None,
     ) -> str | None:
-        """Why the object belongs to the default identity, or ``None`` if unproven."""
-        owner_name = base.identity or "default"
-        mine, theirs = await _identity_markers(ctx, owner_name, secondary)
-        if not mine:
-            return None
+        """Why the object belongs to the first user, or ``None`` if unproven."""
+        mine, theirs = markers
         principal_item = _principal_collection(endpoint.path, point)
+        documents = [_parse_json(base_body), *(found.documents if found else ())]
         reason: str | None = None
-        for key, value in _leaves(_parse_json(base_body)):
+        for key, value in (leaf for d in documents for leaf in _leaves(d)):
             canon = _canon(value)
             if canon is None:
                 continue
@@ -574,12 +921,25 @@ class BolaCheck(ActiveCheck):
         canon = _canon(value)
         if canon is not None:
             kind, text = canon
+            names_owner = principal_item or (
+                point.location == ParamLocation.QUERY
+                and _snake(point.name) in _OWNER_KEYS
+            )
             if kind == "str" and text in mine.strings:
                 return (
                     f"the {point.display_name!r} in the URL is the default identity's"
                 )
-            if kind == "num" and principal_item and text in mine.numbers:
+            if kind == "num" and names_owner and text in mine.numbers:
                 return f"the {point.display_name!r} in the URL is the default identity's id"
+        if found is not None:
+            if found.created:
+                return f"{found.source}"
+            key_name = _owner_field(found, documents)
+            if key_name is not None:
+                return (
+                    f"its {key_name!r} field has the value that every object listed to "
+                    f"{owner_name!r} has, and none listed to the other user"
+                )
         return None
 
     # ------------------------------------------------------------- adjacent
@@ -744,8 +1104,8 @@ async def _identity_markers(
         for key in first.keys() & second.keys():
             ca, cb = _canon(first[key]), _canon(second[key])
             if ca is not None and cb is not None and ca != cb:
-                a.add(first[key])
-                b.add(second[key])
+                a.add(key, first[key])
+                b.add(key, second[key])
 
     compare(
         _identity_fields(jwt_claims(await ctx.identity_token(mine)), max_depth=1),

@@ -9,7 +9,8 @@ code    name             meaning
                          authentication, missing optional dependency
 ``3``   ``INCOMPLETE``   the scan failed or stopped early (budget, time
                          limit, nothing to test, unreachable target, or an
-                         internal error)
+                         internal error), or, with ``--fail-on``, an endpoint
+                         could not be tested for BOLA
 ``130`` ``INTERRUPTED``  Ctrl+C, SIGTERM or SIGHUP (``docker stop``, a CI
                          timeout); partial reports are still written
 ======  ===============  ====================================================
@@ -64,14 +65,21 @@ def is_setup_failure(result: ScanResult) -> bool:
 
 
 def scan_exit_code(
-    result: ScanResult, fail_on: Severity | None, *, interrupted: bool = False
+    result: ScanResult,
+    fail_on: Severity | None,
+    *,
+    interrupted: bool = False,
+    fail_on_untested: bool = True,
 ) -> ExitCode:
     """Map a finished scan to its exit code.
 
     Precedence: interrupted or cancelled (130) > setup failure (2) > failed or
-    incomplete (3) > a finding at or above ``fail_on`` (1) > ok (0). A scan
-    that did not complete never exits ``0``, even without findings: zero
-    coverage must not pass a CI gate.
+    incomplete (3) > a finding at or above ``fail_on`` (1) > an endpoint that
+    could not be tested (3) > ok (0). A scan that did not complete never exits
+    ``0``, even without findings: zero coverage must not pass a CI gate. For
+    the same reason a gate (``fail_on``) does not pass while an endpoint got no
+    answer from the two-user test, unless ``fail_on_untested`` is off. It is
+    not ``1``: nothing was found, and the fix is in the setup, not in the API.
     """
     if interrupted or result.status is ScanStatus.CANCELLED:
         return ExitCode.INTERRUPTED
@@ -79,7 +87,11 @@ def scan_exit_code(
         return ExitCode.USAGE if is_setup_failure(result) else ExitCode.INCOMPLETE
     if result.status is not ScanStatus.COMPLETED:
         return ExitCode.INCOMPLETE
-    return ExitCode.FINDINGS if result.exceeds(fail_on) else ExitCode.OK
+    if result.exceeds(fail_on):
+        return ExitCode.FINDINGS
+    if fail_on is not None and fail_on_untested and result.untested(blocking=True):
+        return ExitCode.INCOMPLETE
+    return ExitCode.OK
 
 
 __all__ = [

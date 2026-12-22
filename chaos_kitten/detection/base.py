@@ -35,6 +35,7 @@ from chaos_kitten.models.common import Confidence, ParamLocation, Severity, stab
 from chaos_kitten.models.finding import Evidence, Finding
 from chaos_kitten.models.http import Exchange, RequestSpec
 from chaos_kitten.models.profile import AttackProfile, ProfileTargets
+from chaos_kitten.models.scan import UntestedCheck
 from chaos_kitten.models.surface import ApiSurface, Endpoint
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ class CheckContext:
             anonymous one).
         note_hook: records a note on the coverage row of the endpoint under
             test (set by the engine per attack case; see :meth:`note`).
+        untested_hook: records that the check gave no answer on the endpoint
+            under test (see :meth:`untested`).
     """
 
     config: ChaosKittenConfig
@@ -97,11 +100,17 @@ class CheckContext:
     credential_lookup: CredentialLookup | None = None
     mcp: McpSessions | None = None
     note_hook: Callable[[str], None] | None = None
+    untested_hook: Callable[[UntestedCheck], None] | None = None
 
     def note(self, text: str) -> None:
         """Explain on the tested endpoint's coverage row why a test was skipped."""
         if self.note_hook is not None:
             self.note_hook(text)
+
+    def untested(self, item: UntestedCheck) -> None:
+        """Report that "no finding" on the tested endpoint is not a pass."""
+        if self.untested_hook is not None:
+            self.untested_hook(item)
 
     async def identity_token(self, identity: str = "default") -> str | None:
         """The token value ``identity`` authenticates with, when it is observable.

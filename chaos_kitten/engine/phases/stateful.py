@@ -665,6 +665,8 @@ class StatefulPhase:
         if read is None:
             return
         as_other = await ctx.send(with_identity(read, other))
+        if response_status(as_other) in (200, 403, 404):
+            ctx.set_answered(chain.reader.key, "bola")
         if not same_object(as_other, run.owner_read):
             self._note(
                 ctx,
@@ -743,6 +745,8 @@ class StatefulPhase:
             return
         spec = spec.model_copy(update={"body": JsonBody(value=value)})
         write = await ctx.send(with_identity(spec, other))
+        if response_status(write) in (*APPLIED, 403, 404):
+            ctx.set_answered(update.key, "bola")
         if response_status(write) not in APPLIED:
             self._note(
                 ctx,

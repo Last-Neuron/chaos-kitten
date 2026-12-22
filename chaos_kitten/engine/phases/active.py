@@ -23,6 +23,7 @@ from chaos_kitten.detection.registry import get_active_check
 from chaos_kitten.engine.context import EngineContext
 from chaos_kitten.models.attack import AttackCase
 from chaos_kitten.models.profile import AttackProfile, ProfilePayload
+from chaos_kitten.models.scan import UntestedCheck
 
 logger = logging.getLogger(__name__)
 
@@ -92,14 +93,22 @@ class ActivePhase:
             logger.info(
                 "case %s (%s on %s) timed out", case.id, case.check, case.endpoint_key
             )
+            self._no_answer(ctx, case, f"it timed out after {ctx.case_timeout:g}s")
             return
         except Exception as exc:  # a buggy check must not stop the scan
             self._record_error(ctx, case, exc)
+            self._no_answer(ctx, case, f"it failed ({type(exc).__name__})")
             return
         for finding in findings:
             if finding.profile_id is None:
                 finding = finding.model_copy(update={"profile_id": case.profile_id})
             await ctx.add_finding(finding)
+
+    @staticmethod
+    def _no_answer(ctx: EngineContext, case: AttackCase, reason: str) -> None:
+        if case.check == "bola":
+            item = UntestedCheck(check=case.check, reason=reason)
+            ctx.set_untested(case.endpoint_key, item)
 
     def _record_error(
         self, ctx: EngineContext, case: AttackCase, exc: Exception

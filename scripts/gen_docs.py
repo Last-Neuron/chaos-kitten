@@ -1784,7 +1784,11 @@ EXIT_CODES: tuple[tuple[int, str, str], ...] = (
         "Incomplete scan",
         "The scan failed or stopped early (request budget, time limit, no "
         "endpoints, unreachable target), or Chaos Kitten hit an internal error. "
-        "An incomplete scan never exits `0` or `1`, even with findings.",
+        "An incomplete scan never exits `0` or `1`, even with findings. Also, with "
+        "`--fail-on`: nothing reached the threshold, but an endpoint got "
+        "[no answer from the two-user test]"
+        "(../guides/authentication.md#endpoints-without-an-answer) "
+        "(`reporting.fail_on_untested`).",
     ),
     (
         130,
@@ -1833,7 +1837,7 @@ set -e
 case "$status" in
   0) echo "no findings at or above high" ;;
   1) echo "findings at or above high: see the report" ;;
-  3) echo "scan incomplete: check errors and the request budget" ;;
+  3) echo "scan incomplete, or endpoints without an answer: see the report" ;;
   *) echo "setup error or interrupted ($status)" ;;
 esac
 exit "$status"
@@ -1914,6 +1918,25 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "notes": (
                 "Short notes from the optional phases (fuzz, stateful, race): "
                 "what was tested and why a test was skipped."
+            ),
+            "untested": (
+                "Checks that gave no answer on this endpoint, so that no finding is "
+                "not a pass there. Today only `bola`."
+            ),
+        },
+    ),
+    "UntestedCheck": (
+        "A check without an answer, in `coverage[].untested`.",
+        {
+            "check": "The check, for example `bola`.",
+            "outcome": (
+                "`not_tested`: the test could not run. `unclear`: it ran, but the "
+                "answers do not show whether the endpoint is safe."
+            ),
+            "reason": "Why, and what to change.",
+            "blocking": (
+                "Whether `reporting.fail_on_untested` counts it. False for what the "
+                "setup leaves out on purpose, such as writes in safe mode."
             ),
         },
     ),

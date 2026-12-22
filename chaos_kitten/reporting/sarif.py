@@ -22,7 +22,7 @@ from urllib.parse import quote, urlsplit
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding, location_label, mcp_location
 from chaos_kitten.models.http import Exchange
-from chaos_kitten.models.scan import ScanResult, ScanStatus
+from chaos_kitten.models.scan import ScanResult, ScanStatus, UntestedCheck
 from chaos_kitten.reporting._redact import mask_body, mask_header_value
 from chaos_kitten.reporting._text import (
     excerpt,
@@ -355,6 +355,28 @@ def _result(
     return result
 
 
+def _untested_notification(
+    key: str,
+    item: UntestedCheck,
+    artifact: dict[str, Any] | None,
+    spec_lines: Sequence[str],
+) -> dict[str, Any]:
+    """A check without an answer: a notification, since it is not a result."""
+    said = "was not tested" if item.outcome == "not_tested" else "got no clear answer"
+    return {
+        "level": "warning" if item.blocking else "note",
+        "descriptor": {"id": f"{item.check}.{item.outcome.replace('_', '-')}"},
+        "message": {
+            "text": shorten(
+                f"{key} {said} for {item.check.upper()}, so no result there is not a "
+                f"pass: {item.reason}",
+                2_000,
+            )
+        },
+        "properties": {"endpoint": key, "blocking": item.blocking},
+    }
+
+
 def _automation_id(result: ScanResult) -> str:
     try:
         host = urlsplit(result.target).hostname or "target"
@@ -396,6 +418,10 @@ def build_sarif(result: ScanResult, *, spec_text: str | None = None) -> dict[str
     ] + [
         {"level": "warning", "message": {"text": shorten(w, 2_000) or "warning"}}
         for w in result.warnings
+    ]
+    notifications += [
+        _untested_notification(key, item, artifact, spec_lines)
+        for key, item in result.untested()
     ]
     invocation: dict[str, Any] = {
         "executionSuccessful": result.status == ScanStatus.COMPLETED,

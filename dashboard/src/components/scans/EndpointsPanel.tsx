@@ -121,6 +121,12 @@ export function EndpointsPanel({
                     <span className="text-warn" title={c.skipped_reason}>
                       Skipped — {c.skipped_reason}
                     </span>
+                  ) : c.untested?.length ? (
+                    c.untested.map((u) => (
+                      <span key={u.check} className={u.blocking ? "text-warn" : "text-subtle"}>
+                        {u.check.toUpperCase()} {u.outcome === "not_tested" ? "not tested" : "unclear"}: {u.reason}
+                      </span>
+                    ))
                   ) : c.requests > 0 ? (
                     <span className="text-ok">Tested</span>
                   ) : (
