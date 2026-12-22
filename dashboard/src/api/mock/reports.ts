@@ -104,19 +104,19 @@ function html(r: ScanResult): string {
 <title>Chaos Kitten report — ${escapeHtml(r.name ?? r.id)}</title>
 <style>
 :root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{margin:0;background:#0c0a12;color:#ece9f5}
-header{padding:32px;background:radial-gradient(60% 120% at 0 0,rgba(168,85,247,.25),transparent 60%),#14121c;border-bottom:1px solid #262233}
-h1{margin:0 0 6px;font-size:24px}.muted{color:#a39db8;font-size:13px;margin-top:4px}
+body{margin:0;background:#10141d;color:#e9eef6}
+header{padding:32px;border-bottom:1px solid #2f3748}
+h1{margin:0 0 6px;font-size:24px}.muted{color:#aab3c5;font-size:13px;margin-top:4px}
 main{padding:24px 32px;max-width:1100px}
-.tiles{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 24px}.tile{background:#14121c;border:1px solid #262233;border-radius:12px;padding:12px 16px;min-width:110px;display:flex;justify-content:space-between;gap:12px;align-items:center}.tile b{font-size:22px}
-table{width:100%;border-collapse:collapse;background:#14121c;border:1px solid #262233;border-radius:12px;overflow:hidden}
-th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #262233;vertical-align:top;font-size:14px}th{color:#a39db8;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:#d8b4fe}
-.sev{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;text-transform:capitalize}
-.critical{background:rgba(244,63,110,.18);color:#ff8fab}.high{background:rgba(247,128,30,.18);color:#ffb36b}.medium{background:rgba(245,197,24,.16);color:#f8d866}.low{background:rgba(59,130,246,.18);color:#93c5fd}.info{background:rgba(139,139,150,.2);color:#c4c4cc}
-footer{padding:24px 32px;color:#746e8a;font-size:13px}
+.tiles{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 24px}.tile{background:#1b212e;border:1px solid #2f3748;border-radius:18px;padding:12px 16px;min-width:110px;display:flex;justify-content:space-between;gap:12px;align-items:center}.tile b{font-size:22px}
+table{width:100%;border-collapse:collapse;background:#1b212e;border:1px solid #2f3748;border-radius:18px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #2f3748;vertical-align:top;font-size:14px}th{color:#aab3c5;font-weight:500;font-size:13px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:#e5e5e5}
+.sev{display:inline-block;border-radius:7px;padding:2px 8px;font-size:12px;font-weight:600;text-transform:capitalize}
+.critical{background:#e11d48;color:#fff}.high{background:rgba(247,128,30,.18);color:#ffb36b}.medium{background:rgba(245,197,24,.16);color:#f8d866}.low{background:rgba(59,130,246,.18);color:#93c5fd}.info{background:rgba(139,139,150,.2);color:#c4c4cc}
+footer{padding:24px 32px;color:#99a2b6;font-size:13px}
 </style></head><body>
-<header><h1>🐱 ${escapeHtml(r.name ?? "Chaos Kitten scan")}</h1>
+<header><h1>${escapeHtml(r.name ?? "Chaos Kitten scan")}</h1>
 <div class="muted">${escapeHtml(r.target)} · ${escapeHtml(r.status)} · ${r.stats.endpoints} endpoints · ${r.stats.requests_sent} requests · ${r.stats.duration_s}s · scan ${escapeHtml(r.id)}</div></header>
 <main><div class="tiles">${tiles}</div>
 <table><thead><tr><th>Severity</th><th>Confidence</th><th>Finding</th><th>Endpoint</th></tr></thead><tbody>

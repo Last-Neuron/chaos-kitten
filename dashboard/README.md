@@ -7,9 +7,10 @@ only to the Chaos Kitten REST API under `/api/v1`, which is described in
 "Server REST API contract" in the 1.0 plan.
 
 Stack: Vite, React 19, TypeScript (strict), React Router, TanStack Query,
-Tailwind CSS v4 and lucide-react. There is no UI kit: the primitives in
-`src/components/ui` are hand-built. It uses the system font stack and loads
-nothing from a CDN.
+Tailwind CSS v4 and lucide-react. The primitives in `src/components/ui` wrap
+[BoardUI](https://github.com/BoardUI/boardui) components copied into
+`src/boardui` (MIT, on React Aria), restyled by the theme in `src/index.css`.
+The font, Urbanist, is bundled: nothing is loaded from a CDN.
 
 ## Quick start
 
@@ -70,7 +71,7 @@ tree-shaken out of this build.
 
 ### Demo build: the public live demo
 
-`npm run build:demo` (Vite mode `demo`, see `.env.demo`) builds a fully static,
+`npm run build:demo` (Vite mode `demo`, switches set in `vite.config.ts`) builds a fully static,
 self-contained copy into `dist-demo/`:
 
 - `VITE_MOCK=1`: every API call is answered in the browser. Nothing leaves the tab.
@@ -136,8 +137,9 @@ src/
   hooks/                 useScanLive (SSE → reducer), useTheme, useNow, …
   lib/                   pure logic: filters/sorting, live-progress reducer, scan-form validation
                          and request building, curl/HTTP formatting, highlighting, formatting
-  components/ui/         primitives: Button, Badge, Card, Dialog, Drawer, Tabs, Tooltip, Toast, …
-  components/layout/     AppShell (sidebar, mobile nav, demo banner, token dialog), page chrome
+  boardui/               BoardUI components, copied in (see its README)
+  components/ui/         primitives over them: Button, Badge, Card, Dialog, Drawer, Tabs, Tooltip, Toast, …
+  components/layout/     AppShell (top bar, tool dock, phone dock, demo banner, token dialog), page chrome
   components/scans/      scan table, live header, phase stepper, endpoints/activity/reports panels,
                          new-scan pieces (profile picker, spec preview, auth identities)
   components/findings/   filters, sortable table, finding drawer, request/response viewer
@@ -171,7 +173,7 @@ src/
 ### Conventions
 
 - The dashboard follows the server contract and owns no data. The URL holds view state: tab, open finding, filters and page.
-- The UI is dark-first, with a light theme saved in `localStorage`. `public/theme-init.js` sets the theme before the first paint.
+- Light and dark themes: the device's setting decides until the user picks one, which is saved in `localStorage`. `public/theme-init.js` sets the theme before the first paint.
 - Accessibility:
   - native controls where possible
   - visible focus rings
@@ -189,7 +191,8 @@ src/
 - `lib/*.test.ts`: finding and profile filters and sorting, the live-progress reducer, activity lines, scan-form validation and request building, curl and highlight helpers, MCP labels and JSON-RPC/SSE decoding (`mcp.test.ts`), OWASP/CWE ids (`taxonomy.test.ts`).
 - `components/findings/findings.test.tsx`: sorting, filtering and opening findings through the real components.
 - `components/scans/mcp.test.tsx`: MCP tools in the spec preview, the endpoints table and the findings table, and the decoded tool output.
-- `pages/pages.test.tsx`: the whole app against the mock backend, covering Overview, the scan-detail drawer, New scan validation and launch, and the API-token prompt on 401.
+- `components/ui/SeverityStrip.test.tsx`: the severity tiles as filter buttons.
+- `pages/pages.test.tsx`: the whole app against the mock backend, covering Overview, the navigation and tool docks, the scan-detail drawer, severity tiles that filter, New scan validation and launch, and the API-token prompt on 401.
 
 ## Screenshots
 
@@ -208,7 +211,7 @@ The script captures:
 - Profiles, with the profile drawer open
 - Settings
 
-It exits non-zero if the page logged console errors.
+It exits non-zero if the page logged console errors or a screen scrolls sideways (try `--width 390 --height 844`).
 
 The docs and website images come from the real app instead, with realistic lab data:
 
@@ -223,5 +226,6 @@ It runs three scans (one cancelled, one with two identities and the lab's MCP se
 writes 1440x900 PNGs at 2x: `new-scan`, `scan-live`, `scan-detail`, `scan-finding`, `scan-mcp-finding` (a tool
 finding with the decoded JSON-RPC output), `scan-endpoints` (the MCP server and tool rows), `overview`, `profiles` and
 `settings`. `scan-detail.png` becomes
-`website/public/screenshots/dashboard.webp` (WebP, quality 86); `scan-finding.png` and `new-scan.png` go to
+`website/public/screenshots/dashboard.webp`, and with `--light` `dashboard-light.webp` (WebP, quality 86; the README's
+copies are `docs/assets/screenshots/dashboard-scan*.webp`); from a `--light` run, `scan-finding.png` and `new-scan.png` go to
 `docs/assets/dashboard/` as 256-colour PNGs (median cut, no dithering). Keep every file under 400 KB.

@@ -1,9 +1,10 @@
-import { Check, Minus } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+
+import { Checkbox as BoardCheckbox } from "@/components/base/checkbox/checkbox";
 
 import { cn } from "../../lib/cn";
 
-/** Native checkbox (keyboard + forms for free) with a custom look; supports `indeterminate`. */
+/** BoardUI checkbox with a free-form label; supports `indeterminate`. */
 export function Checkbox({
   checked,
   indeterminate = false,
@@ -21,33 +22,18 @@ export function Checkbox({
   disabled?: boolean;
   labelClassName?: string;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
-  const on = checked || indeterminate;
   return (
-    <label className={cn("group/cb inline-flex cursor-pointer items-start gap-2.5", disabled && "cursor-not-allowed opacity-60", className)}>
-      <span className="relative mt-0.5 grid size-4 shrink-0 place-items-center">
-        <input
-          ref={ref}
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          onChange={(e) => {
-            onChange(e.target.checked);
-          }}
-          className="peer absolute inset-0 size-4 cursor-pointer appearance-none rounded-[5px] border border-line-strong bg-surface-2 transition-colors checked:border-brand checked:bg-brand indeterminate:border-brand indeterminate:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
-        />
-        {on ? (
-          indeterminate ? (
-            <Minus className="pointer-events-none relative size-3 text-white" strokeWidth={3} aria-hidden />
-          ) : (
-            <Check className="pointer-events-none relative size-3 text-white" strokeWidth={3} aria-hidden />
-          )
-        ) : null}
-      </span>
-      <span className={cn("min-w-0 text-sm", labelClassName)}>{label}</span>
-    </label>
+    <BoardCheckbox
+      isSelected={checked}
+      isIndeterminate={indeterminate}
+      isDisabled={disabled}
+      onChange={onChange}
+      className={cn(
+        "items-start gap-2.5 [&>span:first-of-type]:mt-0.5 [&>span:last-of-type]:min-w-0 [&>span:last-of-type]:flex-1",
+        className,
+      )}
+    >
+      <span className={cn("block text-body-regular", labelClassName)}>{label}</span>
+    </BoardCheckbox>
   );
 }

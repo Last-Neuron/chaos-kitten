@@ -23,11 +23,14 @@
     "screenshots:live": "node scripts/screenshots-live.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/urbanist": "^5.3.1",
     "@tanstack/react-query": "^5.108.6",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.3",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

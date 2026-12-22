@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/transparent_logo.png" width="200" alt="Chaos Kitten logo: an orange cat on a glowing circuit board">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-dark.png">
+    <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-light.png" width="860" alt="Chaos Kitten: API security testing that knocks things over before attackers do. An orange kitten pushes a vase off a panel of scan results.">
+  </picture>
 </p>
 
 <h1 align="center">Chaos Kitten</h1>
@@ -29,7 +32,10 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/report-overview.webp" width="860" alt="The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,399 requests in 27.7 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/report-overview.webp">
+    <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/report-overview-light.webp" width="860" alt="The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,404 requests in 27.8 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.">
+  </picture>
 </p>
 
 ## Why now
@@ -228,7 +234,10 @@ A local web dashboard and REST API on `http://127.0.0.1:8484`: scan history
 downloads and a form to start new scans. Nothing is loaded from the internet.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/dashboard-scan.webp" width="860" alt="The dashboard's scan view for the lab: phases, 38 endpoints, 1,708 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/dashboard-scan.webp">
+    <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/dashboard-scan-light.webp" width="860" alt="The dashboard's scan view for the lab: phases, 38 endpoints, 1,732 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login.">
+  </picture>
 </p>
 
 ## Safe by default

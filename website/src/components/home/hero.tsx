@@ -1,6 +1,5 @@
 import { ArrowRight, Bot, Check, GitPullRequest, PlugZap, ShieldCheck, type LucideIcon } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 
 import { COMMANDS, DOCS, INSTALL_METHODS, LINKS, PRE_RELEASE_INSTALL, VERSION } from "@/lib/site";
 
@@ -8,6 +7,7 @@ import { BrowserFrame } from "../browser-frame";
 import { ButtonLink, ExternalButton } from "../button";
 import { Command } from "../command";
 import { GitHubIcon } from "../icons";
+import { Kitten } from "../kitten";
 import { Terminal } from "../terminal";
 import { QuickStart, QuickStartStep } from "./quick-start";
 
@@ -41,48 +41,52 @@ const PILLARS: ReadonlyArray<{ href: string; icon: LucideIcon; title: string; bo
 
 const TRUST = ["MIT licensed", "No account, no cloud", "Deterministic, works offline", "AI optional"];
 
+/** The severity counts of the lab run shown in the terminal and the report screenshot below. */
+const SEVERITIES = [
+  { label: "Critical", count: 4, tone: "bg-[#f79aa6]" },
+  { label: "High", count: 12, tone: "bg-[#fbbc8b]" },
+  { label: "Medium", count: 5, tone: "bg-[#f6dd80]" },
+  { label: "Low", count: 2, tone: "bg-[#afd0f6]" },
+] as const;
+
+/** The kitten on top of a scan result, as in the dashboard. */
+function LabResult() {
+  return (
+    <figure className="mx-auto w-full max-w-md lg:max-w-none">
+      <Kitten className="relative z-10 mx-auto -mb-[2.6%] w-[74%]" priority />
+      <div className="card p-4 backdrop-blur-xl sm:p-5">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {SEVERITIES.map(({ label, count, tone }) => (
+            <li key={label} className={`tile p-4 ${tone}`}>
+              <span className="block text-sm font-semibold">{label}</span>
+              <span className="mt-1 block text-4xl leading-none font-semibold tracking-tight">{count}</span>
+            </li>
+          ))}
+        </ul>
+        <figcaption className="mt-4 text-sm leading-5 text-muted">
+          What one scan of the bundled, deliberately broken lab knocks over in under 30 seconds.
+        </figcaption>
+      </div>
+    </figure>
+  );
+}
+
 export function Hero() {
   return (
-    <section aria-labelledby="hero-title" className="relative isolate overflow-hidden">
-      <div className="hero-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
-      <div className="grid-bg pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
-
-      <div className="container-page grid grid-cols-1 items-start gap-12 pt-14 pb-16 sm:pt-20 lg:grid-cols-2 lg:gap-12 lg:pt-20">
+    <section aria-labelledby="hero-title">
+      <div className="container-page grid grid-cols-1 items-center gap-12 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div>
-          <Link
-            href="/changelog/"
-            className="group inline-flex items-center gap-2 rounded-full border border-brand-line bg-brand-soft/60 py-1 pr-3 pl-1 text-[13px] text-muted transition-colors hover:border-brand/60 hover:text-fg"
+          <h1
+            id="hero-title"
+            className="text-[2.75rem] leading-[1.03] font-semibold tracking-[-0.03em] text-balance text-fg sm:text-[3.75rem] xl:text-[4.25rem]"
           >
-            <span className="rounded-full bg-brand-solid px-2 py-0.5 font-mono text-[11px] font-semibold text-white">v{VERSION}</span>
-            Now with MCP and LLM endpoint checks
-            <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </Link>
-          <h1 id="hero-title" className="mt-6 text-[2.5rem] leading-[1.08] font-semibold tracking-tight text-balance text-fg sm:text-[3.4rem]">
-            The open-source security scanner <span className="brand-text">for the agentic era.</span>
+            The open-source security scanner for the agentic era.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-8 text-pretty text-muted">
             AI agents write more of your API code, attackers automate their probes, and your app now exposes MCP servers and
-            chat endpoints to models. Chaos Kitten tests all of it against the running app and reports only what it can
-            show with a request, a response and a <code className="font-mono text-[0.9em] text-fg">curl</code> command.
+            chat endpoints to models. Chaos Kitten tests all of it against the running app and reports only what it can show
+            with a request, a response and a <code className="font-mono text-[0.9em] text-fg">curl</code> command.
           </p>
-          <ul className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {PILLARS.map(({ href, icon: Icon, title, body }) => (
-              <li key={href}>
-                <a
-                  href={href}
-                  className="group flex h-full gap-3 rounded-xl border border-line bg-surface/70 p-3.5 transition-colors hover:border-brand/50 hover:bg-surface"
-                >
-                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-semibold text-fg group-hover:text-brand-strong">{title}</span>
-                    <span className="mt-1 block text-[13px] leading-5 text-muted">{body}</span>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
           <div className="mt-8 flex flex-wrap gap-3">
             <ButtonLink href={DOCS.quickstart} size="lg">
               Get started <ArrowRight className="size-4" aria-hidden="true" />
@@ -91,10 +95,31 @@ export function Hero() {
               <GitHubIcon className="size-[18px]" /> View on GitHub
             </ExternalButton>
           </div>
-          <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
+        </div>
+        <LabResult />
+      </div>
+
+      <div className="container-page grid grid-cols-1 items-start gap-12 pt-14 pb-16 lg:grid-cols-2">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">One tool, four jobs</h2>
+          <ul className="mt-5 divide-y divide-line border-y border-line">
+            {PILLARS.map(({ href, icon: Icon, title, body }) => (
+              <li key={href}>
+                <a href={href} className="group flex gap-4 py-4">
+                  <Icon className="mt-0.5 size-5 shrink-0 text-subtle transition-colors group-hover:text-fg" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-fg">{title}</span>
+                    <span className="mt-0.5 block text-[15px] leading-6 text-muted">{body}</span>
+                  </span>
+                  <ArrowRight className="mt-1 size-4 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+          <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
             {TRUST.map((item) => (
               <li key={item} className="flex items-center gap-1.5">
-                <Check className="size-4 text-ok" aria-hidden="true" />
+                <Check className="size-4 text-fg" aria-hidden="true" />
                 {item}
               </li>
             ))}
@@ -153,4 +178,4 @@ export function Hero() {
 }
 
 const REPORT_ALT =
-  "The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,399 requests in 27.7 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.";
+  "The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,404 requests in 27.8 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.";

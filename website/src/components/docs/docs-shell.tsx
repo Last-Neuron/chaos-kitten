@@ -24,12 +24,12 @@ export function DocsShell({ nav, current, toc = [], children }: DocsShellProps) 
       }`}
     >
       <aside className="hidden lg:block">
-        <div className="sticky top-24 -ml-3 max-h-[calc(100dvh-7.5rem)] overflow-y-auto pr-2 pb-8">
+        <div className="sticky top-28 -ml-3 max-h-[calc(100dvh-7.5rem)] overflow-y-auto pr-2 pb-8">
           <DocsSidebar nav={nav} current={current} />
         </div>
       </aside>
       <div className="min-w-0">
-        <details className="group mb-8 rounded-xl border border-line bg-surface lg:hidden">
+        <details className="group mb-8 card lg:hidden">
           <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
             Documentation menu
             <ChevronDown className="size-4 text-subtle transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -42,7 +42,7 @@ export function DocsShell({ nav, current, toc = [], children }: DocsShellProps) 
       </div>
       {hasToc ? (
         <aside className="hidden xl:block">
-          <div className="sticky top-24 max-h-[calc(100dvh-7.5rem)] overflow-y-auto pb-8">
+          <div className="sticky top-28 max-h-[calc(100dvh-7.5rem)] overflow-y-auto pb-8">
             <DocsToc items={toc} />
           </div>
         </aside>

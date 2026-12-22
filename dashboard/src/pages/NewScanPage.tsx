@@ -7,17 +7,11 @@ import {
   Eye,
   FileUp,
   FlaskConical,
-  Gauge,
-  KeyRound,
   Link2,
   Rocket,
   Search,
-  Shield,
   ShieldAlert,
-  Shapes,
-  Target,
   TriangleAlert,
-  type LucideIcon,
 } from "lucide-react";
 import { useId, useState, type DragEvent, type ReactNode, type SubmitEvent } from "react";
 import { useNavigate } from "react-router";
@@ -85,7 +79,6 @@ function sectionFor(key: string): string {
 
 function Section({
   id,
-  icon: Icon,
   title,
   description,
   actions,
@@ -93,7 +86,6 @@ function Section({
   step,
 }: {
   id: string;
-  icon: LucideIcon;
   title: ReactNode;
   description: ReactNode;
   actions?: ReactNode;
@@ -101,23 +93,23 @@ function Section({
   step: number;
 }) {
   return (
-    <Card id={id} aria-labelledby={`${id}-title`} className="scroll-mt-20">
-      <CardHeader
-        id={`${id}-title`}
-        icon={
-          <span className="relative grid size-8 place-items-center rounded-lg bg-brand/12 ring-1 ring-brand/25">
-            <Icon className="size-4" aria-hidden />
-            <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full bg-surface-3 text-[10px] font-semibold text-muted ring-1 ring-line-strong">
-              {step}
-            </span>
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-20 border-t border-line pt-6 first:border-t-0 first:pt-0">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 basis-80 gap-3">
+          <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-body-2-semibold tabular-nums">
+            {step}
           </span>
-        }
-        title={title}
-        description={description}
-        actions={actions}
-      />
-      <CardBody className="space-y-5">{children}</CardBody>
-    </Card>
+          <div className="min-w-0">
+            <h2 id={`${id}-title`} className="pt-0.5 text-headline-semibold">
+              {title}
+            </h2>
+            <p className="mt-0.5 max-w-2xl text-body-regular text-muted">{description}</p>
+          </div>
+        </div>
+        {actions}
+      </div>
+      <div className="space-y-5 sm:pl-10">{children}</div>
+    </section>
   );
 }
 
@@ -160,22 +152,22 @@ function SpecFileDrop({ form, onLoaded, error }: { form: ScanFormState; onLoaded
         }}
         onDrop={onDrop}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
-          dragging ? "border-brand bg-brand/10" : message ? "border-danger/60" : "border-line-strong hover:border-subtle hover:bg-surface-2/50",
+          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-6 py-8 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-border-focus-ring",
+          dragging ? "border-fg bg-surface-2" : message ? "border-danger/60" : "border-line-strong hover:border-subtle hover:bg-surface-2",
         )}
       >
-        <FileUp className="size-7 text-brand-strong" aria-hidden />
+        <FileUp className="size-6 text-fg" aria-hidden />
         {form.specFileName ? (
-          <span className="text-sm">
+          <span className="text-body-regular">
             <span className="font-medium text-fg">{form.specFileName}</span>{" "}
             <span className="text-muted">· {formatBytes(new Blob([form.specContent]).size)} loaded — drop another file to replace it</span>
           </span>
         ) : (
-          <span className="text-sm text-muted">
-            <span className="font-medium text-brand-strong">Choose a file</span> or drop it here
+          <span className="text-body-regular text-muted">
+            <span className="font-medium text-fg">Choose a file</span> or drop it here
           </span>
         )}
-        <span className="text-xs text-subtle">OpenAPI 2/3 (JSON or YAML), Postman 2.1 collection, or GraphQL SDL · up to 10 MiB</span>
+        <span className="text-caption-1-regular text-subtle">OpenAPI 2/3 (JSON or YAML), Postman 2.1 collection, or GraphQL SDL · up to 10 MiB</span>
         <input
           id={inputId}
           type="file"
@@ -188,7 +180,7 @@ function SpecFileDrop({ form, onLoaded, error }: { form: ScanFormState; onLoaded
           }}
         />
       </label>
-      {message ? <p className="mt-1.5 text-[12.5px] font-medium text-danger">{message}</p> : null}
+      {message ? <p className="mt-1.5 text-body-2-regular font-medium text-danger">{message}</p> : null}
     </div>
   );
 }
@@ -199,8 +191,8 @@ function ChecklistItem({ ok, warn = false, label, value }: { ok: boolean; warn?:
     <li className="flex items-start gap-2.5 py-2">
       <Icon className={cn("mt-0.5 size-4 shrink-0", ok ? (warn ? "text-warn" : "text-ok") : "text-subtle")} aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-xs text-subtle">{label}</p>
-        <div className="truncate text-[13px] font-medium">{value}</div>
+        <p className="text-caption-1-regular text-subtle">{label}</p>
+        <div className="truncate text-body-2-regular font-medium">{value}</div>
       </div>
     </li>
   );
@@ -316,7 +308,7 @@ export function NewScanPage() {
     }
     create.mutate(buildScanRequest(form, { llmAvailable }), {
       onSuccess: (summary) => {
-        toast({ tone: "success", title: "Scan launched 🐾", description: `${hostOf(summary.target)} — watch it live.` });
+        toast({ tone: "success", title: "Scan launched", description: `${hostOf(summary.target)}: watch it live.` });
         void navigate(`/scans/${encodeURIComponent(summary.id)}`);
       },
       onError: (error) => {
@@ -346,14 +338,13 @@ export function NewScanPage() {
     <>
       <PageHeader
         title="New scan"
-        description="Point the kitten at an API, pick its toys, and set the house rules. Safe by default: nothing destructive is sent unless you say so."
+        description="Point the kitten at an API, pick the attacks and set the limits. Nothing destructive is sent unless you say so."
       />
-      <form onSubmit={submit} noValidate className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-6">
+      <form onSubmit={submit} noValidate className="grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="space-y-8">
           <Section
             id="sec-target"
             step={1}
-            icon={Target}
             title="Target"
             description="The base URL every request is sent to. Only this host (plus the domains you allow below) is ever contacted."
             actions={
@@ -400,7 +391,6 @@ export function NewScanPage() {
           <Section
             id="sec-spec"
             step={2}
-            icon={FileUp}
             title={
               <span className="inline-flex items-center gap-2">
                 API specification <Badge tone="neutral">Optional</Badge>
@@ -427,7 +417,7 @@ export function NewScanPage() {
               ]}
             />
             {form.specMode === "auto" && !mcpOnly ? (
-              <p className="rounded-xl border border-line bg-surface-2/50 px-4 py-3 text-[13px] text-muted">
+              <p className="rounded-xl bg-surface-2 px-4 py-3 text-body-2-regular text-muted">
                 No spec needed. When the scan starts, the kitten tries <span className="font-mono text-fg">{WELL_KNOWN_SPEC_HINT}</span> and a few
                 more paths on the target (then on its origin) and uses the first spec it can read.{" "}
                 {form.target.trim() ? "Preview to check that one is found." : "Enter the target URL first to preview what it finds."}
@@ -467,7 +457,7 @@ export function NewScanPage() {
                     {...p}
                     rows={10}
                     spellCheck={false}
-                    className="field-input resize-y font-mono text-[12.5px] leading-relaxed"
+                    className="field-input resize-y font-mono text-body-2-regular leading-relaxed"
                     value={form.specContent}
                     onChange={(e) => {
                       updateSpec({ specContent: e.target.value, specFileName: "" });
@@ -495,7 +485,7 @@ export function NewScanPage() {
               >
                 Preview endpoints
               </Button>
-              <span className="text-[13px] text-subtle">
+              <span className="text-body-2-regular text-subtle">
                 {mcpOnly
                   ? "List the MCP servers' tools now, as the scan will."
                   : form.specMode === "auto"
@@ -504,13 +494,13 @@ export function NewScanPage() {
               </span>
             </div>
             {preview.isError ? (
-              <div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/8 px-4 py-3 text-sm">
+              <div role="alert" className="flex items-start gap-2 rounded-xl bg-danger/8 px-4 py-3 text-body-regular">
                 <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                 <div>
                   <p className="font-medium">
                     {mcpOnly ? "The MCP servers could not be listed" : form.specMode === "auto" ? "No spec found on the target" : "The spec could not be read"}
                   </p>
-                  <p className="mt-0.5 text-[13px] text-muted">{errorMessage(preview.error)}</p>
+                  <p className="mt-0.5 text-body-2-regular text-muted">{errorMessage(preview.error)}</p>
                 </div>
               </div>
             ) : null}
@@ -520,7 +510,6 @@ export function NewScanPage() {
           <Section
             id="sec-profiles"
             step={3}
-            icon={Shapes}
             title="Attack profiles"
             description="Each profile is a toy: payloads plus a detection oracle. Defaults cover the OWASP API Top 10 without being noisy."
           >
@@ -549,7 +538,7 @@ export function NewScanPage() {
             )}
           </Section>
 
-          <Section id="sec-intensity" step={4} icon={Gauge} title="Intensity" description="How hard the kitten plays: payloads per injection point and which slow checks run.">
+          <Section id="sec-intensity" step={4} title="Intensity" description="How hard the kitten plays: payloads per injection point and which slow checks run.">
             <RadioCards
               label="Intensity"
               value={form.intensity}
@@ -567,11 +556,10 @@ export function NewScanPage() {
           <Section
             id="sec-safety"
             step={5}
-            icon={Shield}
             title="Safety"
             description="House rules. Every request is checked against scope and safety policy and written to the audit log."
           >
-            <div className={cn("rounded-xl border p-4 transition-colors", form.destructive ? "border-danger/50 bg-danger/6" : "border-line")}>
+            <div className={cn("rounded-xl border p-4 transition-colors", form.destructive ? "border-danger/50 bg-danger/8" : "border-line")}>
               <Switch
                 checked={form.destructive}
                 tone="danger"
@@ -588,7 +576,7 @@ export function NewScanPage() {
               />
               {form.destructive ? (
                 <div className="mt-4 space-y-3">
-                  <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-3 text-[13px]">
+                  <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-3 text-body-2-regular">
                     <ShieldAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
                     <p>
                       <span className="font-semibold text-danger">This can delete real data.</span>{" "}
@@ -675,7 +663,6 @@ export function NewScanPage() {
           <Section
             id="sec-auth"
             step={6}
-            icon={KeyRound}
             title="Authentication"
             description="Credentials are redacted in reports, events and the audit log. A second identity unlocks cross-user (BOLA) checks."
           >
@@ -714,7 +701,7 @@ export function NewScanPage() {
             </div>
           </Section>
 
-          <Section id="sec-advanced" step={7} icon={FlaskConical} title="Advanced" description="Extra phases that dig deeper. They add time and requests.">
+          <Section id="sec-advanced" step={7} title="Advanced" description="Extra phases that dig deeper. They add time and requests.">
             <div className="grid gap-5 md:grid-cols-3">
               <Switch
                 checked={form.fuzz}
@@ -750,7 +737,7 @@ export function NewScanPage() {
                   <Field
                     label={
                       <span className="inline-flex items-center gap-2">
-                        <Bot className="size-4 text-brand-strong" aria-hidden /> Goal for the LLM assistant
+                        <Bot className="size-4 text-fg" aria-hidden /> Goal for the LLM assistant
                         {!llmAvailable ? <Badge>unavailable</Badge> : null}
                       </span>
                     }
@@ -779,8 +766,8 @@ export function NewScanPage() {
         </div>
 
         <aside className="xl:sticky xl:top-6 xl:self-start">
-          <Card aria-labelledby="launch-title">
-            <CardHeader id="launch-title" icon={<Rocket className="size-4" aria-hidden />} title="Ready to pounce?" description="Review, then launch." />
+          <Card aria-labelledby="launch-title" className="">
+            <CardHeader id="launch-title" title="Ready to pounce?" description="Review, then launch." />
             <CardBody>
               <ul className="divide-y divide-line">
                 <ChecklistItem ok={!clientErrors.target} label="Target" value={form.target.trim() ? <span className="font-mono">{form.target.trim()}</span> : "Not set"} />
@@ -813,11 +800,11 @@ export function NewScanPage() {
                 />
               </ul>
               {submitted && errorCount > 0 ? (
-                <div role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-3">
-                  <p className="text-[13px] font-semibold text-danger">
+                <div role="alert" className="mt-4 rounded-xl bg-danger/8 px-3.5 py-3">
+                  <p className="text-body-2-regular font-semibold text-danger">
                     Fix {errorCount} problem{errorCount === 1 ? "" : "s"} first
                   </p>
-                  <ul className="mt-1.5 space-y-1 text-[12.5px]">
+                  <ul className="mt-1.5 space-y-1 text-body-2-regular">
                     {Object.entries(errors).map(([key, msg]) => (
                       <li key={key}>
                         <button
@@ -835,7 +822,7 @@ export function NewScanPage() {
                 </div>
               ) : null}
               {generalError ? (
-                <p role="alert" className="mt-4 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-3 text-[12.5px] text-muted">
+                <p role="alert" className="mt-4 rounded-xl bg-danger/8 px-3.5 py-3 text-body-2-regular text-muted">
                   {generalError}
                 </p>
               ) : null}
@@ -849,7 +836,7 @@ export function NewScanPage() {
               >
                 {form.dryRun ? "Start dry run" : "Launch scan"}
               </Button>
-              <p className="mt-3 text-center text-xs text-subtle">Only scan APIs you own or are authorised to test.</p>
+              <p className="mt-3 text-center text-caption-1-regular text-subtle">Only scan APIs you own or are authorised to test.</p>
             </CardBody>
           </Card>
         </aside>

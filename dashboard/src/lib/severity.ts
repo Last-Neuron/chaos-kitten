@@ -9,7 +9,7 @@ export interface SeverityMeta {
   label: string;
   /** CSS colour (theme variable) for marks; text always uses text tokens. */
   color: string;
-  /** Tailwind classes for a tinted chip background + coloured border. */
+  /** Tailwind classes for the chip: Critical is solid, the rest are tinted. */
   chip: string;
   dot: string;
   description: string;
@@ -19,35 +19,35 @@ export const SEVERITY_META: Record<Severity, SeverityMeta> = {
   critical: {
     label: "Critical",
     color: "var(--sev-critical)",
-    chip: "bg-sev-critical/15 ring-sev-critical/40",
+    chip: "bg-sev-critical-bg text-sev-critical-fg",
     dot: "bg-sev-critical",
     description: "Exploitable now with severe impact (RCE, auth bypass, full data access).",
   },
   high: {
     label: "High",
     color: "var(--sev-high)",
-    chip: "bg-sev-high/15 ring-sev-high/40",
+    chip: "bg-sev-high-bg text-sev-high-fg",
     dot: "bg-sev-high",
     description: "Serious weakness that exposes data or privileges.",
   },
   medium: {
     label: "Medium",
     color: "var(--sev-medium)",
-    chip: "bg-sev-medium/15 ring-sev-medium/40",
+    chip: "bg-sev-medium-bg text-sev-medium-fg",
     dot: "bg-sev-medium",
     description: "Real risk that usually needs another weakness or user interaction.",
   },
   low: {
     label: "Low",
     color: "var(--sev-low)",
-    chip: "bg-sev-low/15 ring-sev-low/40",
+    chip: "bg-sev-low-bg text-sev-low-fg",
     dot: "bg-sev-low",
     description: "Hardening issue with limited direct impact.",
   },
   info: {
     label: "Info",
     color: "var(--sev-info)",
-    chip: "bg-sev-info/15 ring-sev-info/40",
+    chip: "bg-sev-info-bg text-sev-info-fg",
     dot: "bg-sev-info",
     description: "Observation worth knowing; not a vulnerability by itself.",
   },

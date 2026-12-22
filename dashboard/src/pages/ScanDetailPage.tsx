@@ -1,13 +1,14 @@
-import { FileDown, ListTree, Radar, ScrollText, ShieldAlert } from "lucide-react";
+import { FileDown, ListTree, ScrollText, ShieldAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { errorMessage } from "../api/errors";
 import { useCancelScan, useScan } from "../api/queries";
-import { isTerminalStatus, SEVERITIES, type EndpointCoverage, type Finding } from "../api/types";
+import { isTerminalStatus, type EndpointCoverage, type Finding } from "../api/types";
 import { FindingDrawer } from "../components/findings/FindingDrawer";
 import { FindingFilters } from "../components/findings/FindingFilters";
 import { FindingsTable } from "../components/findings/FindingsTable";
+import { KittenScene } from "../components/layout/Logo";
 import { QueryErrorState } from "../components/layout/QueryErrorState";
 import { ActivityPanel } from "../components/scans/ActivityPanel";
 import { DeleteScanDialog } from "../components/scans/DeleteScanDialog";
@@ -18,10 +19,9 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Dialog } from "../components/ui/Dialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { SEVERITY_ICONS } from "../components/ui/severityIcons";
+import { SeverityBar } from "../components/ui/SeverityBar";
+import { SeverityStrip } from "../components/ui/SeverityStrip";
 import { Skeleton } from "../components/ui/Spinner";
-import { StatTile } from "../components/ui/StatTile";
-import { panelId, tabId } from "../components/ui/styles";
 import { Tabs } from "../components/ui/Tabs";
 import { useToast } from "../components/ui/toastContext";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -37,14 +37,13 @@ import {
   type FindingFilter,
   type FindingSort,
 } from "../lib/filters";
+import { formatNumber } from "../lib/format";
 import { coverageMcp } from "../lib/mcp";
 import { mergeFindings } from "../lib/progress";
 import { scanTitle } from "../lib/scans";
-import { SEVERITY_META } from "../lib/severity";
 
 const TABS = ["findings", "endpoints", "activity", "reports"] as const;
 type TabKey = (typeof TABS)[number];
-const TAB_BASE = "scan";
 
 function isTab(value: string | null): value is TabKey {
   return value !== null && (TABS as readonly string[]).includes(value);
@@ -52,18 +51,12 @@ function isTab(value: string | null): value is TabKey {
 
 function DetailSkeleton() {
   return (
-    <div className="space-y-6" aria-busy>
-      <div className="card space-y-4 p-6">
-        <Skeleton className="w-40" />
-        <Skeleton className="h-8 w-80" />
-        <Skeleton className="w-[28rem] max-w-full" />
-        <Skeleton className="h-10" />
-      </div>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        {SEVERITIES.map((s) => (
-          <Skeleton key={s} className="h-[5.25rem] rounded-2xl" />
-        ))}
-      </div>
+    <div className="space-y-5" aria-busy>
+      <Skeleton className="w-40" />
+      <Skeleton className="h-8 w-80 max-w-full" />
+      <Skeleton className="w-[28rem] max-w-full" />
+      <Skeleton className="h-64 rounded-[22px]" />
+      <Skeleton className="h-96 rounded-2xl" />
     </div>
   );
 }
@@ -157,7 +150,7 @@ export function ScanDetailPage() {
       if (running) {
         return (
           <EmptyState
-            icon={<Radar className="size-6 motion-safe:animate-pulse" aria-hidden />}
+            art={<KittenScene scene="waiting" />}
             title="Nothing knocked over yet"
             description="The kitten is still prowling. Findings appear here the moment they are confirmed."
           />
@@ -167,14 +160,14 @@ export function ScanDetailPage() {
         return (
           <EmptyState
             icon={<ShieldAlert className="size-6" aria-hidden />}
-            title="No findings — the scan didn’t get that far"
+            title="No findings: the scan didn’t get that far"
             description="See the error above and the Activity tab for what went wrong."
           />
         );
       }
       return (
         <EmptyState
-          icon={<span aria-hidden>🐾</span>}
+          art={<KittenScene scene="waiting" />}
           title="No vases knocked over"
           description={`No findings for ${data.coverage.length || data.stats.endpoints} endpoints at this intensity. Try a higher intensity or more profiles to dig deeper.`}
         />
@@ -182,7 +175,7 @@ export function ScanDetailPage() {
     }
     return (
       <>
-        <FindingFilters findings={findings} filter={filter} onChange={setFilter} resultCount={visible.length} />
+        <FindingFilters findings={findings} filter={filter} onChange={setFilter} resultCount={visible.length} showSeverity={false} />
         {visible.length === 0 ? (
           <EmptyState
             compact
@@ -227,56 +220,48 @@ export function ScanDetailPage() {
         onDelete={() => {
           setConfirmDelete(true);
         }}
-      />
-
-      <section aria-label="Findings by severity" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 lg:gap-4">
-        {SEVERITIES.map((s) => {
-          const Icon = SEVERITY_ICONS[s];
-          const pressed = filter.severities.includes(s);
-          return (
-            <StatTile
-              key={s}
-              label={SEVERITY_META[s].label}
-              value={counts[s]}
-              accent={SEVERITY_META[s].color}
-              icon={<Icon className="size-4" style={{ color: SEVERITY_META[s].color }} aria-hidden />}
-              sublabel={pressed ? "Filtering findings" : counts[s] > 0 ? "Click to filter" : "\u00a0"}
-              pressed={pressed}
-              onClick={() => {
-                setFilter({ ...filter, severities: toggle(filter.severities, s) });
-                setParam({ tab: null });
-              }}
-            />
-          );
-        })}
-      </section>
+      >
+        <div className="mb-3 flex flex-wrap items-baseline gap-x-2">
+          <span className="text-display-3-semibold tracking-tight tabular-nums">{formatNumber(findings.length)}</span>
+          <span className="text-headline-regular text-muted">
+            finding{findings.length === 1 ? "" : "s"}
+            {running ? " so far" : ""}
+          </span>
+        </div>
+        <SeverityBar counts={counts} height="h-2.5" className="mb-3" emptyLabel={running ? "No findings yet" : "No findings"} />
+        <SeverityStrip
+          counts={counts}
+          selected={filter.severities}
+          onToggle={(s) => {
+            setFilter({ ...filter, severities: toggle(filter.severities, s) });
+            setParam({ tab: null });
+          }}
+        />
+      </ScanHeader>
 
       <Card className="overflow-hidden">
         <Tabs
-          idBase={TAB_BASE}
           label="Scan sections"
           value={tab}
           onChange={(t) => {
             setParam({ tab: t === "findings" ? null : t });
           }}
-          className="px-3"
           items={[
-            { id: "findings", label: "Findings", icon: <ShieldAlert className="size-4" aria-hidden />, count: findings.length },
-            { id: "endpoints", label: "Endpoints", icon: <ListTree className="size-4" aria-hidden />, count: data.coverage.length },
-            { id: "activity", label: "Activity", icon: <ScrollText className="size-4" aria-hidden />, count: live.events.length || null },
-            { id: "reports", label: "Reports", icon: <FileDown className="size-4" aria-hidden /> },
+            { id: "findings", label: "Findings", icon: ShieldAlert, count: findings.length },
+            { id: "endpoints", label: "Endpoints", icon: ListTree, count: data.coverage.length },
+            { id: "activity", label: "Activity", icon: ScrollText, count: live.events.length || null },
+            { id: "reports", label: "Reports", icon: FileDown },
           ]}
-        />
-        <div role="tabpanel" id={panelId(TAB_BASE, tab)} aria-labelledby={tabId(TAB_BASE, tab)}>
+        >
           {tab === "findings" ? findingsBody : null}
           {tab === "endpoints" ? <EndpointsPanel coverage={data.coverage} onShowFindings={showEndpointFindings} /> : null}
           {tab === "activity" ? (
             <ActivityPanel events={live.events} connection={live.connection} live={running} onOpenFinding={openFinding} />
           ) : null}
           {tab === "reports" ? <ReportsPanel scanId={data.id} running={running} /> : null}
-        </div>
+        </Tabs>
         {isFilterActive(filter) && tab !== "findings" ? (
-          <p className="border-t border-line px-5 py-2 text-xs text-subtle">Findings filters are active.</p>
+          <p className="border-t border-line px-5 py-2 text-caption-1-regular text-subtle">Findings filters are active.</p>
         ) : null}
       </Card>
 
@@ -314,7 +299,7 @@ export function ScanDetailPage() {
           <>
             <Button
               variant="ghost"
-              data-autofocus
+              autoFocus
               onClick={() => {
                 setConfirmCancel(false);
               }}

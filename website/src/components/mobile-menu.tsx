@@ -55,7 +55,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
       <button
         ref={buttonRef}
         type="button"
-        className="inline-flex size-9 items-center justify-center rounded-lg text-fg transition-colors hover:bg-surface-2"
+        className="inline-flex size-10 items-center justify-center rounded-full text-fg transition-colors hover:bg-surface-2"
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={open ? "Close menu" : "Open menu"}
@@ -67,9 +67,9 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
         ref={panelRef}
         id={panelId}
         hidden={!open}
-        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-line bg-bg shadow-float"
+        className="absolute inset-x-0 top-full mt-2 max-h-[calc(100dvh-6.5rem)] overflow-y-auto rounded-[28px] border border-line bg-float shadow-xl"
       >
-        <nav aria-label="Mobile" className="container-page py-3">
+        <nav aria-label="Mobile" className="p-3">
           <ul className="flex flex-col">
             {links.map((link) => {
               const active = isActive(pathname, link.href);
@@ -79,7 +79,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
                     href={link.href}
                     aria-current={active ? "page" : undefined}
                     onClick={() => setOpen(false)}
-                    className={`flex rounded-lg px-3 py-3 text-base font-medium hover:bg-surface-2 ${
+                    className={`flex rounded-2xl px-4 py-3 text-base font-medium hover:bg-surface-2 ${
                       active ? "text-fg" : "text-muted"
                     }`}
                   >
@@ -92,7 +92,7 @@ export function MobileMenu({ links, repoUrl }: MobileMenuProps) {
               <a
                 href={repoUrl}
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 rounded-lg px-3 py-3 text-base font-medium text-muted hover:bg-surface-2"
+                className="flex items-center gap-1.5 rounded-2xl px-4 py-3 text-base font-medium text-muted hover:bg-surface-2"
               >
                 GitHub <ArrowUpRight className="size-4" aria-hidden="true" />
               </a>

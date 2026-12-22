@@ -28,7 +28,7 @@ export function DeleteScanDialog({
       role="alertdialog"
       size="sm"
       icon={
-        <div className="grid size-9 place-items-center rounded-xl bg-danger/12 text-danger">
+        <div className="grid size-9 place-items-center rounded-full bg-danger/8 text-danger">
           <Trash2 className="size-5" aria-hidden />
         </div>
       }
@@ -44,7 +44,7 @@ export function DeleteScanDialog({
       }
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} data-autofocus>
+          <Button variant="ghost" onClick={onClose} autoFocus>
             Keep it
           </Button>
           <Button

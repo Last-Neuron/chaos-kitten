@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
 
+import { Switch as BoardSwitch } from "@/components/base/switch/switch";
+
 import { cn } from "../../lib/cn";
 
 export function Switch({
@@ -9,7 +11,6 @@ export function Switch({
   description,
   disabled = false,
   tone = "brand",
-  id: idProp,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -17,46 +18,32 @@ export function Switch({
   description?: ReactNode;
   disabled?: boolean;
   tone?: "brand" | "danger";
-  id?: string;
 }) {
-  const autoId = useId();
-  const id = idProp ?? autoId;
+  const id = useId();
+  const labelId = `${id}-label`;
   const descId = `${id}-desc`;
   return (
-    <div className={cn("flex items-start gap-3", disabled && "opacity-60")}>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
+    <div className={cn("relative flex items-start gap-3", disabled && "opacity-60")}>
+      <BoardSwitch
+        size="sm"
+        isSelected={checked}
+        isDisabled={disabled}
+        onChange={onChange}
+        aria-labelledby={labelId}
         aria-describedby={description ? descId : undefined}
-        disabled={disabled}
-        onClick={() => {
-          onChange(!checked);
-        }}
+        // The whole row toggles; the accent turns red for a dangerous setting.
         className={cn(
-          "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 disabled:cursor-not-allowed",
-          checked
-            ? tone === "danger"
-              ? "border-danger bg-danger"
-              : "border-brand bg-brand"
-            : "border-line-strong bg-surface-3",
+          "mt-0.5 after:absolute after:inset-0 after:content-['']",
+          tone === "danger" &&
+            "[--color-accent-500:var(--color-red-500)] [--color-accent-600:var(--color-red-600)] [--color-accent-contrast:white]",
         )}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "inline-block size-3.5 rounded-full bg-white shadow transition-transform duration-150",
-            checked ? "translate-x-[18px]" : "translate-x-[3px]",
-          )}
-        />
-      </button>
+      />
       <div className="min-w-0">
-        <label htmlFor={id} className="cursor-pointer text-sm font-medium text-fg">
+        <span id={labelId} className="text-body-medium text-fg">
           {label}
-        </label>
+        </span>
         {description ? (
-          <div id={descId} className="mt-0.5 text-[13px] text-muted">
+          <div id={descId} className="mt-0.5 text-body-2-regular text-muted">
             {description}
           </div>
         ) : null}

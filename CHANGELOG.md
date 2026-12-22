@@ -89,6 +89,10 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
 - **Local web dashboard** (`chaos-kitten serve`, FastAPI and React): start scans, follow
   progress live, explore findings (MCP tools and LLM findings included) and download
   reports. Binds to `127.0.0.1` by default; any other address requires an access token.
+- **One look for the dashboard, the HTML report and the website**: soft glass panes, severity as
+  solid tiles you can filter with, light and dark themes that start from the device's setting, a
+  bottom bar on phones, and a new kitten. The dashboard's controls are built on BoardUI
+  components (MIT). The kitten's drawings are in `docs/assets/brand/`.
 - **GitHub Action** `Last-Neuron/chaos-kitten@v1` with SARIF upload, a report artifact,
   a job summary, step outputs and an `mcp-endpoints` input; examples in `examples/ci/`,
   including a gate for agent-authored pull requests.

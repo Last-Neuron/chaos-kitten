@@ -43,7 +43,7 @@ export function ProfilePicker({
       onClick={() => {
         onChange(ids);
       }}
-      className="rounded-md px-2 py-1 text-[13px] font-medium text-brand-strong hover:bg-brand/10"
+      className="rounded-md px-2 py-1 text-body-2-regular font-medium text-fg hover:bg-surface-2"
     >
       {label}
     </button>
@@ -57,24 +57,24 @@ export function ProfilePicker({
           {bulk("Defaults", defaults)}
           {bulk("All", profiles.map((p) => p.id))}
           {bulk("None", [])}
-          <span className="ml-1 text-[13px] text-subtle tabular-nums" aria-live="polite">
+          <span className="ml-1 text-body-2-regular text-subtle tabular-nums" aria-live="polite">
             {selected.length}/{profiles.length} selected
           </span>
         </div>
       </div>
       <div
-        className={cn("max-h-[26rem] space-y-1 overflow-y-auto rounded-xl border p-2", error ? "border-danger" : "border-line")}
+        className={cn("max-h-[26rem] space-y-1 overflow-y-auto rounded-2xl border p-2", error ? "border-danger" : "border-line")}
         role="group"
         aria-label="Attack profiles"
       >
-        {groups.length === 0 ? <p className="px-3 py-6 text-center text-sm text-subtle">No profiles match “{q}”.</p> : null}
+        {groups.length === 0 ? <p className="px-3 py-6 text-center text-body-regular text-subtle">No profiles match “{q}”.</p> : null}
         {groups.map(([category, items]) => {
           const ids = items.map((p) => p.id);
           const count = ids.filter((id) => chosen.has(id)).length;
           return (
             <fieldset key={category} className="rounded-lg">
               <legend className="sr-only">{categoryLabel(category)}</legend>
-              <div className="sticky top-0 z-10 flex items-center rounded-lg bg-surface-2/95 px-2.5 py-2 backdrop-blur">
+              <div className="sticky top-0 z-10 flex items-center rounded-lg bg-surface-2 px-2.5 py-2">
                 <Checkbox
                   checked={count === ids.length}
                   indeterminate={count > 0 && count < ids.length}
@@ -90,7 +90,7 @@ export function ProfilePicker({
               </div>
               <ul className="grid gap-x-2 sm:grid-cols-2">
                 {items.map((p) => (
-                  <li key={p.id} className="rounded-lg px-2.5 py-2 hover:bg-surface-2/60">
+                  <li key={p.id} className="rounded-lg px-2.5 py-2 hover:bg-surface-2">
                     <Checkbox
                       className="w-full"
                       checked={chosen.has(p.id)}
@@ -104,7 +104,7 @@ export function ProfilePicker({
                             <span className="truncate font-medium">{p.name}</span>
                             <SeverityBadge severity={p.severity} className="ml-auto" />
                           </span>
-                          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-subtle">
+                          <span className="mt-0.5 flex items-center gap-1.5 text-caption-1-regular text-subtle">
                             <span className="truncate font-mono">{p.id}</span>
                             {!p.default_enabled ? <Badge tone="warning">opt-in</Badge> : null}
                             {p.experimental ? <Badge tone="info">experimental</Badge> : null}
@@ -119,7 +119,7 @@ export function ProfilePicker({
           );
         })}
       </div>
-      {error ? <p className="text-[12.5px] font-medium text-danger">{error}</p> : null}
+      {error ? <p className="text-body-2-regular font-medium text-danger">{error}</p> : null}
     </div>
   );
 }

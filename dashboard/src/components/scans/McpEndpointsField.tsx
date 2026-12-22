@@ -45,13 +45,13 @@ export function McpEndpointsField({
   return (
     <div role="group" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} className="space-y-3 border-t border-line pt-5">
       <div className="flex flex-wrap items-center gap-2">
-        <Plug className="size-4 text-brand-strong" aria-hidden />
-        <h3 id={`${id}-title`} className="text-sm font-semibold">
+        <Plug className="size-4 text-fg" aria-hidden />
+        <h3 id={`${id}-title`} className="text-body-regular font-semibold">
           MCP servers
         </h3>
         <Badge tone="neutral">Optional</Badge>
       </div>
-      <p id={`${id}-help`} className="text-[13px] text-muted">
+      <p id={`${id}-help`} className="text-body-2-regular text-muted">
         Model Context Protocol servers the target exposes to AI agents (Streamable HTTP: JSON-RPC over <span className="font-mono">POST</span>
         , e.g. <span className="font-mono text-fg">/mcp</span>). The kitten lists their tools with the default identity, checks tool
         descriptions for hidden instructions and attacks every tool argument. Tools that may change state are listed but only called in
@@ -98,7 +98,7 @@ export function McpEndpointsField({
                   </Button>
                 </div>
                 {error ? (
-                  <p id={errorId} className="mt-1 text-[12.5px] font-medium text-danger">
+                  <p id={errorId} className="mt-1 text-body-2-regular font-medium text-danger">
                     {error}
                   </p>
                 ) : null}
@@ -130,17 +130,17 @@ export function McpEndpointsField({
             Add <span className="font-mono">/mcp</span>
           </Button>
         ) : null}
-        <span className="text-xs text-subtle">
+        <span className="text-caption-1-regular text-subtle">
           A path on the target (/mcp) or an absolute http(s) URL on an allowed domain · up to {MAX_MCP_ENDPOINTS}
         </span>
       </div>
       {groupError ? (
-        <p role="alert" className="text-[12.5px] font-medium text-danger">
+        <p role="alert" className="text-body-2-regular font-medium text-danger">
           {groupError}
         </p>
       ) : null}
       {autoSpec && filled > 0 ? (
-        <p className="rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-[13px] text-muted">
+        <p className="rounded-xl bg-warn/8 px-4 py-3 text-body-2-regular text-muted">
           <span className="font-medium text-fg">Only the MCP servers are scanned.</span> With MCP servers and no spec, the kitten does not look for a
           spec on the target. To scan the REST API as well, give its spec above (From URL, Upload file or Paste).
         </p>

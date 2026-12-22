@@ -52,7 +52,7 @@ export function ReportsPanel({ scanId, running }: { scanId: string; running: boo
   return (
     <div className="space-y-5 p-5">
       {running ? (
-        <p className="rounded-xl border border-brand/30 bg-brand/8 px-4 py-3 text-[13px] text-muted">
+        <p className="rounded-xl bg-surface-2 px-4 py-3 text-body-2-regular text-muted">
           The scan is still running — reports contain the findings so far. Download again when it finishes for the full picture.
         </p>
       ) : null}
@@ -63,7 +63,7 @@ export function ReportsPanel({ scanId, running }: { scanId: string; running: boo
           const downloadButton = (
             <Button
               size="sm"
-              variant={meta.format === "html" ? "outline" : "secondary"}
+              variant="outline"
               loading={busy === meta.format}
               disabled={disabled}
               icon={<Download className="size-4" aria-hidden />}
@@ -76,16 +76,16 @@ export function ReportsPanel({ scanId, running }: { scanId: string; running: boo
             </Button>
           );
           return (
-            <li key={meta.format} className="flex flex-col rounded-xl border border-line bg-surface-2/40 p-4">
+            <li key={meta.format} className="flex flex-col rounded-2xl bg-surface-2 p-4">
               <div className="flex items-start gap-3">
-                <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand/12 text-brand-strong ring-1 ring-brand/25">
+                <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface text-fg shadow-card">
                   <Icon className="size-5" aria-hidden />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold">
-                    {meta.label} <span className="font-mono text-xs font-normal text-subtle">{meta.ext}</span>
+                  <h3 className="text-body-regular font-semibold">
+                    {meta.label} <span className="font-mono text-caption-1-regular font-normal text-subtle">{meta.ext}</span>
                   </h3>
-                  <p className="mt-0.5 text-[13px] text-muted">{meta.description}</p>
+                  <p className="mt-0.5 text-body-2-regular text-muted">{meta.description}</p>
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2 pt-1">
@@ -107,7 +107,7 @@ export function ReportsPanel({ scanId, running }: { scanId: string; running: boo
         })}
       </ul>
       <div>
-        <p className="mb-2 text-[13px] text-muted">Re-render any format later from the terminal:</p>
+        <p className="mb-2 text-body-2-regular text-muted">Re-render any format later from the terminal:</p>
         <CodeBlock code={`chaos-kitten report ${scanId} -f sarif -f html -o ./chaos-kitten-reports`} label="Terminal" maxHeight="6rem" />
       </div>
     </div>

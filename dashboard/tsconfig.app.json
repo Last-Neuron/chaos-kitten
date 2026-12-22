@@ -20,6 +20,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
+    "paths": { "@/*": ["./src/boardui/*"] },
     "noEmit": true,
     "useDefineForClassFields": true
   },

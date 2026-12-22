@@ -9,11 +9,11 @@ import { SiteLink } from "./site-link";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-line bg-surface/40">
+    <footer className="border-t border-line">
       <div className="container-page grid grid-cols-1 gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
         <div className="max-w-xs">
           <Link href="/" className="inline-flex items-center gap-2.5 rounded-lg" aria-label="Chaos Kitten home">
-            <LogoMark size={36} lazy />
+            <LogoMark size={28} />
             <span className="font-semibold tracking-tight">Chaos Kitten</span>
           </Link>
           <p className="mt-4 text-sm leading-6 text-muted">
@@ -22,7 +22,7 @@ export function SiteFooter() {
           <a
             href={LINKS.repo}
             rel="noopener noreferrer"
-            className="mt-5 inline-flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-fg transition-colors hover:border-brand/50 hover:bg-surface-2"
+            className="mt-5 inline-flex items-center gap-2 rounded-full border border-line-strong px-4 py-2 text-sm font-medium text-fg transition-colors hover:border-line-strong hover:bg-surface-2"
           >
             <GitHubIcon className="size-4" />
             Star on GitHub
