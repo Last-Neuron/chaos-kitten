@@ -24,7 +24,7 @@ crashed run never leaves half a file behind.
 
 | Format | File | Use it for |
 | --- | --- | --- |
-| `html` | `.html` | Reading and sharing. One self-contained file. |
+| `html` | `.html` | Reading and sharing. One self-contained file, with its fonts inside. |
 | `json` | `.json` | Scripts, dashboards, re-rendering. The full result. |
 | `sarif` | `.sarif` | GitHub code scanning and other SARIF viewers. |
 | `junit` | `.junit.xml` | Test-report widgets in GitLab, Jenkins, Azure DevOps. |

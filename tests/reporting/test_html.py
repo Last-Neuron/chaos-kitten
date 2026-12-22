@@ -142,6 +142,25 @@ def test_self_contained_no_network(result: ScanResult) -> None:
     assert "url(http" not in html_of(result)
 
 
+def test_typeface_is_embedded_and_allowed(result: ScanResult) -> None:
+    """The report looks the same on every machine: its font travels inside the file."""
+    html = html_of(result)
+    urls = re.findall(
+        r"url\(([^)]*)\)", html[: html.index("</style>")].split("<style>")[1]
+    )
+    assert len(urls) == 1
+    prefix, _, data = urls[0].partition(",")
+    assert prefix == "data:font/woff2;base64"
+    assert base64.b64decode(data, validate=True).startswith(b"wOF2")
+    assert '--font: "Urbanist",' in html and "SIL Open Font License" in html
+    csp = next(
+        a["content"]
+        for t, a in parse(html).tags
+        if t == "meta" and a.get("http-equiv") == "Content-Security-Policy"
+    )
+    assert csp is not None and "font-src data:;" in csp
+
+
 def test_finding_details_content(result: ScanResult) -> None:
     html = html_of(result)
     assert "<mark>ck1337</mark>" in html  # matched evidence highlighted in the response

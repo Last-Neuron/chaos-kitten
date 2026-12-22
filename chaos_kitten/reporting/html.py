@@ -11,6 +11,7 @@ bodies, reflected payloads, headers, spec strings):
 * A Content-Security-Policy ``<meta>`` allows exactly one inline script, by
   SHA-256 hash, and no network access at all (``default-src 'none'``): even
   if escaping were bypassed, injected script would not run.
+* The typeface is embedded as a ``data:`` font, the only font the policy allows.
 * Invisible/bidi characters are made visible (:func:`neutralize`).
 
 The JS only reads ``data-*`` attributes and ``textContent``; it never builds
@@ -72,6 +73,8 @@ _STATUS_CLASS = {
     ScanStatus.RUNNING: "neutral",
 }
 _MAX_EXCHANGES = 3
+#: How the embedded typeface starts; the PDF export fetches nothing else.
+FONT_DATA_PREFIX = "data:font/woff2;base64,"
 _GAUGE_RADIUS = 52.0
 
 
@@ -491,6 +494,25 @@ def _asset(name: str) -> str:
     )
 
 
+@lru_cache(maxsize=1)
+def _font_face() -> str:
+    """The report's typeface as a ``data:`` font, so the file looks the same everywhere."""
+    font = (
+        resources.files("chaos_kitten.reporting")
+        .joinpath("templates")
+        .joinpath("fonts")
+        .joinpath("urbanist-latin.woff2")
+        .read_bytes()
+    )
+    return (
+        "/* Urbanist, Copyright 2021 The Urbanist Project Authors "
+        "(https://github.com/coreyhu/Urbanist), SIL Open Font License 1.1 */\n"
+        '@font-face { font-family: "Urbanist"; font-style: normal; font-weight: 100 900; '
+        f"src: url({FONT_DATA_PREFIX}{base64.b64encode(font).decode()}) "
+        'format("woff2"); }\n'
+    )
+
+
 def _digest(script: str) -> str:
     return base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
 
@@ -508,7 +530,7 @@ def report_script_digest() -> str:
 
 def _csp(script: str) -> str:
     return (
-        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+        "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; "
         f"script-src 'sha256-{_digest(script)}'; base-uri 'none'; form-action 'none'"
     )
 
@@ -536,7 +558,7 @@ def render_html(
     script = "" if print_mode else _asset("report.js")
     context: dict[str, Any] = {
         "v": view,
-        "css": Markup(_asset("report.css")),  # noqa: S704 - trusted package asset
+        "css": Markup(_font_face() + _asset("report.css")),  # noqa: S704 - trusted package asset
         "js": Markup(script),  # noqa: S704 - trusted package asset
         "csp": _csp(script),
     }

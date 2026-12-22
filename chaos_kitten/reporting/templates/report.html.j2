@@ -84,11 +84,13 @@
   <section id="summary" class="summary-grid{% if not v.category_bars %} no-categories{% endif %}" aria-labelledby="summary-title">
     <h2 id="summary-title" class="visually-hidden">Executive summary</h2>
     <div class="card risk-card risk-{{ v.risk.level }}">
+      {#- Attributes repeat the stylesheet's colours: the PDF renderer ignores CSS inside SVG. #}
+      {%- set risk_stroke = {"critical": "#d92645", "high": "#ef7a29", "medium": "#dfac12", "low": "#4b8fe2"}.get(v.risk.level, "#14694c") %}
       <svg class="gauge" viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Risk score {{ v.risk.score }} out of 100">
-        <circle class="gauge-track" cx="60" cy="60" r="52"/>
-        <circle class="gauge-value" cx="60" cy="60" r="52" stroke-dasharray="{{ v.gauge_dash }}" transform="rotate(-90 60 60)"/>
-        <text x="60" y="58" class="gauge-score" text-anchor="middle">{{ v.risk.score }}</text>
-        <text x="60" y="78" class="gauge-max" text-anchor="middle">/ 100</text>
+        <circle class="gauge-track" cx="60" cy="60" r="52" fill="none" stroke="#dde2ea" stroke-width="10"/>
+        <circle class="gauge-value" cx="60" cy="60" r="52" fill="none" stroke="{{ risk_stroke }}" stroke-width="{{ 0 if v.risk.level == 'none' else 10 }}" stroke-dasharray="{{ v.gauge_dash }}" transform="rotate(-90 60 60)"/>
+        <text x="60" y="58" class="gauge-score" text-anchor="middle" fill="#1c2233" font-family="Urbanist" font-size="34" font-weight="600">{{ v.risk.score }}</text>
+        <text x="60" y="78" class="gauge-max" text-anchor="middle" fill="#4f586c" font-family="Urbanist" font-size="12" font-weight="600">/ 100</text>
       </svg>
       <div class="risk-text">
         <p class="card-kicker">Risk score</p>

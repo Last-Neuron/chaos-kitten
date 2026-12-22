@@ -1,0 +1,96 @@
+# Temporary: pictures of the report for review, on a branch of its own.
+name: Preview screenshots
+on:
+  push:
+    branches: [preview/report-fonts]
+permissions:
+  contents: read
+env:
+  CHAOS_KITTEN_OFFLINE: "1"
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [live-dark, live-light]
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          mkdir -p "$HOME/pw" shots && cd "$HOME/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright && npx playwright install --with-deps chromium
+          echo "NODE_PATH=$HOME/pw/node_modules" >> "$GITHUB_ENV"
+          cd "$GITHUB_WORKSPACE" && pip install -q -e ".[demo,mcp]" pillow
+          cd dashboard && npm ci --no-audit --no-fund && npm run build
+      - run: |
+          T=${{ matrix.part == 'live-light' && 'light' || 'dark' }}
+          chaos-kitten demo >/dev/null 2>&1 &
+          sleep 4
+          mkdir -p shots/site-$T
+          chaos-kitten scan --demo | tail -20 || true
+          R=$(find . -name "chaos-kitten-report*.html" -not -path "./*/node_modules/*" | head -1); echo "report $R"
+          IDS=$(python3 - "$R" <<'PY'
+          import re, sys
+          t = open(sys.argv[1]).read(); parts = re.split(r'<details class="finding', t)[1:]
+          def f(*words):
+              for i, p in enumerate(parts, 1):
+                  if all(w in p for w in words): return re.search(r'id="(finding-\d+)"', p).group(1)
+          print("--finding", f("command_injection.marker", "run_diagnostics") + "=report-finding", "--finding", f("mcp.tool-poisoning") + "=report-finding-mcp", "--finding", f("prompt_injection.instruction-override") + "=report-finding-llm")
+          PY
+          )
+          (cd website && node scripts/capture-report.mjs --report "../$R" --theme $T $IDS --out ../shots/site-$T)
+          chaos-kitten serve --data-dir "$(mktemp -d)" --no-open --port 8484 > serve.log 2>&1 &
+          sleep 5
+          cat > "$HOME/pw/font.mjs" <<'JS'
+          import { createRequire } from "node:module";
+          import { readFileSync } from "node:fs";
+          import { pathToFileURL } from "node:url";
+          const { chromium } = createRequire(import.meta.url)("playwright");
+          const [, , report, theme, out] = process.argv;
+          const b = await chromium.launch();
+          let bad = 0;
+          const used = async (frame) => frame.evaluate(async () => {
+            await document.fonts.ready;
+            return { faces: [...document.fonts].map((f) => f.family + " " + f.status), h1: getComputedStyle(document.querySelector("h1")).fontFamily.slice(0, 20), wide: document.documentElement.scrollWidth - innerWidth };
+          });
+          const check = (name, r) => { console.log("FONT", name, JSON.stringify(r)); if (!r.faces.includes("Urbanist loaded") || r.wide > 0) bad++; };
+          for (const width of [1440, 390]) {
+            const p = await (await b.newContext({ viewport: { width, height: 900 }, colorScheme: theme, offline: true })).newPage();
+            p.on("console", (m) => { if (m.type() === "error") { console.log("CONSOLE", m.text().slice(0, 300)); bad++; } });
+            await p.goto(pathToFileURL(report).href, { waitUntil: "load" });
+            check("file " + width, await used(p));
+            if (width === 390) await p.screenshot({ path: `${out}/report-phone.png` });
+            else { await p.screenshot({ path: `${out}/report-page.png` }); await p.locator("#findings").scrollIntoViewIfNeeded(); await p.evaluate(() => document.querySelector("#findings").scrollIntoView()); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/report-findings.png` }); }
+          }
+          // Inside the dashboard: a sandboxed srcdoc frame inherits the dashboard's policy.
+          const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+          p.on("console", (m) => { if (m.type() === "error" && /polic|font/i.test(m.text())) { console.log("CONSOLE", m.text().slice(0, 300)); bad++; } });
+          await p.goto("http://127.0.0.1:8484/", { waitUntil: "load" });
+          await p.evaluate((html) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.style.cssText = "width:1200px;height:800px"; f.srcdoc = html; document.body.append(f); }, readFileSync(report, "utf8"));
+          await p.waitForTimeout(1500);
+          check("dashboard frame", await used(p.frames().at(-1)));
+          await b.close();
+          process.exit(bad ? 1 : 0);
+          JS
+          node "$HOME/pw/font.mjs" "$PWD/$R" $T "$PWD/shots/site-$T"
+      - if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path("shots").rglob("*")):
+              if f.suffix == ".png":
+                  im = Image.open(f).convert("RGB"); b = io.BytesIO(); im.save(b, "WEBP", quality=84, method=5); d = b.getvalue()
+              elif f.suffix == ".webp": d = f.read_bytes()
+              else: continue
+              t = base64.b64encode(d).decode(); print("@@FILE", f.with_suffix(".png"))
+              for i in range(0, len(t), 8000): print("@@D", t[i:i+8000])
+          PY

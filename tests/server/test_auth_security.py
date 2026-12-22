@@ -48,6 +48,8 @@ def test_dashboard_csp_allows_exactly_the_report_script() -> None:
     )
     digest = report_script_digest()
     assert directives["script-src"] == f"'self' 'sha256-{digest}'"
+    # ... and the report's embedded typeface.
+    assert directives["font-src"] == "'self' data:"
     assert directives["default-src"] == "'self'"
     assert "'unsafe-inline'" not in directives["script-src"]
     assert "'unsafe-eval'" not in CONTENT_SECURITY_POLICY
