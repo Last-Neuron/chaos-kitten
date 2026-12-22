@@ -23,6 +23,7 @@ import { CopyButton } from "@/components/copy-button";
 
 import { DOCS_ASSETS_ROUTE, DOCS_DIR, REPO_ROOT, getDocByRelPath } from "./docs";
 import { SHIKI_THEMES, getHighlighter } from "./highlight";
+import { LEARN_PREFIX } from "./learn";
 import { blobUrl } from "./site";
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 };
@@ -114,6 +115,10 @@ function rewriteHref(href: string, fromRepoPath: string) {
       const doc = getDocByRelPath(candidate);
       if (doc) return `${doc.href}${suffix.startsWith("#") ? suffix : ""}`;
     }
+  }
+  // One /learn guide linking to another.
+  if (repoPath.startsWith(`${LEARN_PREFIX}/`) && repoPath.endsWith(".md")) {
+    return `/learn/${path.posix.basename(repoPath, ".md")}/${suffix}`;
   }
   // Anything else in the repository (source files, unpublished docs) opens on GitHub.
   return `${blobUrl(repoPath)}${suffix}`;

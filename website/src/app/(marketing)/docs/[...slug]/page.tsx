@@ -17,6 +17,7 @@ import {
 import { renderMarkdown } from "@/lib/markdown";
 import { pageMetadata } from "@/lib/metadata";
 import { editUrl } from "@/lib/site";
+import { breadcrumbs, JsonLd, techArticle } from "@/lib/structured-data";
 
 type Params = { slug: string[] };
 
@@ -42,7 +43,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const doc = getDocBySlug(slug);
   if (doc) {
-    return pageMetadata({ title: doc.title, description: doc.description || `${doc.title} — Chaos Kitten documentation.`, path: doc.href, type: "article" });
+    return pageMetadata({ title: doc.title, description: doc.description || `${doc.title}: Chaos Kitten documentation.`, path: doc.href, type: "article" });
   }
   const alias = aliasOf(slug);
   const target = alias ? resolveAlias(alias) : null;
@@ -87,6 +88,18 @@ export default async function DocPage({ params }: { params: Promise<Params> }) {
 
   return (
     <DocsShell nav={nav} current={doc.href} toc={toc}>
+      <JsonLd
+        graph={[
+          techArticle({ headline: doc.title, description: doc.description, href: doc.href }),
+          breadcrumbs([
+            { name: "Home", href: "/" },
+            { name: "Docs", href: "/docs/" },
+            // Folders without a page of their own have no URL to give.
+            ...getBreadcrumbs(doc).flatMap((crumb) => (crumb.href ? [{ name: crumb.title, href: crumb.href }] : [])),
+            { name: doc.title },
+          ]),
+        ]}
+      />
       <DocArticle
         title={doc.title}
         breadcrumbs={getBreadcrumbs(doc)}

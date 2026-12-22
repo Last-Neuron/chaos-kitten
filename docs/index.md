@@ -1,6 +1,6 @@
 ---
 title: Chaos Kitten documentation
-description: Chaos Kitten is an open-source security scanner for REST and GraphQL APIs, MCP servers and LLM endpoints. Install it, scan the bundled lab, then point it at your own API.
+description: Install Chaos Kitten, scan your first API, MCP server or chat endpoint, run it in CI and tune the results. Guides, reference and project pages.
 order: 0
 ---
 

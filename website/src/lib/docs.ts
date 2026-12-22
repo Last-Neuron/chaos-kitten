@@ -114,7 +114,7 @@ export function plainText(markdown: string) {
     .trim();
 }
 
-function splitFrontmatter(source: string): { data: DocFrontmatter; body: string } {
+export function splitFrontmatter(source: string): { data: DocFrontmatter; body: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(source);
   if (!match) return { data: {}, body: source };
   let data: DocFrontmatter = {};
