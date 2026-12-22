@@ -107,7 +107,7 @@ export function CodingAgents() {
         ))}
       </ul>
       <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <Command command={COMMANDS.mcpAllowTarget} label="Copy allow-target command" className="sm:max-w-xl sm:flex-1" />
+        <Command command={COMMANDS.mcpAllowTarget} label="Copy allow-target command" className="min-w-0 sm:max-w-xl sm:flex-1" />
         <Link href={DOCS.codingAgents} className="group shrink-0 font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-current">
           Set up Claude Code, Cursor or VS Code
           <ArrowRight className="ml-1.5 inline size-4 align-[-3px] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
