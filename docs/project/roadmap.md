@@ -76,11 +76,8 @@ real use cases decide what comes next.
 
 ## Directions being considered
 
-- More authorization coverage: function-level authorization (BFLA) with role
-  identities, and property-level checks on responses.
 - More authorization coverage: property-level checks on responses, and
   administrator functions behind GraphQL and MCP tools.
-- An ignore file keyed by finding id, and a comparison between two scans.
 - Optional out-of-band detection with a self-hosted callback server.
 - More built-in profiles from the community, each with lab coverage in the
   benchmark.
