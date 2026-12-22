@@ -1,6 +1,6 @@
 ---
 title: LLM assistant
-description: The optional LLM assistant focuses scans on a goal, suggests extra payloads and triages findings, with Anthropic, OpenAI or a local Ollama model. What it sends and what it can never do.
+description: The optional AI assistant. What it can do in a scan, what it sends to Anthropic, OpenAI or a local Ollama model, and what it can never do.
 order: 7
 ---
 

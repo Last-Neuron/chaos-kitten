@@ -42,6 +42,7 @@ website/
 ├─ docs.config.json          which ../docs files are published and in what order
 ├─ vercel.json               build command, redirects, security headers, caching
 ├─ scripts/                  prebuild copy and check steps, screenshot and social-card generators
+├─ content/learn/            the /learn guides (Markdown)
 ├─ public/llms.txt           the site summary for LLMs and coding agents (llmstxt.org format)
 ├─ public/brand/             kitten drawings (svg)      public/screenshots/  product screenshots
 └─ src/
@@ -128,9 +129,10 @@ The Vercel project uses **Root Directory = `website`** and **Framework = Next.js
 ## SEO
 
 - **Metadata:** `metadataBase` is `https://chaos-kitten.vercel.app`, with the title template `%s · Chaos Kitten`. Every page has a canonical URL, Open Graph and Twitter `summary_large_image` metadata (`src/lib/metadata.ts`).
-- **Generated files:** `robots.txt` and `sitemap.xml` (including every docs page) are generated at build time.
+- **Generated files:** `robots.txt` and `sitemap.xml` (including every guide and docs page) are generated at build time. Only guides carry a `lastmod`, from their `updated` date: the build time is not a real change date.
+- **Guides:** `/learn` renders `content/learn/*.md`, one page per question people search for. `scripts/check-learn.mjs` fails the build on a title over 60 or a description over 160 characters, a missing share card, a broken link or a guide that `llms.txt` does not list. After changing a `heading`, run `npm run learn-cards`. State only what the scanner does today and say what it does not do.
 - **Images:** square icons and a 1200×630 social card are committed in `src/app/` (Next.js file conventions).
-- **Structured data:** the home page carries `SoftwareApplication` JSON-LD.
+- **Structured data** (`src/lib/structured-data.tsx`): `SoftwareApplication`, `SoftwareSourceCode`, `WebSite` and `Organization` on the home page, `TechArticle` and `BreadcrumbList` on guides and docs.
 
 ## Screenshots and social card
 

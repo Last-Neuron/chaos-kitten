@@ -28,7 +28,9 @@
   <a href="#what-it-checks">What it checks</a> ·
   <a href="#use-it-from-your-coding-agent">Coding agents</a> ·
   <a href="#gate-pull-requests-in-ci">CI</a> ·
-  <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/index.md">Docs</a>
+  <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/index.md">Docs</a> ·
+  <a href="https://chaos-kitten.vercel.app/">Website</a> ·
+  <a href="https://chaos-kitten.vercel.app/learn/">Security guides</a>
 </p>
 
 <p align="center">

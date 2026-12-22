@@ -1,6 +1,6 @@
 ---
 title: Coding agents (MCP)
-description: Let Claude Code, Cursor, VS Code and other MCP clients scan the APIs they write with chaos-kitten mcp, run a scan, fix, re-scan loop before every pull request, and gate agent-authored PRs in CI.
+description: Let Claude Code, Cursor or VS Code scan the API they are building through the chaos-kitten MCP server, on targets you allow, then fix and scan again.
 order: 10
 ---
 

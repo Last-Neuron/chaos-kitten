@@ -1,6 +1,6 @@
 ---
 title: FAQ
-description: Short answers to common questions about Chaos Kitten.
+description: Is it safe to run, does it need an AI key, can it test MCP servers and GraphQL, and other short answers about the Chaos Kitten security scanner.
 order: 2
 ---
 

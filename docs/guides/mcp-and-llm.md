@@ -1,6 +1,6 @@
 ---
 title: MCP servers and LLM endpoints
-description: Scan MCP servers and chat or assistant endpoints for tool poisoning, missing authentication, dangerous tools, injection through tool arguments, prompt injection and system-prompt leakage. What is sent, how each finding is proven, OWASP LLM Top 10 2025 mapping and known limits.
+description: Scan MCP servers and chat endpoints for tool poisoning, missing authentication, injection and prompt injection. How each finding is proven, and the limits.
 order: 11
 ---
 
