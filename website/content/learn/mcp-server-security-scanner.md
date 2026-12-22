@@ -78,6 +78,8 @@ up in GitHub code scanning.
 
 - It tests servers reached over **Streamable HTTP**. Servers that run as a local
   process (stdio) and the older HTTP with SSE transport are not supported.
+- It speaks the **2025-06-18** revision of the protocol. A server that accepts
+  only the newer 2026-07-28 revision cannot be scanned yet.
 - It tests **tools**, not MCP resources or prompts.
 - It does not read your source code, check packages, or list the MCP servers
   installed on your laptop. A configuration scanner does that job, and the two
