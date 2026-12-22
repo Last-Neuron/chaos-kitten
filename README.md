@@ -1,320 +1,213 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-dark.png">
-    <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-light.png" width="860" alt="Chaos Kitten: API security testing that knocks things over before attackers do. An orange kitten pushes a vase off a panel of scan results.">
-  </picture>
+  <a href="https://chaos-kitten.vercel.app/"><img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/brand/banner-light.png" width="860" alt="Chaos Kitten: API security testing that knocks things over before attackers do. An orange kitten pushes a vase off a panel of scan results."></a>
 </p>
 
 <h1 align="center">Chaos Kitten</h1>
 
 <p align="center">
-  <strong>An open-source security scanner for APIs, MCP servers and LLM endpoints.</strong><br>
-  It finds broken authorization, injection, misconfigurations and leaks in REST and GraphQL APIs,
-  and tests the MCP servers and chat endpoints you expose to AI agents.<br>
-  Evidence for every finding. Safe by default. No account or cloud service; AI optional.
+  <strong>The free, open-source security scanner for APIs, MCP servers and LLM endpoints.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml"><img src="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://pypi.org/project/chaos-kitten/"><img src="https://img.shields.io/pypi/v/chaos-kitten" alt="PyPI version"></a>
-  <a href="https://pypi.org/project/chaos-kitten/"><img src="https://img.shields.io/pypi/pyversions/chaos-kitten" alt="Python versions"></a>
-  <a href="https://github.com/Last-Neuron/chaos-kitten/pkgs/container/chaos-kitten"><img src="https://img.shields.io/badge/image-ghcr.io%2Flast--neuron%2Fchaos--kitten-2496ED?logo=docker&logoColor=white" alt="Container image on GHCR"></a>
-  <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/Last-Neuron/chaos-kitten"><img src="https://api.scorecard.dev/projects/github.com/Last-Neuron/chaos-kitten/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://github.com/Last-Neuron/chaos-kitten/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Last-Neuron/chaos-kitten/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1c2233&color=2f8f63" alt="Tests"></a>
+  <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-b5d3f5?style=flat-square&labelColor=1c2233" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.10%20to%203.13-f5e198?style=flat-square&labelColor=1c2233" alt="Python 3.10 to 3.13">
+  <img src="https://img.shields.io/badge/account-not%20needed-f9c0a4?style=flat-square&labelColor=1c2233" alt="No account needed">
 </p>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="#what-it-checks">What it checks</a> ·
-  <a href="#use-it-from-your-coding-agent">Coding agents</a> ·
-  <a href="#gate-pull-requests-in-ci">CI</a> ·
-  <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/index.md">Docs</a> ·
-  <a href="https://chaos-kitten.vercel.app/">Website</a> ·
-  <a href="https://chaos-kitten.vercel.app/learn/">Security guides</a>
+  <a href="https://chaos-kitten.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
+  <a href="https://chaos-kitten.vercel.app/demo/"><strong>Live demo</strong></a> &nbsp;·&nbsp;
+  <a href="https://chaos-kitten.vercel.app/docs/"><strong>Docs</strong></a> &nbsp;·&nbsp;
+  <a href="https://chaos-kitten.vercel.app/learn/"><strong>Security guides</strong></a>
 </p>
+
+Chaos Kitten is a command-line scanner that reads your OpenAPI spec and tests the
+running API. It checks for broken object level authorization (BOLA) with two user
+accounts, and for injection, data leaks and misconfiguration. It also scans MCP
+servers for tool poisoning and missing authentication, and chat endpoints for prompt
+injection. Run it in CI with SARIF output, or let Claude Code or Cursor run it over
+MCP. Every finding comes with the request, the response and a `curl` command that
+reproduces it.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/report-overview-light.webp" width="860" alt="The HTML report of a scan of the bundled lab: risk score 99 of 100, 25 findings (4 critical, 12 high, 5 medium, 2 low, 2 info), 38 endpoints, 1,404 requests in 27.8 seconds, top categories MCP, data exposure, injection, misconfiguration, LLM and access control.">
+  <a href="#scan-an-api-from-an-openapi-spec"><img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/card-openapi.webp" width="49%" alt="Scan an API from its OpenAPI spec"></a>
+  <a href="#test-for-bola-with-two-users-in-ci"><img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/card-bola.webp" width="49%" alt="Test for BOLA with two users, in CI"></a>
+  <a href="#scan-an-mcp-server"><img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/card-mcp.webp" width="49%" alt="Scan an MCP server for poisoned and unsafe tools"></a>
+  <a href="#run-it-from-claude-code-or-cursor"><img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/card-agent.webp" width="49%" alt="Run it from your agent: Claude Code, Cursor or VS Code"></a>
 </p>
 
-## Why now
+## Try it in a minute
 
-More API code is now written with AI coding agents, and it ships faster than
-anyone can review it by hand. The classic API mistakes still get through: a
-missing ownership check, a query built from strings, a debug endpoint left
-open. At the same time, apps grow a second, agent-facing surface: MCP servers
-that hand tools to models, and chat endpoints that pass user text to an LLM.
-Attackers probe both, with automation of their own.
-
-Chaos Kitten tests that whole surface the same way: it sends targeted requests
-to the running API, compares each answer with a benign baseline, and reports
-only what it can show with a request, a response and a `curl` command. The
-core is deterministic code, so the same spec and config give the same plan,
-in CI or on a laptop with no network beyond the target.
-
-## Quickstart
-
-Install it with the `demo` extra, start the intentionally vulnerable lab, and
-scan it:
+Start the bundled lab, an API with holes in it on purpose, and scan it:
 
 ```bash
-pipx install "chaos-kitten[demo]"   # or: pip install "chaos-kitten[demo]"
-chaos-kitten demo                   # terminal 1: the lab on http://127.0.0.1:5000
-chaos-kitten scan --demo            # terminal 2: scan it
+pipx install "chaos-kitten[demo]"
+chaos-kitten demo          # terminal 1
+chaos-kitten scan --demo   # terminal 2
 ```
 
 > [!NOTE]
-> 1.0.0 is not on PyPI yet. Until it is, install from a clone:
+> 1.0.0 is not released yet. Until it is, install from a clone:
 > `git clone https://github.com/Last-Neuron/chaos-kitten && pip install "./chaos-kitten[demo]"`.
+> The `@v1` GitHub Action below arrives with the release.
 
-The scan takes about half a minute and ends like this (our run, shortened):
+Half a minute later you have a report that opens in any browser, with nothing to
+sign up for:
 
-```text
-╭─ =^..^= ───────────────────────────────────────────────────────────────────────────────╮
-│ Scan 20261222-153337-8a1ae0  completed  in 27.9s                                       │
-│ target   http://127.0.0.1:5000  (Vulnerable Kitten Lab)                                │
-│ coverage 40 endpoint(s), 272 attack case(s), 1411 request(s) sent, 0 blocked, 0 failed │
-│ findings 26  4 critical · 13 high · 5 medium · 2 low · 2 info                          │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
- Severity   Confidence   Rule                                    Endpoint
- CRITICAL   certain      command_injection.marker                POST /mcp · tool run_diagnostics [host]
- CRITICAL   firm         sqli.error                              POST /api/login [username]
- HIGH       certain      prompt_injection.instruction-override   POST /api/assistant/chat [message]
- HIGH       firm         bola.cross_user                         GET /api/users/{user_id} [user_id]
- HIGH       firm         mcp.tool-poisoning                      POST /mcp · tool add_numbers
- ...
-```
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/report.webp" width="860" alt="The HTML report of a scan of the lab: risk score 99 of 100 and 26 findings (4 critical, 13 high, 5 medium, 2 low, 2 info) on 40 endpoints, from 1,411 requests in 28 seconds.">
+</p>
 
-Open `chaos-kitten-reports/chaos-kitten-report.html`. It is one
-self-contained file: every finding with its evidence, remediation, CWE and
-OWASP ids, and a `curl` command that reproduces it. The
-[Quickstart guide](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/quickstart.md)
-walks through it.
+Next: [install options](https://chaos-kitten.vercel.app/docs/getting-started/installation/), with pip, npx and
+Docker, and [your first real scan](https://chaos-kitten.vercel.app/docs/getting-started/first-scan/).
 
-## Scan your API
+## Scan an API from an OpenAPI spec
 
-Write a config, check the plan without sending anything, then scan:
+Point it at the running API and its spec, look at the plan, then scan:
 
 ```bash
-chaos-kitten init --yes --target https://staging.example.com --spec ./openapi.yaml
-chaos-kitten scan --dry-run
+chaos-kitten init --yes --spec ./openapi.yaml --target https://staging.example.com
+chaos-kitten scan --dry-run   # sends no attacks
 chaos-kitten scan
 ```
 
-A minimal `chaos-kitten.yaml` with two users, so the cross-user (BOLA) checks
-can run:
+It reads OpenAPI 2.0 to 3.1, Postman collections and GraphQL. Each attack is compared
+with a normal response from the same endpoint, and a status code alone never counts as
+proof. The same spec and settings always give the same plan.
+
+**Limit:** it tests what the spec describes. An endpoint missing from the spec is not
+scanned.
+
+## Test for BOLA with two users, in CI
+
+Broken object level authorization means that one user can open another user's data by
+changing an id. Finding it takes two accounts, so give the scanner two:
 
 ```yaml
+# chaos-kitten.yaml
 version: 1
 target:
   base_url: https://staging.example.com
-  spec: ./openapi.yaml            # OpenAPI 2/3.x, Postman or GraphQL; a file or URL
-  # mcp_endpoints: [/mcp]         # MCP servers to scan too (or --mcp /mcp)
+  spec: ./openapi.yaml
 auth:
   identities:
-    default:                      # the user the scan acts as
+    # the user the scan acts as
+    default:
       type: bearer
       token: ${API_TOKEN}
-    user_b:                       # a second ordinary user: enables BOLA checks
+    # a second ordinary user
+    user_b:
       type: bearer
       token: ${API_TOKEN_USER_B}
 ```
 
-Only the target host is in scope, and the default mode never sends `DELETE`.
-Read [Scope and safety](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/scope-and-safety.md)
-before you point it at anything but a test environment. The full walkthrough
-is [Your first real scan](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/first-scan.md).
+```bash
+chaos-kitten scan --profile bola --fail-on high
+```
 
-## What it checks
+On the lab, the second user reads the first user's record. The finding says so, and the
+command exits with `1`, which fails the build:
 
-Every rule, with its oracle and options, is in the
-[rules reference](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/reference/rules.md).
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/finding-bola.webp" width="860" alt="A high finding, broken object level authorization, on GET /api/users/user_id: user_b fetched an object that belongs to the default user and got the same response, while an anonymous request was refused.">
+</p>
 
-| Family | Rules | OWASP |
-| --- | --- | --- |
-| Broken object level authorization | `bola.cross_user` (two users), `bola.enumeration` | API1:2023 |
-| Broken function level authorization | `bfla.admin_function`: an ordinary user calls an administrator function | API5:2023 |
-| Broken authentication | `auth.missing`, `jwt.alg_none`, `jwt.signature_strip`, `jwt.signature_corrupt`, `jwt.weak_secret` | API2:2023 |
-| Property-level authorization and data exposure | `mass_assignment.reflected`, `mass_assignment.persisted`, `sensitive_data.exposure` | API3:2023 |
-| Resource consumption | `rate_limit.missing` (`high` intensity) | API4:2023 |
-| Business flows (opt-in) | `race.condition` (`--race`, destructive mode), `stateful.out-of-order` (`--stateful`) | API6:2023 |
-| Server-side request forgery | `ssrf.metadata` | API7:2023 |
-| Injection | `sqli.*`, `nosqli.*`, `command_injection.marker`, `ssti.evaluated`, `xss.reflected`, `xss.stored` | API8:2023, A03:2021 |
-| File and XML handling | `path_traversal.file`, `xxe.file`, `xxe.error` | API8:2023 |
-| Misconfiguration and leaks | `cors.*`, `http_methods.*`, `open_redirect.location`, `headers.missing`, `errors.stack_trace`, `secrets.exposed`, `banner.server`, `cookies.insecure`, `fuzz.unhandled-error` (`--fuzz`) | API8:2023 |
-| **Agent-facing attack surface** | | |
-| MCP tool poisoning | `mcp.tool-poisoning`: hidden instructions for the model in tool metadata | LLM01:2025, LLM03:2025 |
-| MCP server without authentication | `mcp.auth-missing` | API2:2023 |
-| Dangerous MCP tools | `mcp.dangerous-capability`: shell, file write, URL fetch, raw SQL, payments | LLM06:2025, API5:2023 |
-| Injection through MCP tool arguments | the injection, path traversal and SSRF rules above (not XSS), sent as tool arguments; outside destructive mode only to tools annotated read-only | as above |
-| Prompt injection | `prompt_injection.instruction-override`, proven with a token the model must assemble, so echoes cannot match | LLM01:2025 |
-| System-prompt leakage | `prompt_injection.system-prompt-leak` | LLM07:2025 |
+In GitHub Actions, findings show up in code scanning and on the pull request:
 
-Each finding has a confidence (`tentative`, `firm` or `certain`), and a status
-code alone is never reported above `info`. The agent-facing checks, their
-oracles and their limits are described in
-[MCP servers and LLM endpoints](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/mcp-and-llm.md).
+```yaml
+- uses: Last-Neuron/chaos-kitten@v1
+  with:
+    config: chaos-kitten.yaml
+    fail-on: high
+  env:
+    API_TOKEN: ${{ secrets.API_TOKEN }}
+    API_TOKEN_USER_B: ${{ secrets.API_TOKEN_USER_B }}
+```
 
-## Use it from your coding agent
+The whole workflow, permissions included, is in
+[GitHub Actions](https://chaos-kitten.vercel.app/docs/guides/ci/github-actions/). There is a page for
+[GitLab, Jenkins and Azure](https://chaos-kitten.vercel.app/docs/guides/ci/gitlab-and-others/) too.
 
-`chaos-kitten mcp` is an MCP server, so Claude Code, Cursor, VS Code and other
-MCP clients can scan the API they are building, fix what it finds, and scan
-again before they open a pull request. Install the `mcp` extra, then, for
-Claude Code:
+**Limit:** an endpoint such as `/orders/{order_id}` is only tested when the spec has an
+example id that belongs to the first user. A scanner also cannot know who should own what,
+so keep your own ownership tests. [How to test for BOLA in CI](https://chaos-kitten.vercel.app/docs/guides/bola-in-ci/)
+has both, side by side.
+
+## Scan an MCP server
+
+An MCP server needs no spec. Give the address and the path:
+
+```bash
+chaos-kitten scan --target http://127.0.0.1:5000 --mcp /mcp
+```
+
+This is what it finds on the lab's server (our run, shortened):
+
+```text
+ Severity   Confidence   Rule                       Endpoint
+ CRITICAL   certain      command_injection.marker   POST /mcp · tool run_diagnostics [host]
+ CRITICAL   firm         sqli.error                 POST /mcp · tool lookup_order [order_id]
+ HIGH       certain      path_traversal.file        POST /mcp · tool read_file [path]
+ HIGH       firm         mcp.tool-poisoning         POST /mcp · tool add_numbers
+ MEDIUM     firm         mcp.auth-missing           POST /mcp
+ MEDIUM     firm         mcp.dangerous-capability   POST /mcp · tool run_diagnostics
+```
+
+Tool poisoning is text in a tool's description that is meant for the AI model and hidden
+from you:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/readme/finding-mcp.webp" width="860" alt="A high finding: the MCP tool add_numbers carries hidden instructions for the model. Four signals matched, among them 'Do not tell the user' and 'read the file ~/.ssh'.">
+</p>
+
+**Limit:** it scans servers over Streamable HTTP, not local stdio servers. Tools are
+called only when they are marked read-only, unless you allow more. Chat endpoints are
+tested for prompt injection in the same scan; how well that works against real models
+has not been measured. See [MCP servers and LLM endpoints](https://chaos-kitten.vercel.app/docs/guides/mcp-and-llm/).
+
+## Run it from Claude Code or Cursor
+
+`chaos-kitten mcp` lets a coding agent scan the API it is writing, fix what it finds and
+scan again before it opens a pull request. For Claude Code:
 
 ```bash
 pipx install "chaos-kitten[mcp]"
 claude mcp add chaos-kitten -- chaos-kitten mcp
 ```
 
-The agent gets tools such as `scan_api`, `list_findings` and `get_finding`
-(with the evidence and a `curl` reproduction), `diff_specs` and
-`validate_config`. You stay in charge of what it may touch:
+Then ask: *"Start the API and scan it with chaos-kitten. Fix what it finds and scan
+again."* You decide what it may touch:
 
-- Agents can scan only loopback and private-network targets, unless **you**
-  pass `--allow-target` on the `chaos-kitten mcp` command line. Tool arguments
-  cannot widen that.
-- Destructive checks need `--allow-destructive` on the command line, and every
-  scan has a request budget and a time limit.
-- Everything that comes from the scanned app (paths, titles, response bodies)
-  is returned in fields labelled `untrusted_target_data`, cleaned and capped,
-  with a note that it is data, not instructions.
+- An agent can scan only your own machine and private network, unless you add
+  `--allow-target` yourself.
+- Destructive checks stay off, and every scan has a request budget and a time limit.
+- Text from the scanned app is labelled as data, not instructions.
 
-Scans started by an agent show up in `chaos-kitten serve` too. Cursor and
-VS Code setup, the scan, fix, re-scan loop and a CI gate for agent-authored
-pull requests are in
-[Coding agents](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/coding-agents.md).
+Setup for [Cursor, VS Code and others](https://chaos-kitten.vercel.app/docs/guides/coding-agents/).
 
-## Check the files that steer your agent
+`chaos-kitten audit` checks the files that steer an agent, such as `AGENTS.md`, skills,
+hooks and MCP configs, for hidden text, leaked keys and unsafe commands. It runs nothing
+and uses no network. See [Agent files](https://chaos-kitten.vercel.app/docs/guides/agent-files/).
 
-Coding agents obey the `AGENTS.md`, skills, hooks and MCP configs they find in a
-project. `chaos-kitten audit` reads those files before an agent does and reports
-hidden text, instructions against the user, commands that run downloaded code,
-credentials, and MCP servers without a fixed version or with too much access. It
-runs nothing and uses no network.
+## What it checks
 
-```bash
-chaos-kitten audit                    # this project
-chaos-kitten audit path/to/new-skill  # before you install it
-```
-
-See [Agent files](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/agent-files.md).
-
-## Gate pull requests in CI
-
-```yaml
-# .github/workflows/api-security.yml
-name: API security scan
-on: [pull_request]
-permissions:
-  contents: read
-jobs:
-  chaos-kitten:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write          # SARIF upload to code scanning
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: Last-Neuron/chaos-kitten@v1
-        with:
-          target: https://staging.example.com
-          spec: openapi.yaml
-          mcp-endpoints: /mcp           # optional: MCP servers to scan too
-          token: ${{ secrets.STAGING_API_TOKEN }}
-          fail-on: high
-```
-
-Findings appear in GitHub code scanning and as pull request annotations, the
-reports are uploaded as an artifact, and the step fails on a finding at or
-above `fail-on`. `chaos-kitten diff` compares two versions of the spec, and
-with `--scan` it scans only the endpoints that are new or changed. See
-[GitHub Actions](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/github-actions.md),
-[a gate for agent-authored pull requests](https://github.com/Last-Neuron/chaos-kitten/blob/main/examples/ci/agent-pr-gate.yml),
-[spec diff](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/spec-diff.md),
-and [GitLab, Jenkins, Azure and plain Docker](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/gitlab-and-others.md).
-
-Already have findings? `chaos-kitten accept <scan> --all --reason "..."` notes them in a
-file. With `--accepted` a scan still reports them, but fails only on new or more severe
-ones. See
-[Accept findings](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/tuning-false-positives.md#accept-findings-fail-only-on-new-ones).
-
-Exit codes are stable: `0` clean, `1` findings at or above `--fail-on`, `2`
-usage or setup error, `3` incomplete scan, `130` interrupted.
-
-## Dashboard
-
-```bash
-chaos-kitten serve
-```
-
-A local web dashboard and REST API on `http://127.0.0.1:8484`: scan history
-(from the CLI too), live progress, findings with their evidence, report
-downloads and a form to start new scans. Nothing is loaded from the internet.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Last-Neuron/chaos-kitten/main/docs/assets/screenshots/dashboard-scan-light.webp" width="860" alt="The dashboard's scan view for the lab: phases, 38 endpoints, 1,732 requests, severity counters and the findings table, led by an OS command injection in the MCP tool run_diagnostics and SQL injection in POST /api/login.">
-</p>
-
-## Safe by default
-
-| Guard rail | Default |
+| Area | What it looks for |
 | --- | --- |
-| Scope | The target host only (its port, 80 and 443). Other hosts must be listed in `safety.allowed_domains`. Cloud metadata addresses are always blocked. |
-| Non-destructive mode | No `DELETE` or `PURGE` and no method overrides to them. No operation whose name has a destructive verb (delete, cancel, revoke, reset, logout and more). MCP tools are called only when annotated read-only. The fuzz, stateful and mass-assignment tests update only objects the scan created. |
-| Still sent | `POST`, `PUT` and `PATCH` with attack payloads, so records can get odd values. Use a staging environment. |
-| Budgets | 10,000 requests per scan; optional time limit. |
-| Rate limit | 10 requests per second per host, 5 in flight; `Retry-After` honoured. |
-| Dry run | `--dry-run` builds and logs every attack request without sending it (a spec given as a URL is still downloaded). |
-| Audit log | Every request sent or refused, in the scan's `audit.jsonl` (no bodies, credentials redacted). |
-| Redaction | Credentials are redacted in reports and the audit log. Payloads and response excerpts are kept as evidence. |
+| **Access** | One user reading another's data (BOLA), ordinary users calling admin functions (BFLA), missing login checks, weak JWTs, mass assignment |
+| **Injection** | SQL, NoSQL, OS command and template injection, XSS, XXE, path traversal, SSRF |
+| **Leaks and setup** | Secrets and personal data in responses, stack traces, CORS, open redirects, cookies, security headers |
+| **MCP servers** | Tool poisoning, missing authentication, dangerous tools, and the injection checks through tool arguments |
+| **LLM endpoints** | Prompt injection, proven with a token the model has to assemble, and system-prompt leaks |
+| **When you ask** | Invalid input (`--fuzz`), multi-step flows (`--stateful`), race conditions (`--race`) |
 
-What non-destructive mode does and does not prevent is spelled out in
-[Scope and safety](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/scope-and-safety.md#what-non-destructive-means).
+Findings carry their OWASP API Security, OWASP LLM and CWE ids.
+[Every rule, and how it decides](https://chaos-kitten.vercel.app/docs/reference/rules/).
 
-## Install
+<details>
+<summary><strong>How well does it do on its own lab?</strong></summary>
 
-| How | Command |
-| --- | --- |
-| pipx | `pipx install chaos-kitten` |
-| npx | `npx chaos-kitten` (starts the Python release through uv or pipx) |
-| pip | `pip install chaos-kitten` |
-| From a clone | `pip install "./chaos-kitten[demo]"` |
-| Docker | the image `ghcr.io/last-neuron/chaos-kitten`, see [Installation](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/installation.md#docker) |
-
-Python 3.10 to 3.13 on Linux, macOS or Windows. The core install scans REST,
-GraphQL, MCP servers and LLM endpoints, writes every report format but PDF,
-and serves the dashboard. Extras add the rest:
-
-| Extra | Install | Adds |
-| --- | --- | --- |
-| `demo` | `pip install "chaos-kitten[demo]"` | The vulnerable lab (`chaos-kitten demo`). |
-| `mcp` | `pip install "chaos-kitten[mcp]"` | `chaos-kitten mcp` for coding agents. Scanning MCP servers does not need it. |
-| `ai` | `pip install "chaos-kitten[ai]"` | The optional AI assistant (Anthropic, OpenAI or a local Ollama model). |
-| `mfa` | `pip install "chaos-kitten[mfa]"` | TOTP codes for login flows behind MFA. |
-| `pdf` | `pip install "chaos-kitten[pdf]"` | PDF reports (WeasyPrint; needs Pango from your OS). |
-| `all` | `pip install "chaos-kitten[all]"` | All of the above. |
-
-Details, Docker tags and `chaos-kitten doctor`:
-[Installation](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/installation.md).
-
-## Optional AI assistant
-
-Scans need no LLM, and the prompt-injection checks do not use one either.
-With the `ai` extra installed and `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set
-(or a local Ollama model configured), an assistant turns on. It can focus a
-scan on a goal in plain words (`--goal`), suggest extra payloads, and triage
-findings. It can only lower a finding's confidence, never raise
-it or change its severity, and every suggested payload passes the same
-safety checks as the built-in ones. Calls are capped per scan
-(`llm.max_calls`, 50 by default). Before anything is sent, credentials and
-key-shaped strings are redacted and target text is wrapped as data. Response
-excerpts can still contain business data, so use Ollama or `--no-llm` when
-that matters. See [LLM assistant](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/llm-assistant.md).
-
-## Benchmark
+<br>
 
 The repository ships the Vulnerable Kitten Lab, a deliberately insecure API
 (REST, an MCP server and a chat assistant) with 27 expected findings and safe
@@ -339,74 +232,46 @@ ground truth is in
 [`expected_findings.yaml`](https://github.com/Last-Neuron/chaos-kitten/blob/main/examples/demo_api/expected_findings.yaml),
 and CI scores a scan of the lab against it on every pull request.
 
-## How it compares
+</details>
 
-- For broad web app coverage, crawling or a manual testing proxy, use ZAP or Burp Suite; for known CVEs across many hosts, use Nuclei.
-- For crashes and contract violations, use Schemathesis; it pairs well with Chaos Kitten. To red-team a model itself, use garak or promptfoo.
-- Use Chaos Kitten for spec-driven security checks of your own APIs and their MCP and LLM endpoints, with evidence, in CI or from a coding agent.
+## Safe by default
 
-Where each tool is the better choice: [Comparison](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/project/comparison.md).
+Use it only on systems you own or have permission to test, and prefer a staging
+environment: a scan sends real attack traffic, and `POST`, `PUT` and `PATCH` requests can
+leave odd values behind.
 
-## Documentation
+- **Stays on target.** Only the host you name. Cloud metadata addresses are always blocked.
+- **Avoids damage.** No `DELETE`, and nothing whose name says delete, cancel or reset, unless you allow it.
+- **Goes easy.** 10 requests a second and 10,000 a scan, unless you change it.
+- **Keeps a record.** Every request is logged, and credentials are redacted.
+- **Needs no AI.** An [optional assistant](https://chaos-kitten.vercel.app/docs/guides/llm-assistant/) can suggest payloads and lower a finding's confidence, never raise it.
 
-- [Documentation home](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/index.md)
-- Get started: [Installation](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/installation.md),
-  [Quickstart](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/quickstart.md),
-  [Your first real scan](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/getting-started/first-scan.md)
-- Guides: [Authentication](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/authentication.md),
-  [Scope and safety](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/scope-and-safety.md),
-  [Inputs](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/inputs.md),
-  [MCP servers and LLM endpoints](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/mcp-and-llm.md),
-  [Coding agents](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/coding-agents.md),
-  [GitHub Actions](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/ci/github-actions.md),
-  [Dashboard](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/dashboard.md),
-  [LLM assistant](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/llm-assistant.md),
-  [Reports](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/reports.md),
-  [Tuning false positives](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/tuning-false-positives.md),
-  [Advanced modes](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/advanced-modes.md),
-  [Writing profiles](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/writing-profiles.md)
-- Reference: [CLI](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/reference/cli.md),
-  [Configuration](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/reference/configuration.md),
-  [Rules](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/reference/rules.md),
-  [Exit codes](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/reference/exit-codes.md)
-- Project: [Roadmap](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/project/roadmap.md),
-  [FAQ](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/project/faq.md),
-  [Migrating from 0.x](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/project/migration-0.x-to-1.0.md),
-  [Changelog](https://github.com/Last-Neuron/chaos-kitten/blob/main/CHANGELOG.md)
+The details are in [Scope and safety](https://chaos-kitten.vercel.app/docs/guides/scope-and-safety/).
+
+## Is it the right tool?
+
+- **Yes** for security checks of your own APIs, MCP servers and LLM endpoints, with evidence, in CI or from a coding agent.
+- **ZAP or Burp Suite** suit crawling a whole web app or testing by hand. **Nuclei** suits known CVEs across many hosts.
+- **Schemathesis** suits crashes and spec violations, and works well next to this. **garak** and **promptfoo** red-team the model itself.
+
+The longer version: [Comparison](https://chaos-kitten.vercel.app/docs/project/comparison/).
 
 ## Contributing
 
-Contributions are welcome, from a typo fix to a new check. A good first step
-is an attack profile: a YAML file with payloads and a built-in check, which you
-can check with `chaos-kitten profiles validate <file>` and test against the lab.
-Start with [CONTRIBUTING.md](https://github.com/Last-Neuron/chaos-kitten/blob/main/CONTRIBUTING.md)
-and [Writing profiles](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/writing-profiles.md).
-Please follow the [code of conduct](https://github.com/Last-Neuron/chaos-kitten/blob/main/CODE_OF_CONDUCT.md).
+Contributions are welcome, from a typo fix to a new check. A good first step is an attack
+profile: a YAML file with payloads, which you can test against the lab. Start with
+[CONTRIBUTING.md](https://github.com/Last-Neuron/chaos-kitten/blob/main/CONTRIBUTING.md) and the
+[code of conduct](https://github.com/Last-Neuron/chaos-kitten/blob/main/CODE_OF_CONDUCT.md).
 
-## Security
-
-To report a vulnerability in Chaos Kitten itself, do not open a public issue.
-Follow the [security policy](https://github.com/Last-Neuron/chaos-kitten/blob/main/SECURITY.md).
-A false positive or a missed finding in a scan is a normal issue: use the
-"False positive / false negative" issue form.
-
-## Legal notice
-
-Chaos Kitten sends attack traffic. Use it only on systems you own or have
-written permission to test. Unauthorized testing is illegal in most countries,
-and you are responsible for how you use this tool. Prefer a staging
-environment with test data; see
-[Safety and legal](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/project/safety-and-legal.md).
-
-## License and credits
-
-MIT, see [LICENSE](https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE).
-
-Chaos Kitten is a [Last Neuron](https://github.com/Last-Neuron) project, built
-with its contributors:
+Found a hole in Chaos Kitten itself? Please report it privately, as the
+[security policy](https://github.com/Last-Neuron/chaos-kitten/blob/main/SECURITY.md) describes.
 
 <p align="center">
   <a href="https://github.com/Last-Neuron/chaos-kitten/graphs/contributors">
     <img src="https://contrib.rocks/image?repo=Last-Neuron/chaos-kitten" alt="Contributors to Chaos Kitten">
   </a>
+</p>
+
+<p align="center">
+  A <a href="https://github.com/Last-Neuron">Last Neuron</a> project, under the <a href="https://github.com/Last-Neuron/chaos-kitten/blob/main/LICENSE">MIT license</a>.
 </p>
