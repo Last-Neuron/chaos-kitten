@@ -988,7 +988,8 @@ class BolaCheck(ActiveCheck):
             doubt,
             why=(
                 f"{secondary!r} can read the same object as {mine!r}, and nothing shows "
-                "whose it is. If every user may read it, add the operation to auth.shared"
+                "whose it is (a GET /me operation would). If every user may read it, add the "
+                "operation to auth.shared"
                 if owner is None
                 else f"{secondary!r} can read an object of {mine!r} ({owner}), but the "
                 "request without credentials got no clear answer"

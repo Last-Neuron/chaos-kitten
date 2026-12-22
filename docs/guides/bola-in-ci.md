@@ -85,12 +85,11 @@ With the fix, the first line is gone and the exit code is `0`.
 
 ### What the scan needs from your spec
 
-Two things decide whether an endpoint is really tested. Check both, because a
-scan that could not test an endpoint also exits with `0`.
+No real ids: the scanner reads `GET /orders` as each user and tests with an order that
+only the first one is listed. Two things help it.
 
-1. **An example id that belongs to the first user.** The scanner asks for the id
-   in the spec's `example` or `examples`. Without one it tries `1`, and when that
-   answers `404` there is nothing to compare. In FastAPI:
+1. **Data for the first user.** One order is enough. When the API has no page that lists
+   the objects, put an example id of that user in the spec. In FastAPI:
 
    ```python
    order_id: Annotated[int, Path(examples=[1041])]
@@ -98,9 +97,20 @@ scan that could not test an endpoint also exits with `0`.
 
 2. **A way to tell the users apart.** The finding is `high` and `firm` when the
    object names the first user. The scanner learns who that is from a
-   `GET /me` or `/userinfo` endpoint, or from a JWT's claims. Without either, the
-   same leak is reported as `medium` and `tentative`, so use `--fail-on medium`,
-   and in the GitHub Action also `min-confidence: tentative`.
+   `GET /me` or `/userinfo` endpoint, or from a JWT's claims.
+
+When it cannot test an endpoint, or cannot tell whose order it read, the scan names the
+endpoint with the reason and exits with `3`, so the build does not pass by accident:
+
+```text
+No answer on BOLA for 1 endpoint(s). This is not a pass:
+  GET /orders/{order_id}  not tested: the scan found no object of 'default' to test with
+  (GET /orders listed nothing for 'default'). Give the spec an example id that belongs
+  to that user
+```
+
+[Endpoints without an answer](authentication.md#endpoints-without-an-answer) has the ways
+to settle one, for example `auth.shared` for what every user may read.
 
 ## In GitHub Actions
 
