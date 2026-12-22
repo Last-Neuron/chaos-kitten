@@ -10,6 +10,7 @@ import typer
 from chaos_kitten._version import __version__
 from chaos_kitten.cli.commands import profiles as profiles_cmd
 from chaos_kitten.cli.commands import scans as scans_cmd
+from chaos_kitten.cli.commands.audit import audit
 from chaos_kitten.cli.commands.demo import demo
 from chaos_kitten.cli.commands.diff import diff
 from chaos_kitten.cli.commands.doctor import doctor
@@ -31,6 +32,7 @@ explicitly authorised to test.
   chaos-kitten scan --demo       # scan it (terminal 2)
   chaos-kitten init              # write chaos-kitten.yaml for your API
   chaos-kitten scan              # scan it
+  chaos-kitten audit             # check skills, AGENTS.md and MCP configs
 """
 
 EPILOG = "Docs: https://github.com/Last-Neuron/chaos-kitten/tree/main/docs"
@@ -105,6 +107,7 @@ def version_command(ctx: typer.Context) -> None:
 
 app.command("scan", cls=JsonOutputCommand)(scan)
 app.command("init")(init)
+app.command("audit", cls=JsonOutputCommand)(audit)
 app.add_typer(profiles_cmd.app, name="profiles")
 app.command("report")(report)
 app.add_typer(scans_cmd.app, name="scans")

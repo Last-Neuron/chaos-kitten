@@ -176,14 +176,14 @@ def render_summary(
             f"  ({clean(result.api_title, 80, single_line=True)})", style="dim"
         )
     lines.append(target)
-    lines.append(
-        Text.assemble(
-            ("coverage ", "dim"),
-            f"{stats.endpoints} endpoint(s), {stats.attack_cases} attack case(s), "
-            f"{stats.requests_sent} request(s) sent, {stats.requests_blocked} blocked, "
-            f"{stats.requests_failed} failed",
-        )
+    coverage = (
+        f"{stats.endpoints} agent file(s) read, nothing was run or sent"
+        if result.kind == "audit"
+        else f"{stats.endpoints} endpoint(s), {stats.attack_cases} attack case(s), "
+        f"{stats.requests_sent} request(s) sent, {stats.requests_blocked} blocked, "
+        f"{stats.requests_failed} failed"
     )
+    lines.append(Text.assemble(("coverage ", "dim"), coverage))
     if dry_run:
         lines.append(
             Text.assemble(

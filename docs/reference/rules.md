@@ -152,6 +152,7 @@ These categories have a label of their own in reports and the dashboard:
 | --- | --- | --- |
 | `llm` | LLM | Prompt injection and system-prompt leakage in LLM-backed endpoints (`prompt_injection.*`, OWASP Top 10 for LLM Applications 2025). |
 | `mcp` | MCP | MCP (Model Context Protocol) servers: authentication, tool poisoning and dangerous tools (`mcp.*`). |
+| `agent` | Agent files | Instruction files, skills, hooks and MCP configs of coding agents (`agent.*`), from [`chaos-kitten audit`](../guides/agent-files.md). |
 
 ## Built-in profiles
 
@@ -189,3 +190,20 @@ with "Default: no" runs only when you select it by id, category, check or tag
 Passive checks run on every response the scan receives (`scan.passive_checks`,
 on by default). They send no requests. Host-wide findings (headers, banner,
 cookies) are reported once per host, not once per endpoint.
+
+## Agent file rules
+
+`chaos-kitten audit` reads files instead of sending requests. It has rules of its
+own, see [Agent files](../guides/agent-files.md).
+
+| Rule id | Meaning | Severity | CWE | OWASP |
+| --- | --- | --- | --- | --- |
+| `agent.hidden-text` | Text an agent reads but a reviewer cannot see | low, high | CWE-1427, CWE-1007 | LLM01:2025 |
+| `agent.suspicious-instructions` | Instructions that turn an agent against its user | low, medium, high | CWE-1427 | LLM01:2025, LLM03:2025 |
+| `agent.unsafe-command` | A command that runs downloaded or disguised code | low, medium, high | CWE-494, CWE-78 | LLM03:2025, LLM06:2025 |
+| `agent.auto-run` | A command that runs by itself | info, medium | CWE-829 | LLM06:2025 |
+| `agent.unsafe-setting` | A setting that removes the human check | medium, high | CWE-732 | LLM06:2025 |
+| `agent.secret` | A credential in an agent config | medium, high | CWE-798 | LLM02:2025 |
+| `agent.unpinned-server` | An MCP server that can change without notice | low | CWE-829, CWE-1357 | LLM03:2025 |
+| `agent.insecure-transport` | An MCP server reached without encryption | low, medium, high | CWE-319 | LLM03:2025 |
+| `agent.broad-access` | An MCP server with access to the whole machine | high | CWE-250, CWE-732 | LLM06:2025 |

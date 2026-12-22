@@ -99,6 +99,28 @@ chaos-kitten init [OPTIONS]
 | `--yes`, `-y` | flag |   | Do not ask questions; use flags and defaults. |
 | `--force` | flag |   | Overwrite an existing file. |
 
+## `chaos-kitten audit`
+
+Check agent files for hidden instructions, unsafe commands and risky MCP servers.
+
+```bash
+chaos-kitten audit [OPTIONS] [PATH]
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `PATH` | no | Project folder, or one file such as a downloaded SKILL.md. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--format`, `-f` | text, repeatable |   | Also write reports: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: none. |
+| `--output`, `-o` | path | `chaos-kitten-reports` | Report directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--min-confidence` | `tentative` \| `firm` \| `certain` | `tentative` | Drop findings below this confidence. |
+| `--quiet`, `-q` | flag |   | One summary line. For CI. |
+| `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
+| `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
+
 ## `chaos-kitten report`
 
 Render a past scan again, in any report format, without rescanning.

@@ -42,6 +42,12 @@ keep working: they are migrated on load, with warnings. Command-line flags, atta
   prompt-injection oracle needs a token the model can only produce by joining two
   fragments, so an echo of the payload never matches. Findings map to the OWASP Top 10
   for LLM Applications 2025 (LLM01, LLM03, LLM06, LLM07).
+- **Agent file audit** (`chaos-kitten audit`): reads the files that steer coding agents
+  (`AGENTS.md`, `CLAUDE.md`, rules, skills, hooks, settings and MCP configs) and reports
+  hidden text, instructions against the user, commands that run downloaded code,
+  credentials, settings without an approval prompt, and MCP servers without a fixed
+  version, over plain HTTP or with access to the whole machine. It runs nothing and uses
+  no network. Findings point at a file and line in SARIF and GitHub annotations.
 - **Opt-in phases**: schema fuzzing (`--fuzz`, `--fuzz-level`), stateful
   create-read-update flows with cross-user checks on created objects (`--stateful`),
   and race conditions on single-use operations (`--race`, destructive mode only).
