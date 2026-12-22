@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-release checks: the git tag, the package version and CHANGELOG.md agree.
+"""Pre-release checks: the git tag, the package versions and CHANGELOG.md agree.
 
 Usage::
 
@@ -7,6 +7,9 @@ Usage::
 
 * the tag must be ``v`` + ``chaos_kitten/_version.py``'s ``__version__``
   (PEP 440, e.g. ``v1.0.0`` or ``v1.1.0rc1``);
+* ``npm/package.json`` must carry the same version in npm's spelling
+  (``1.1.0rc1`` is ``1.1.0-rc.1`` there), because the npx launcher runs the PyPI
+  release with its own version number;
 * CHANGELOG.md must have a ``## [<version>] - YYYY-MM-DD`` section -- for a
   pre-release (``a``/``b``/``rc``) the section of the final version is accepted
   and may still say ``Unreleased``;
@@ -19,6 +22,7 @@ Prints ``version=...`` and ``prerelease=true|false`` lines (append them to
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -26,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "chaos_kitten" / "_version.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
+NPM_PACKAGE = ROOT / "npm" / "package.json"
 
 _VERSION_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _PEP440_RE = re.compile(
@@ -39,6 +44,11 @@ def package_version() -> str:
     if not match:
         raise SystemExit(f"error: no __version__ in {VERSION_FILE}")
     return match.group(1)
+
+
+def npm_version(version: str) -> str:
+    """The SemVer spelling npm needs: ``1.1.0rc1`` -> ``1.1.0-rc.1``."""
+    return re.sub(r"(a|b|rc)(\d+)$", r"-\1.\2", version)
 
 
 def changelog_sections(text: str) -> dict[str, tuple[str, str]]:
@@ -82,6 +92,11 @@ def main(argv: list[str] | None = None) -> int:
     parsed = _PEP440_RE.match(version)
     if not parsed:
         errors.append(f"version {version!r} is not X.Y.Z[aN|bN|rcN][.postN][.devN]")
+    npm = json.loads(NPM_PACKAGE.read_text(encoding="utf-8"))["version"]
+    if npm != npm_version(version):
+        errors.append(
+            f"npm/package.json has version {npm!r}, expected {npm_version(version)!r}"
+        )
     prerelease = bool(parsed and (parsed.group("pre") or ".dev" in version))
 
     sections = changelog_sections(CHANGELOG.read_text(encoding="utf-8"))

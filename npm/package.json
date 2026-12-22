@@ -1,0 +1,42 @@
+{
+  "name": "chaos-kitten",
+  "version": "1.0.0",
+  "description": "Run the Chaos Kitten API and MCP server security scanner with npx. Launches the matching Python release through uv or pipx.",
+  "keywords": [
+    "api-security",
+    "mcp",
+    "mcp-server",
+    "security-scanner",
+    "dast",
+    "openapi",
+    "graphql",
+    "prompt-injection",
+    "owasp"
+  ],
+  "homepage": "https://chaos-kitten.vercel.app",
+  "bugs": "https://github.com/Last-Neuron/chaos-kitten/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Last-Neuron/chaos-kitten.git",
+    "directory": "npm"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "chaos-kitten": "bin/chaos-kitten.js"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

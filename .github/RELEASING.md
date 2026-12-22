@@ -88,9 +88,8 @@ These steps need admin rights and are done once:
       `Secret scan (gitleaks)`), CodeQL and `Dependency review`; require linear history.
 - [ ] **Security**: enable private vulnerability reporting, Dependabot alerts and security
       updates, secret scanning with push protection, and code scanning (CodeQL workflow).
-- [ ] **Pin actions to commit SHAs**: run `pinact run` (or `zizmor --fix` /
-      Dependabot will keep SHAs current afterwards), then set
-      `"*": hash-pin` in `.github/zizmor.yml`.
+- [x] **Pin actions to commit SHAs**: done, and enforced by `"*": hash-pin` in `.github/zizmor.yml`.
+      Dependabot keeps the SHAs and their version comments current.
 - [ ] **Repository metadata**: description "Open-source API security scanner (DAST) for
       REST & GraphQL: safe by default, CI-native, optional AI"; website
       https://chaos-kitten.vercel.app; topics `api-security dast openapi graphql

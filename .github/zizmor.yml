@@ -3,8 +3,6 @@ rules:
   unpinned-uses:
     config:
       policies:
-        # Temporary: actions are pinned to release tags (kept current by Dependabot)
-        # because commit SHAs could not be resolved when these workflows were written.
-        # TODO(maintainers): SHA-pin every `uses:` (e.g. `pinact run`), then change
-        # this to `"*": hash-pin`.
-        "*": ref-pin
+        # Every action is pinned to a commit SHA, with its version in a comment.
+        # Dependabot updates both.
+        "*": hash-pin
