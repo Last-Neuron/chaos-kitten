@@ -35,7 +35,9 @@ function tryBuildDashboard() {
     const run = (cmd) => execSync(cmd, { cwd: dashboardDir, stdio: "inherit", env: process.env });
     if (!existsSync(path.join(dashboardDir, "node_modules"))) {
       log("installing dashboard dependencies (npm ci)...");
-      run("npm ci --no-audit --no-fund");
+      // Vercel builds with NODE_ENV=production, which makes npm leave out the
+      // devDependencies, and Vite is one of them.
+      run("npm ci --include=dev --no-audit --no-fund");
     }
     log("building the dashboard demo (npm run build:demo)...");
     run("npm run build:demo");
