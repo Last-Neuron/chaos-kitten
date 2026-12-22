@@ -389,13 +389,18 @@ def _meta(result: ScanResult, duration: str) -> list[tuple[str, str, bool]]:
         ("Started", _fmt_dt(result.started_at), False),
         ("Finished", _fmt_dt(result.finished_at), False),
         ("Duration", duration, False),
-        (
-            "Requests",
-            f"{stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked · "
-            f"{stats.requests_failed:,} failed",
-            False,
-        ),
-        ("Attack cases", f"{stats.attack_cases:,}", False),
+    ]
+    if result.kind != "audit":
+        rows += [
+            (
+                "Requests",
+                f"{stats.requests_sent:,} sent · {stats.requests_blocked:,} blocked · "
+                f"{stats.requests_failed:,} failed",
+                False,
+            ),
+            ("Attack cases", f"{stats.attack_cases:,}", False),
+        ]
+    rows += [
         ("Tool version", result.tool_version or "unknown", True),
     ]
     if result.config_digest:

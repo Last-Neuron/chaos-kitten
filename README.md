@@ -182,6 +182,21 @@ VS Code setup, the scan, fix, re-scan loop and a CI gate for agent-authored
 pull requests are in
 [Coding agents](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/coding-agents.md).
 
+## Check the files that steer your agent
+
+Coding agents obey the `AGENTS.md`, skills, hooks and MCP configs they find in a
+project. `chaos-kitten audit` reads those files before an agent does and reports
+hidden text, instructions against the user, commands that run downloaded code,
+credentials, and MCP servers without a fixed version or with too much access. It
+runs nothing and uses no network.
+
+```bash
+chaos-kitten audit                    # this project
+chaos-kitten audit path/to/new-skill  # before you install it
+```
+
+See [Agent files](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/agent-files.md).
+
 ## Gate pull requests in CI
 
 ```yaml

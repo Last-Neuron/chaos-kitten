@@ -1,0 +1,214 @@
+"""Find and read the files that coding agents load from a project."""
+
+from __future__ import annotations
+
+import os
+import stat
+from collections.abc import Iterator
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import Final, Literal
+
+MAX_FILE_BYTES: Final = 2 * 1024 * 1024
+MAX_FILES: Final = 5_000
+_MAX_VISITED: Final = 500_000
+
+FileKind = Literal["instructions", "script", "config"]
+
+#: Folders whose content is installed or generated, not part of the project.
+SKIPPED_DIRS: Final = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".mypy_cache",
+        ".next",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".tox",
+        ".venv",
+        "__pycache__",
+        "bower_components",
+        "node_modules",
+        "site-packages",
+        "venv",
+    }
+)
+
+#: Instruction files, matched on the path below the audited folder (lower case).
+#: ``*`` also matches ``/``.
+_INSTRUCTIONS: Final = (
+    "agents.md",
+    "agents.override.md",
+    "claude.md",
+    "claude.local.md",
+    "gemini.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".clinerules/*.md",
+    ".cursor/rules/*.mdc",
+    ".cursor/rules/*.md",
+    ".cursor/commands/*.md",
+    ".windsurf/rules/*.md",
+    ".github/copilot-instructions.md",
+    ".github/instructions/*.md",
+    ".github/prompts/*.md",
+    ".github/agents/*.md",
+    ".github/chatmodes/*.md",
+    ".claude/commands/*.md",
+    ".claude/agents/*.md",
+    ".claude/rules/*.md",
+    ".claude/output-styles/*.md",
+    ".gemini/commands/*.toml",
+    ".codex/prompts/*.md",
+)
+_CONFIGS: Final = (
+    ".mcp.json",
+    "mcp.json",
+    "mcp_config.json",
+    "claude_desktop_config.json",
+    ".claude.json",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".gemini/settings.json",
+    ".vscode/settings.json",
+    ".vscode/tasks.json",
+    ".codex/config.toml",
+    ".cursor/hooks.json",
+)
+_SCRIPT_SUFFIXES: Final = frozenset(
+    {".bash", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ps1", ".py", ".rb", ".sh", ".ts"}
+    | {".zsh"}
+)
+_SKILL_FILE: Final = "skill.md"
+#: Folders of skills and hooks: their scripts are run by agents.
+_SCRIPT_DIRS: Final = (".claude/hooks/", ".cursor/hooks/", ".gemini/hooks/")
+
+
+@dataclass(frozen=True)
+class AgentFile:
+    """One file to check; ``path`` is relative to the audited folder."""
+
+    path: str
+    kind: FileKind
+    text: str
+
+
+def _matches(path: str, patterns: tuple[str, ...]) -> bool:
+    lower = path.lower()
+    return any(
+        fnmatchcase(lower, pattern) or fnmatchcase(lower, f"*/{pattern}")
+        for pattern in patterns
+    )
+
+
+def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | None:
+    """What an agent uses the file ``path`` for (``None``: nothing).
+
+    ``skill_dirs`` are the folders that hold a ``SKILL.md``: everything in them
+    belongs to that skill.
+    """
+    if _matches(path, _CONFIGS):
+        return "config"
+    name = path.rsplit("/", 1)[-1].lower()
+    if name == _SKILL_FILE or _matches(path, _INSTRUCTIONS):
+        return "instructions"
+    in_skill = any(d == "" or path.startswith(d + "/") for d in skill_dirs)
+    suffix = os.path.splitext(name)[1]
+    if in_skill and suffix in (".md", ".txt"):
+        return "instructions"
+    if suffix in _SCRIPT_SUFFIXES and (
+        in_skill or any(f"/{d}" in f"/{path.lower()}" for d in _SCRIPT_DIRS)
+    ):
+        return "script"
+    return None
+
+
+def _walk(root: Path) -> Iterator[tuple[str, list[str]]]:
+    """``(folder relative to root, file names)``, sorted, without links."""
+    visited = 0
+    for folder, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in SKIPPED_DIRS and not os.path.islink(os.path.join(folder, d))
+        )
+        relative = Path(folder).relative_to(root).as_posix()
+        yield ("" if relative == "." else relative), sorted(names)
+        visited += len(names)
+        if visited > _MAX_VISITED:
+            return
+
+
+def _read(path: Path) -> tuple[str | None, str | None]:
+    """``(text, problem)`` of a regular file; links and devices are not opened."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            return None, None  # the target of a link in the project is read itself
+        if info.st_size > MAX_FILE_BYTES:
+            return None, f"larger than {MAX_FILE_BYTES // (1024 * 1024)} MiB"
+        data = path.read_bytes()
+    except OSError as exc:
+        return None, exc.strerror or str(exc)
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", "replace"), None
+    return data.decode("utf-8", "replace"), None
+
+
+def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
+    """``(files, warnings)`` for a folder, or for one file.
+
+    A single file is checked whatever its name: as a config when it is JSON or
+    TOML, as a script by its suffix, else as instructions.
+    """
+    if root.is_file():
+        text, problem = _read(root.resolve())
+        if text is None:
+            return [], [f"{root.name} was not checked: {problem or 'not a file'}"]
+        suffix = root.suffix.lower()
+        kind: FileKind = (
+            "config"
+            if suffix in (".json", ".jsonc", ".toml")
+            else "script"
+            if suffix in _SCRIPT_SUFFIXES
+            else "instructions"
+        )
+        return [AgentFile(root.name, classify(root.name) or kind, text)], []
+
+    listing = list(_walk(root))
+    skill_dirs = frozenset(
+        folder
+        for folder, names in listing
+        if any(n.lower() == _SKILL_FILE for n in names)
+    )
+    files: list[AgentFile] = []
+    warnings: list[str] = []
+    for folder, names in listing:
+        for name in names:
+            path = f"{folder}/{name}" if folder else name
+            kind_ = classify(path, skill_dirs)
+            if kind_ is None:
+                continue
+            if len(files) >= MAX_FILES:
+                warnings.append(f"only the first {MAX_FILES} agent files were checked")
+                return files, warnings
+            text, problem = _read(root / path)
+            if text is not None:
+                files.append(AgentFile(path, kind_, text))
+            elif problem is not None:
+                warnings.append(f"{path} was not checked: {problem}")
+    return files, warnings
+
+
+__all__ = [
+    "MAX_FILES",
+    "MAX_FILE_BYTES",
+    "SKIPPED_DIRS",
+    "AgentFile",
+    "FileKind",
+    "classify",
+    "find_agent_files",
+]
