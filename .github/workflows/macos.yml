@@ -1,9 +1,8 @@
 name: macOS
 
 # Apart from ci.yml, because GitHub cancels a job that finds no macOS runner in time.
+# Pull requests only: main gets the same tree, and a cancelled job there reads as broken.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
