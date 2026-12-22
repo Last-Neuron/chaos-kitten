@@ -255,11 +255,11 @@ def test_ordinary_text_kept(text: str) -> None:
     ids=["letters", "tokens", "dashes", "hex"],
 )
 def test_prompt_redaction_is_fast(text: str) -> None:
-    # Generous bound: linear redaction of these 2-4 MiB inputs takes 0.1-0.6 s
-    # (more on a loaded CI runner); catastrophic backtracking takes minutes.
-    start = time.perf_counter()
+    # Generous bound: linear redaction of these 2-4 MiB inputs takes 0.1-0.6 s (3 s
+    # was seen on a loaded CI runner); catastrophic backtracking takes minutes.
+    start = time.process_time()
     redact_secrets(text)
-    assert time.perf_counter() - start < 3.0
+    assert time.process_time() - start < 15
 
 
 async def test_configured_secrets_never_reach_the_provider(
