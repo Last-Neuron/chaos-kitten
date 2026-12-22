@@ -47,7 +47,7 @@ export function getGuides(): Guide[] {
       };
       return {
         slug,
-        href: `/learn/${slug}/`,
+        href: `/learn/${encodeURIComponent(slug)}/`,
         repoPath: `${LEARN_PREFIX}/${file}`,
         title: text("title"),
         heading: text("heading"),
