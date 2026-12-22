@@ -124,6 +124,18 @@ def test_the_config_can_name_the_file(
     assert cli("scan", "-c", "ck.yaml", "--no-llm").exit_code == 0
 
 
+def test_the_file_is_read_before_the_scan(
+    cli: Cli, fake_engine: Callable[..., Any], report: str
+) -> None:
+    cli("accept", report, "--all", "-r", "start")
+    fake_engine(
+        make_result(findings=[HIGH.model_copy()]),
+        on_run=lambda engine: Path(FILE).unlink(),
+    )
+    assert run_scan(cli, "--accepted", FILE).exit_code == 0
+    assert Path("chaos-kitten-reports/chaos-kitten-report.html").is_file()
+
+
 @pytest.mark.parametrize("text", [None, "version: 7\n"])
 def test_a_missing_or_broken_file_stops_the_scan_first(
     cli: Cli, fake_engine: Callable[..., Any], text: str | None

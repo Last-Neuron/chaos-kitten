@@ -57,6 +57,7 @@ from chaos_kitten.models.profile import AttackProfile
 from chaos_kitten.models.scan import ScanResult
 
 if TYPE_CHECKING:
+    from chaos_kitten.accepted import AcceptedFinding
     from chaos_kitten.engine import RunStore
 
 logger = logging.getLogger(__name__)
@@ -327,6 +328,8 @@ class ScanRunner:
 
         state, config, options = self.state, self.config, self.options
         output_dir, profiles = self.prepare()
+        # Read before the scan: a problem with the file must not cost the results.
+        accepted = self._load_accepted()
         self._header(profiles)
         store = RunStore(options.data_dir)
         llm = self._llm()
@@ -368,8 +371,8 @@ class ScanRunner:
         if result is None:  # pragma: no cover - asyncio.run returned nothing
             raise KeyboardInterrupt
 
-        if config.reporting.accepted:
-            self._accept(result, config.reporting.accepted, store)
+        if accepted is not None:
+            self._accept(result, accepted, store)
         fail_on = config.reporting.fail_on
         reports = write_result_reports(
             result,
@@ -395,11 +398,21 @@ class ScanRunner:
             result=result, exit_code=exit_code, reports=reports, summary=summary
         )
 
-    def _accept(self, result: ScanResult, file: str, store: RunStore) -> None:
-        """Mark accepted findings, also in the stored scan (for the dashboard)."""
-        from chaos_kitten.accepted import apply_accepted, load_accepted
+    def _load_accepted(self) -> list[AcceptedFinding] | None:
+        file = self.config.reporting.accepted
+        if not file:
+            return None
+        from chaos_kitten.accepted import load_accepted
 
-        report = apply_accepted(result, load_accepted(file))
+        return load_accepted(file)
+
+    def _accept(
+        self, result: ScanResult, entries: list[AcceptedFinding], store: RunStore
+    ) -> None:
+        """Mark accepted findings, also in the stored scan (for the dashboard)."""
+        from chaos_kitten.accepted import apply_accepted
+
+        report = apply_accepted(result, entries)
         if store.exists(result.id):
             store.save_result(result)
         for warning in report.warnings:
@@ -407,7 +420,7 @@ class ScanRunner:
         if report.unused and not self.options.quiet:
             self.state.info(
                 f"{len(report.unused)} accepted finding(s) were not reported by this "
-                f"scan. If they are fixed, delete them from {file}."
+                f"scan. If they are fixed, delete them from {self.config.reporting.accepted}."
             )
 
     def _quit(self) -> None:
