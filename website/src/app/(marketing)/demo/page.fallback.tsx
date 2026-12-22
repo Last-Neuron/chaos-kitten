@@ -34,7 +34,7 @@ export default function DemoFallbackPage() {
           <p className="mt-2 text-sm leading-6 text-muted">
             It opens at {DASHBOARD_URL}, binds to localhost only, and keeps every scan on your disk.
           </p>
-          <div className="mt-5 grid gap-2">
+          <div className="mt-5 grid grid-cols-1 gap-2">
             <Command command={PRE_RELEASE_INSTALL ?? COMMANDS.install} label="Copy install command" />
             <Command command={COMMANDS.serve} label="Copy serve command" />
           </div>
@@ -44,7 +44,7 @@ export default function DemoFallbackPage() {
           <p className="mt-2 text-sm leading-6 text-muted">
             From a clone of the repository, the dashboard has a mock mode that needs no scanner or backend:
           </p>
-          <div className="mt-5 grid gap-2">
+          <div className="mt-5 grid grid-cols-1 gap-2">
             <Command command="cd dashboard && npm ci" label="Copy install command" />
             <Command command="npm run dev:mock" label="Copy mock mode command" />
           </div>
