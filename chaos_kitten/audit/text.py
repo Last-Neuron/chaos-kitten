@@ -51,9 +51,14 @@ class Lines:
         return self.text[start : end if end >= 0 else limit]
 
 
+def writable(text: str) -> str:
+    """``text`` that every report can hold, also when a file name is not UTF-8."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def excerpt(text: str) -> str:
     """``text`` on one line, capped, with hidden characters visible."""
-    shown = " ".join(escape_hidden(text[: _SHOWN * 3]).split())
+    shown = writable(" ".join(escape_hidden(text[: _SHOWN * 3]).split()))
     return shown if len(shown) <= _SHOWN else shown[:_SHOWN] + "..."
 
 
@@ -429,4 +434,5 @@ __all__ = [
     "excerpt",
     "hidden_hits",
     "talks_about",
+    "writable",
 ]

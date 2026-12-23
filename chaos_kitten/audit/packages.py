@@ -145,7 +145,7 @@ def check_packages(root: Path, skill: str, skill_file: str) -> Bundled:
                 1,
                 f"{excerpt(package)} is a package of {holds} without code, but this copy "
                 f"has {excerpt(file.name)}",
-                package,
+                excerpt(package),
             )
             found.hits.append((path, hit))
         if suffix in _PROGRAMS:

@@ -16,7 +16,7 @@ from chaos_kitten.audit.packages import check_packages
 from chaos_kitten.audit.packed import packed_hits
 from chaos_kitten.audit.rules import Hit, build_findings
 from chaos_kitten.audit.sources import install_hits, script_host_hits
-from chaos_kitten.audit.text import Lines, check_instructions, check_script
+from chaos_kitten.audit.text import Lines, check_instructions, check_script, writable
 from chaos_kitten.engine.paths import new_scan_id
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
@@ -149,7 +149,7 @@ def audit_path(root: Path) -> ScanResult:
     findings: list[Finding] = []
     for path, found in hits.items():
         shown = f"{prefix.rstrip('/')}/{path}" if prefix else path
-        findings += build_findings(path, found, source=shown)
+        findings += build_findings(writable(path), found, source=writable(shown))
     findings.sort(
         key=lambda f: (-f.severity.rank, -f.confidence.rank, f.path or "", f.rule_id)
     )
@@ -162,7 +162,7 @@ def audit_path(root: Path) -> ScanResult:
         finished_at=datetime.now(timezone.utc),
         tool_version=__version__,
         findings=findings,
-        warnings=warnings,
+        warnings=[writable(warning) for warning in warnings],
     )
     result.stats.endpoints = len(files)
     result.stats.findings = len(findings)
