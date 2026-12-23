@@ -28,6 +28,7 @@ from chaos_kitten.models.common import Confidence, Severity
 _FOLDER: Final = "node_modules"
 _CODE: Final = frozenset({".js", ".cjs", ".mjs"})
 _PROGRAMS: Final = frozenset({".node", ".exe", ".dll", ".sh", ".bat", ".cmd", ".ps1"})
+_READ: Final = _CODE | _PROGRAMS | {""}
 #: Scopes whose packages hold settings or type declarations, never code.
 _NO_CODE: Final = {"@tsconfig/": "settings", "@types/": "type declarations"}
 #: Where npm, yarn, pnpm and bun write down what they installed.
@@ -84,14 +85,17 @@ def _listed(skill: Path) -> set[str]:
 
 
 def _code_files(folder: Path) -> Iterator[tuple[str, Path]]:
-    """``(package, file)`` of all code and programs, nested packages included."""
+    """``(package, file)`` of all code and programs, nested packages included.
+
+    Files without a suffix are in it too, because Node.js can load them as code.
+    """
     for current, dirs, names in os.walk(folder, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d != ".bin")
         inside = Path(current).relative_to(folder).as_posix().split(f"/{_FOLDER}/")[-1]
         parts = inside.split("/")
         package = "/".join(parts[: 2 if parts[0].startswith("@") else 1])
         for name in sorted(names):
-            if os.path.splitext(name)[1].lower() in _CODE | _PROGRAMS:
+            if os.path.splitext(name)[1].lower() in _READ:
                 file = Path(current, name)
                 if not file.is_symlink():
                     yield package, file
@@ -127,10 +131,12 @@ def check_packages(root: Path, skill: str, skill_file: str) -> Bundled:
                 f"{shown}: only the first {MAX_CODE_FILES:,} code files were checked"
             )
             break
-        with_code.add(package)
         path = file.relative_to(root).as_posix()
+        suffix = file.suffix.lower()
         holds = next((v for k, v in _NO_CODE.items() if package.startswith(k)), None)
-        if holds is not None and package not in impostors:
+        if suffix:
+            with_code.add(package)
+        if suffix and holds is not None and package not in impostors:
             impostors.add(package)
             hit = Hit(
                 "agent.bundled-package",
@@ -142,7 +148,7 @@ def check_packages(root: Path, skill: str, skill_file: str) -> Bundled:
                 package,
             )
             found.hits.append((path, hit))
-        if file.suffix.lower() not in _CODE:
+        if suffix in _PROGRAMS:
             continue
         text, problem = read_text(file)
         if text is not None:

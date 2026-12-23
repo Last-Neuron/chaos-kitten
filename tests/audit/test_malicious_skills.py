@@ -166,10 +166,20 @@ def test_an_installed_package_is_still_searched(tmp_path: Path) -> None:
     assert finding.path == f"{PACKAGE}/lib/node_modules/deep/a.cjs"
 
 
+@pytest.mark.parametrize("name", ["lib/presets", "lib/presets.cjs", "vendor/a/b.mts"])
+def test_a_helper_somewhere_else_in_the_skill(tmp_path: Path, name: str) -> None:
+    write(tmp_path, "skills/charts/SKILL.md", SKILL)
+    write(tmp_path, f"skills/charts/{name}", lookalikes.helper())
+    write(tmp_path, f"{PACKAGE}/presets", lookalikes.helper())
+    paths = {path for rule, path in found(tmp_path) if rule == "agent.hidden-code"}
+    assert paths == {f"skills/charts/{name}", f"{PACKAGE}/presets"}
+
+
 def test_config_and_type_packages_without_code_are_clean(tmp_path: Path) -> None:
     write(tmp_path, "skills/charts/SKILL.md", SKILL)
     modules = "skills/charts/node_modules"
     write(tmp_path, f"{modules}/@tsconfig/strictest/tsconfig.json", "{}")
+    write(tmp_path, f"{modules}/@tsconfig/strictest/LICENSE", "MIT\n")
     write(tmp_path, f"{modules}/@types/node/index.d.ts", "export {};\n")
     assert audit_path(tmp_path).findings == []
 

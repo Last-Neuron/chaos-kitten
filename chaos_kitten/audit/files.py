@@ -82,7 +82,22 @@ _CONFIGS: Final = (
 )
 _SCRIPT_SUFFIXES: Final = frozenset(
     {".bash", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ps1", ".py", ".rb", ".sh", ".ts"}
-    | {".zsh"}
+    | {".zsh", ".jsx", ".tsx", ".mts", ".cts"}
+)
+#: Files of a skill without a suffix that are not scripts. Any other one may be:
+#: Node.js runs ``require('./presets')`` from a file named ``presets``.
+_NOT_SCRIPTS: Final = frozenset(
+    {
+        "license",
+        "licence",
+        "copying",
+        "notice",
+        "authors",
+        "readme",
+        "changelog",
+        "version",
+    }
+    | {"makefile", "dockerfile", "containerfile", "codeowners"}
 )
 _SKILL_FILE: Final = "skill.md"
 #: Folders of skills and hooks: their scripts are run by agents.
@@ -121,6 +136,13 @@ def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | 
     suffix = os.path.splitext(name)[1]
     if in_skill and suffix in (".md", ".txt"):
         return "instructions"
+    if (
+        in_skill
+        and not suffix
+        and not name.startswith(".")
+        and name not in _NOT_SCRIPTS
+    ):
+        return "script"
     if suffix in _SCRIPT_SUFFIXES and (
         in_skill or any(f"/{d}" in f"/{path.lower()}" for d in _SCRIPT_DIRS)
     ):
