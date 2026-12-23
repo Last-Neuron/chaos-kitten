@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Audit: skills that carry malware.** `chaos-kitten audit` now finds the kind of skill
+  that was spread through skills.sh in December 2026. It reads the packages in a skill's own
+  `node_modules`, unpacks long encoded strings to see whether they hold code (it never runs
+  them), and connects the order in `SKILL.md`, `AGENTS.md` or `CLAUDE.md` with the script it
+  points to. New rules: `agent.hidden-code`, `agent.bundled-package`, `agent.run-unasked`
+  and `agent.throwaway-host`. What it cannot see is listed in
+  [Agent files](docs/guides/agent-files.md#what-it-cannot-see).
+- `audit` reads `skills-lock.json`, and warns when a linked skill outside the folder, or the
+  scripts next to a single `SKILL.md`, were not checked.
+
 ### Changed
 
 - The repository's Docker files live in `docker/`: build the image with

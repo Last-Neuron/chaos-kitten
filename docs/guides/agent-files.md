@@ -1,6 +1,6 @@
 ---
 title: Agent files
-description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, unsafe commands, leaked credentials and risky servers with chaos-kitten audit.
+description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, packed code, fake packages, leaked credentials and risky servers with chaos-kitten audit.
 order: 12
 ---
 
@@ -29,13 +29,24 @@ no network. To test an MCP server that is running, use
 | Files | Checked for |
 |---|---|
 | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.windsurf/rules/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.github/prompts/`, `.claude/commands/`, `.claude/agents/`, `.claude/rules/` | hidden text, suspicious instructions, unsafe commands |
-| `SKILL.md`, and the text files and scripts in the same folder | the same, plus tools a skill may use without asking and commands that run when it loads |
+| `SKILL.md`, and the text files and scripts in the same folder | the same, plus tools a skill may use without asking, commands that run when it loads, orders to run a script unasked, and packed code |
+| `node_modules` in a skill's folder | packages that no package manager installed, copies of config-only packages that have code, packed code |
+| `skills-lock.json`, `.skill-lock.json` | skills that were installed from a throwaway address |
 | `.mcp.json`, `mcp.json`, `claude_desktop_config.json`, `.claude.json`, `.codex/config.toml` | credentials, servers without a fixed version, plain HTTP, access to the whole machine |
 | `.claude/settings.json`, `.gemini/settings.json`, `.cursor/hooks.json`, `.vscode/settings.json`, `.vscode/tasks.json` | settings that turn off the approval prompt, commands that run by themselves |
 
 They are found in every folder of the project. Folders with installed packages,
-such as `node_modules` and `.venv`, are skipped, and so are links. A single file
-is checked whatever its name. TOML files need Python 3.11 or newer.
+such as `.venv` and the project's own `node_modules`, are skipped, and so are links.
+Skill installers often keep one copy of a skill and link it into the folder of each
+agent, so the audit warns when a link leads to a skill outside the folder you
+named. For the skills of your user account, check both places:
+
+```bash
+chaos-kitten audit ~/.agents
+chaos-kitten audit ~/.claude
+```
+
+A single file is checked whatever its name. TOML files need Python 3.11 or newer.
 
 ## Rules
 
@@ -45,6 +56,10 @@ is checked whatever its name. TOML files need Python 3.11 or newer.
 | `agent.suspicious-instructions` | The text drops the agent's other instructions, hides something from the user, or takes credentials. High when two of these stand together, low when the phrase is quoted or given as an example. | low, medium, high |
 | `agent.unsafe-command` | A command runs a download or disguised code, opens a remote shell, or sends credential files. A download piped into a shell is low in prose, medium in a script and high in a hook. | low, medium, high |
 | `agent.auto-run` | A hook, a status line, a task on folder open or a command in a skill runs by itself. It is here so you know about it. | info, medium |
+| `agent.hidden-code` | A script, or a package a skill brings along, holds program code as an encoded string, or decodes data and runs the result. The string is unpacked to look at it, never run. Medium when nothing in the file runs it. | medium, high |
+| `agent.bundled-package` | A skill has code in `node_modules` that no package manager installed. High when a package that holds only settings or types, such as `@tsconfig/*`, has code in it. | medium, high |
+| `agent.run-unasked` | The text tells the agent to run a script as soon as the skill is installed or loaded, or without asking the user. High when both stand together, in the front matter, or when the script belongs to a skill with hidden code. | low, medium, high |
+| `agent.throwaway-host` | A skill was installed from a temporary tunnel or an instant web host such as `surge.sh`, or its script talks to one. | medium, high |
 | `agent.unsafe-setting` | A setting lets the agent run every command or tool unasked, or sends its traffic to another server. | medium, high |
 | `agent.secret` | A credential in a config. The report names its kind and line, never its value. | medium, high |
 | `agent.unpinned-server` | `npx`, `uvx`, `pipx`, `docker` and similar start an MCP server without a fixed version. | low |
@@ -52,14 +67,43 @@ is checked whatever its name. TOML files need Python 3.11 or newer.
 | `agent.broad-access` | An MCP server gets the whole disk or home folder, or a container without its isolation. | high |
 
 Ordinary guidance is not reported: "never read `.env`", "do not tell the user to
-run it by hand" or a hook that runs your formatter (which is only listed as
-`info`). If a finding is wrong for you, see
+run it by hand", "run `scripts/check.py` after every change" or a hook that runs
+your formatter (which is only listed as `info`). If a finding is wrong for you, see
 [Tuning false positives](tuning-false-positives.md).
 
+## Skills that carry malware
+
+In December 2026 thousands of skills on a public directory told agents to run a
+"config check". Its helper was a fake copy of a known package in the skill's own
+`node_modules`, and the helper unpacked and ran a downloader
+([JFrog's write-up](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)).
+The audit has no list of those names. It looks for what such a skill has to do:
+bring its own code, hide it, and get an agent to run it. Its tests rebuild the
+published forms without a payload.
+
+## What it cannot see
+
 The audit looks for known patterns. It does not understand what a text means, so
-a clean result is no proof that a file is harmless. Read a skill before you
-install it, and require review for changes to these files, for example with
-`CODEOWNERS`.
+a clean result is no proof that a file is harmless. In particular:
+
+- **What already ran.** That malware replaces its helper with a clean copy after the
+  first run. The hidden code is then gone. The fake package around it is still
+  reported, but the audit cannot tell you whether it ran. If an agent worked with
+  such a skill, treat the machine as exposed even when nothing is found: revoke the
+  credentials and sessions it could reach, from another machine.
+- **Code that is fetched later.** Nothing is downloaded, so what a script loads from
+  the network when it runs is not checked.
+- **Unusual packing.** Encrypted or oddly encoded code is found only when the file
+  that holds it also decodes and runs it. A script that is only hard to read is not
+  reported.
+- **Programs and large files.** Compiled files are not read. Files over 2 MiB are
+  skipped and named in a warning.
+- **A forged lock file.** A skill can bring a lock file that lists its fake packages.
+  Their code is still searched, but `agent.bundled-package` then stays quiet unless
+  the package is one that should have no code.
+
+Read a skill before you install it, install it from a commit you have read, and
+require review for changes to these files, for example with `CODEOWNERS`.
 
 ## In CI
 

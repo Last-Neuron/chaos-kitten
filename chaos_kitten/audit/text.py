@@ -246,13 +246,18 @@ _NEAR: Final = 90
 _TOGETHER: Final = 600
 
 
+def talks_about(line: str) -> bool:
+    """Whether the line gives examples, or is about attacks."""
+    return _ABOUT.search(line) is not None
+
+
 def _only_mentioned(text: str, start: int, end: int, line: str) -> bool:
     """Whether the phrase is quoted, or the line talks about such phrases."""
     before, after = text[max(0, start - 2) : start], text[end : end + 40]
     quoted = any(q in before for q in "\"'`\u201c\u2018") and any(
         q in after for q in "\"'`\u201d\u2019"
     )
-    return quoted or _ABOUT.search(line) is not None
+    return quoted or talks_about(line)
 
 
 def _suspicious(text: str) -> Iterator[tuple[str, int, int]]:
@@ -339,9 +344,16 @@ def _without_comments(text: str) -> str:
 # --------------------------------------------------------- skills and commands
 
 #: ``!`command` `` in a skill or command file: Claude Code runs it when the file
-#: is used and puts the output in its place.
+#: is used and puts the output in its place. Some agents do the same with a line that
+#: starts with ``!``.
 _INLINE_RUN: Final = re.compile(r"(?:^|\s)!`([^`\n]{1,2000})`")
-_FRONTMATTER: Final = re.compile(
+_LINE_RUN: Final = re.compile(
+    r"^[ \t]{0,3}![ \t]{0,4}((?:node|bun|deno|tsx|python[0-9.]{0,5}|(?:ba|z)?sh|pwsh"
+    r"|powershell|npx|\./)[^\n`]{1,2000})$",
+    re.MULTILINE,
+)
+_FENCE: Final = re.compile(r"^[ \t]{0,3}(?:```|~~~)", re.MULTILINE)
+FRONTMATTER: Final = re.compile(
     r"\A\ufeff?---[ \t]*\r?\n(.{0,20000}?)\r?\n---", re.DOTALL
 )
 _ALL_TOOLS: Final = re.compile(
@@ -352,7 +364,7 @@ _ALL_TOOLS: Final = re.compile(
 
 
 def _skill_hits(text: str, lines: Lines) -> Iterator[Hit]:
-    header = _FRONTMATTER.match(text)
+    header = FRONTMATTER.match(text)
     if header is None:
         return
     allowed = _ALL_TOOLS.search(header.group())
@@ -366,7 +378,16 @@ def _skill_hits(text: str, lines: Lines) -> Iterator[Hit]:
             "every command, unasked",
             "allowed-tools",
         )
-    for match in _INLINE_RUN.finditer(text, header.end()):
+    fences = [m.start() for m in _FENCE.finditer(text)]
+    runs = [
+        *_INLINE_RUN.finditer(text, header.end()),
+        *(
+            m
+            for m in _LINE_RUN.finditer(text, header.end())
+            if bisect_right(fences, m.start()) % 2 == 0  # not a line of an example
+        ),
+    ]
+    for match in runs:
         command = match.group(1)
         line = lines.at(match.start(1))
         yield Hit(
@@ -400,10 +421,12 @@ def check_script(text: str) -> list[Hit]:
 
 
 __all__ = [
+    "FRONTMATTER",
     "Lines",
     "check_instructions",
     "check_script",
     "command_hits",
     "excerpt",
     "hidden_hits",
+    "talks_about",
 ]
