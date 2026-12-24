@@ -10,6 +10,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Final, Literal
 
+from chaos_kitten.audit.lookalikes import latin
+
 MAX_FILE_BYTES: Final = 2 * 1024 * 1024
 MAX_FILES: Final = 5_000
 _MAX_VISITED: Final = 500_000
@@ -121,6 +123,11 @@ def _matches(path: str, patterns: tuple[str, ...]) -> bool:
     )
 
 
+def in_skill(path: str, skill_dirs: frozenset[str]) -> bool:
+    """Whether ``path`` is below a folder that holds a ``SKILL.md``."""
+    return any(d == "" or path.startswith(d + "/") for d in skill_dirs)
+
+
 def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | None:
     """What an agent uses the file ``path`` for (``None``: nothing).
 
@@ -132,19 +139,19 @@ def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | 
     name = path.rsplit("/", 1)[-1].lower()
     if name == _SKILL_FILE or _matches(path, _INSTRUCTIONS):
         return "instructions"
-    in_skill = any(d == "" or path.startswith(d + "/") for d in skill_dirs)
+    of_skill = in_skill(path, skill_dirs)
     suffix = os.path.splitext(name)[1]
-    if in_skill and suffix in (".md", ".txt"):
+    if of_skill and suffix in (".md", ".txt"):
         return "instructions"
     if (
-        in_skill
+        of_skill
         and not suffix
         and not name.startswith(".")
         and name not in _NOT_SCRIPTS
     ):
         return "script"
     if suffix in _SCRIPT_SUFFIXES and (
-        in_skill or any(f"/{d}" in f"/{path.lower()}" for d in _SCRIPT_DIRS)
+        of_skill or any(f"/{d}" in f"/{path.lower()}" for d in _SCRIPT_DIRS)
     ):
         return "script"
     return None
@@ -203,11 +210,14 @@ def read_text(path: Path, limit: int = MAX_FILE_BYTES) -> tuple[str | None, str 
     return data.decode("utf-8", "replace"), None
 
 
-def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
+def find_agent_files(
+    root: Path, listed: list[str] | None = None
+) -> tuple[list[AgentFile], list[str]]:
     """``(files, warnings)`` for a folder, or for one file.
 
     A single file is checked whatever its name: as a config when it is JSON or
-    TOML, as a script by its suffix, else as instructions.
+    TOML, as a script by its suffix, else as instructions. The paths of all files that
+    belong to a skill or that agents load are added to ``listed``.
     """
     if root.is_file():
         text, problem = read_text(root.resolve())
@@ -249,7 +259,13 @@ def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
     for folder, names in listing:
         for name in names:
             path = f"{folder}/{name}" if folder else name
+            # A name that only looks like SKILL.md or AGENTS.md is read as what it
+            # pretends to be.
             kind_ = classify(path, skill_dirs)
+            if kind_ is None and not name.isascii():
+                kind_ = classify(latin(path), skill_dirs)
+            if listed is not None and (kind_ or in_skill(path, skill_dirs)):
+                listed.append(path)
             if kind_ is None:
                 continue
             if len(files) >= MAX_FILES:
@@ -271,5 +287,6 @@ __all__ = [
     "FileKind",
     "classify",
     "find_agent_files",
+    "in_skill",
     "read_text",
 ]
