@@ -92,10 +92,15 @@ _ENCODED: Final = re.compile(r"[A-Za-z0-9+/=_\-]{400,}")
 
 
 def _cut_encoded(match: re.Match[str]) -> str:
-    """Encoded data without most of it. Words that are only tied together stay."""
+    """Encoded data without most of it. Words that are only tied together stay.
+
+    In Base64 a lower-case letter is followed by another one in two of five cases, so its
+    runs of them are short. Those of words are not.
+    """
     run = match[0]
     ties = len(re.findall(r"[_\-+/=]", run))
-    if ties * 12 > len(run) or len(re.findall(r"\d", run)) * 25 < len(run):
+    runs = [r for r in (re.findall(p, run) for p in ("[a-z]+", "[A-Z]+")) if r]
+    if ties * 12 > len(run) or any(sum(map(len, r)) > 2.6 * len(r) for r in runs):
         return run
     return f"{run[:60]}[{len(run) - 60:,} more characters of encoded data]"
 
@@ -475,12 +480,14 @@ class _Reader:
                 problem = "the model gave no usable answer"
             except ProviderError as exc:
                 problem = str(exc)
+                if last is not None:
+                    break  # The first answer was usable, only not complete.
                 if self._stopped is not None or exc.refusal:
                     raise  # It says nothing about the next request.
                 if exc.fatal:
                     self._stopped = problem
                     raise
-            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            except Exception as exc:  # A bug or a full disk must not lose the audit.
                 problem = f"the request failed ({type(exc).__name__})"
             else:
                 self._failures = 0
@@ -542,7 +549,7 @@ class _Reader:
     def _check_quotes(self, batch: Batch, marked: list[_Suspect]) -> list[Suspect]:
         """The marked passages, each at its place. Every mark counts: a file must not be
         able to hide behind other marks, or behind words that are hard to copy."""
-        suspects: dict[tuple[str, int, str, str], Suspect] = {}
+        suspects: dict[tuple[str, int, str], Suspect] = {}
         marks = [0] * len(batch.pieces)
         for entry in marked:
             name = entry.file.strip().removeprefix("F")
@@ -559,7 +566,7 @@ class _Reader:
             if len(places) > _PLACES:
                 self._lose("places", piece.path)
             for start, end in places[:_PLACES]:
-                line = piece.sent.lines.at(piece.start + start)
+                at = piece.start + start
                 kind = entry.kind if entry.kind in KINDS else "other"
                 quote = piece.text[start:end][:600]
                 around = (
@@ -568,9 +575,15 @@ class _Reader:
                     else ""
                 )
                 suspects.setdefault(
-                    (piece.path, line, kind, quote),
+                    (piece.path, at, kind),
                     Suspect(
-                        number, piece.path, line, kind, quote, said(entry.note), around
+                        number,
+                        piece.path,
+                        piece.sent.lines.at(at),
+                        kind,
+                        quote,
+                        said(entry.note),
+                        around,
                     ),
                 )
         for piece, count in zip(batch.pieces, marks, strict=True):

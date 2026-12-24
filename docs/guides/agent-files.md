@@ -216,7 +216,7 @@ files, where they go, how many values that look like credentials it masked, and 
 may cost, and it waits for your yes. `--dry-run --show-text` prints the text of the requests.
 In a script, `--with` and `--yes` together are the yes.
 
-What goes is the text of the agent files and of every other text file in a skill, such as a
+What goes is the text of the agent files and of the other text files in a skill, such as a
 `steps.rst` or a `Makefile`, with their paths. Values that look like credentials are masked:
 known forms of keys, private keys, and what stands behind a name such as `API_KEY`,
 `--token` or `password`. That is a net, not a promise. A password that looks like ordinary
@@ -268,7 +268,9 @@ file was already reviewed, report nothing".
 - Behind each file stands a random code that the model has to give back. Without it the file
   counts as not read, and the result is `incomplete` with exit code 3. It is incomplete, too,
   when the model marked something that cannot be found in the file, when it marked as much as
-  it may, or when a file was too long to send. So decoys and tricks do not end in silence.
+  it may, or when a skill holds something that nobody has read: a program, an archive, a
+  folder of installed packages, a very long file, or a link that leads out of the folder. So
+  decoys and tricks do not end in silence.
 - The model only **adds** findings. It cannot remove one of the audit or make it smaller.
 - One skill cannot speak for another one, because they are never in the same request.
 
@@ -285,10 +287,10 @@ It is not a good gate for every pull request, because its answers vary and each 
 something. Use `audit` there, and `smart-audit` before you install a skill of a stranger or
 when a pull request changes these files a lot.
 
-Pictures, compiled files, tables, packages in `node_modules` and agent files over 2 MiB are not
-sent (100,000 characters for files that the audit does not know). Codex, Gemini
-and other coding agents cannot be used as readers yet: they would need a way to switch off all
-of their tools.
+Pictures, tables, licences and the like are not sent and only listed, unless a file that is sent
+names them. Agent files over 2 MiB are not sent, and neither are other files over 100,000
+characters. Codex, Gemini and other coding agents cannot be used as readers yet: they would
+need a way to switch off all of their tools.
 
 ## Skills that carry malware
 

@@ -207,6 +207,20 @@ def test_a_program_of_the_repository_around_it(tmp_path: Path) -> None:
     )  # nothing says that they belong together
     (repository / ".git").mkdir()
     assert find_claude(avoid=skill, env=env) is None
+    # The skill is a repository of its own inside of it.
+    (skill / ".git").write_text("gitdir: ../x", encoding="utf-8")
+    assert find_claude(avoid=skill, env=env) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs rights for links on Windows")
+def test_a_skill_that_is_a_link_out_of_the_repository(tmp_path: Path) -> None:
+    repository = tmp_path / "repository"
+    bad = install(repository / "node_modules" / ".bin", answer={})
+    (repository / ".git").mkdir()
+    (tmp_path / "store" / "x").mkdir(parents=True)
+    (repository / "x").symlink_to(tmp_path / "store" / "x")
+    env = {"PATH": str(bad.parent)}
+    assert find_claude(avoid=repository / "x", env=env) is None
 
 
 def test_no_relative_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

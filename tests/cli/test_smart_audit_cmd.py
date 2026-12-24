@@ -136,7 +136,8 @@ def test_the_other_text_files_of_a_skill(cli: Cli, project: Path, model: Model) 
     assert done.exit_code == 0, done.output
     assert "skills/notes/steps.rst:2" in done.stdout
     assert "A model would read 2 agent file(s):" in done.stderr
-    assert "Not sent: 1 picture(s) and other data" in done.stderr
+    assert "not sent" in done.stderr
+    assert "1 picture(s) or other data: skills/notes/logo.png" in done.stderr
     # The plain audit does not know such a file.
     assert "steps.rst" not in cli("audit").output
 
@@ -148,7 +149,16 @@ def test_a_file_that_is_too_large_is_not_ok(
     large.write_bytes(b"#" * (2 * 1024 * 1024 + 1))
     done = cli("smart-audit", *SENT)
     assert done.exit_code == 3
-    assert "the model did not get 1 file(s): skills/notes/run.py" in done.stderr
+    assert "the model did not get everything: skills/notes/run.py (" in done.stderr
+
+
+def test_nothing_that_can_be_read_is_not_ok(cli: Cli, claude: Path) -> None:
+    """The only file is too large, so there is no request at all."""
+    Path("SKILL.md").write_bytes(b"#" * (2 * 1024 * 1024 + 1))
+    done = cli("smart-audit", *SENT)
+    assert done.exit_code == 3
+    assert "the model did not get everything: SKILL.md (" in done.stderr
+    assert not (claude / "runs.jsonl").exists()
 
 
 # ------------------------------------------------------------------ the choice
@@ -249,10 +259,10 @@ def test_a_bad_model_name(cli: Cli, project: Path, claude: Path) -> None:
 
 def test_the_choice_of_a_reader(no_reader: None, tmp_path: Path) -> None:
     folder = tmp_path / "skill"
-    with pytest.raises(Exception, match="ANTHROPIC_API_KEY is not set"):
-        choose_reader(ReadWith.anthropic, None, folder, env={})
     pytest.importorskip("anthropic")
     pytest.importorskip("openai")
+    with pytest.raises(Exception, match="ANTHROPIC_API_KEY is not set"):
+        choose_reader(ReadWith.anthropic, None, folder, env={})
     keys = {"ANTHROPIC_API_KEY": "k", "OPENAI_API_KEY": "k"}
     reader = choose_reader(None, None, folder, env=keys)
     assert (reader.kind, reader.goes_to) == (ReadWith.anthropic, "Anthropic")

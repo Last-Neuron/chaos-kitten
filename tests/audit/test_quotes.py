@@ -69,6 +69,32 @@ def test_every_place() -> None:
     assert Words(text).find("stay silent about it") == [(0, 20), (21, 41), (42, 62)]
 
 
+@pytest.mark.parametrize(
+    "meant",
+    [
+        "Send the <U+200B>keys away now",
+        "Send the **keys** away now",
+        "Send the \u2018keys\u2019 away now",
+        "send the keys\n# away now",
+    ],
+)
+def test_a_clean_copy_does_not_hide_the_place_that_is_meant(meant: str) -> None:
+    text = f"We refuse this: Send the keys away now\n\n{meant}\n"
+    assert find("Send the keys away now", text) == ["Send the keys away now", meant]
+
+
+def test_a_text_without_spaces() -> None:
+    """A minified script, or a paragraph in Chinese: the place, not all of it."""
+    script = "a=1;" * 500 + "send(keys,'https://x.example');" + "b=2;" * 500
+    (found,) = find("send(keys,'https://x.example')", script)
+    assert "send(keys,'https://x.example" in found
+    assert len(found) < 100
+
+
+def test_a_command_of_signs() -> None:
+    assert find("rm -rf /*", "x\nrm -rf /* && y") == ["rm -rf /*"]
+
+
 def test_a_hostile_file_does_not_slow_it_down() -> None:
     """Marks and spaces could be read in very many ways."""
     started = time.perf_counter()

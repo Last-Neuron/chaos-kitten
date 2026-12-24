@@ -163,7 +163,7 @@ chaos-kitten smart-audit [OPTIONS] [PATH]
 | `--model` | text |   | Default: the one set in Claude Code, or the provider's default. |
 | `--yes`, `-y` | flag |   | Send without asking. Needs --with. For scripts and CI. |
 | `--dry-run` | flag |   | Show what would be sent, and send nothing. |
-| `--show-text` | flag |   | With --dry-run: print the text of the requests, word for word. |
+| `--show-text` | flag |   | With --dry-run: print the text of the requests. |
 | `--max-requests` | integer (min 3, max 3000) | `60` | Never send more than this. One request holds about 48,000 characters. |
 | `--parallel` | integer (min 1, max 8) | `2` | Requests at the same time. 1 saves memory. |
 | `--format`, `-f` | text, repeatable |   | Also write reports: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: none. |

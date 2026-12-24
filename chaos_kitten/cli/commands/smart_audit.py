@@ -224,13 +224,13 @@ def show_plan(
     plan: Plan,
     reader: Reader,
     place: Path,
-    data: int = 0,
+    data: list[str],
     *,
     all_files: bool,
 ) -> None:
     """Print what would be sent, where, and what it may cost (on stderr).
 
-    ``place`` is where the files are, and ``data`` how many of them are no text.
+    ``place`` is where the files are, and ``data`` the pictures and tables among them.
     """
 
     def line(label: str, text: str) -> None:
@@ -254,9 +254,12 @@ def show_plan(
     line(
         "sent",
         "the text of these files and their paths. Masked: "
-        f"{plan.masked} value(s) that look like credentials"
-        + (f". Not sent: {data} picture(s) and other data" if data else ""),
+        f"{plan.masked} value(s) that look like credentials",
     )
+    if data:
+        names = ", ".join(data if all_files else data[:3])
+        more = "" if all_files or len(data) <= 3 else ", ..."
+        line("not sent", f"{len(data)} picture(s) or other data: {names}{more}")
     line(
         "requests",
         f"{len(plan.batches)} to read, and two more for each of them that marks a "
@@ -419,7 +422,7 @@ def smart_audit(
         bool,
         typer.Option(
             "--show-text",
-            help="With --dry-run: print the text of the requests, word for word.",
+            help="With --dry-run: print the text of the requests.",
         ),
     ] = False,
     max_requests: Annotated[
@@ -457,7 +460,7 @@ def smart_audit(
     """
     from chaos_kitten.audit.runner import read_project
     from chaos_kitten.audit.smart import BATCH, SMALL_BATCH, make_plan
-    from chaos_kitten.audit.smart_files import more_files, not_sent
+    from chaos_kitten.audit.smart_files import more_files
 
     state = get_state(ctx)
 
@@ -470,17 +473,20 @@ def smart_audit(
             )
         project = read_project(path)
         reader = choose_reader(read_with, model, path if path.is_dir() else path.parent)
-        more, too_much, data = more_files(project)
+        more = more_files(project)
         plan = make_plan(
-            [*project.files, *more],
+            [*project.files, *more.files],
             limit=SMALL_BATCH if reader.kind is ReadWith.ollama else BATCH,
             max_requests=max_requests,
             parallel=parallel,
         )
         if not plan.batches:
             state.info("There is no agent file to read, so nothing was sent.")
-            return project.audit()
-        show_plan(state, plan, reader, path.resolve(), len(data), all_files=dry_run)
+            result = project.audit(missing=more.missing)
+            if more.missing:
+                result.status = ScanStatus.INCOMPLETE
+            return result
+        show_plan(state, plan, reader, path.resolve(), more.data, all_files=dry_run)
         if dry_run:
             if show_text:
                 _show_text(state, plan)
@@ -488,7 +494,7 @@ def smart_audit(
             raise typer.Exit(0)
         if not _agreed(state, read_with, yes=yes):
             raise typer.Exit(0)
-        return _run(state, project, plan, reader, not_sent(too_much))
+        return _run(state, project, plan, reader, more.missing)
 
     def run_or_say_why() -> ScanResult:
         try:

@@ -95,12 +95,17 @@ def _inside(path: Path, folder: Path) -> bool:
     return path == folder or folder in path.parents
 
 
-def _project_of(folder: Path) -> Path:
-    """The repository that ``folder`` is in, or ``folder``."""
-    for place in (folder, *folder.parents):
-        if (place / ".git").exists():
-            return place
-    return folder
+def _project_of(folder: Path) -> list[Path]:
+    """``folder`` and every repository around it: where it is, and where a link to it is.
+
+    Not the whole home folder, checked or kept in Git: that is where programs are.
+    """
+    home = Path.home().resolve()
+    here = Path(os.path.abspath(folder))
+    places = [folder.resolve(), here]
+    for start in (folder.resolve(), here):
+        places += [p for p in (start, *start.parents) if (p / ".git").exists()]
+    return [p for p in map(Path.resolve, places) if not _inside(home, p)]
 
 
 def find_claude(
@@ -117,12 +122,7 @@ def find_claude(
     """
     env = os.environ if env is None else env
     names = ("claude.exe", "claude.cmd") if windows else ("claude",)
-    folder = None
-    if avoid is not None:
-        # Not the whole home folder, checked or kept in Git: that is where programs are.
-        home = Path.home().resolve()
-        places = (_project_of(avoid.resolve()), avoid.resolve())
-        folder = next((p for p in places if not _inside(home, p)), None)
+    project = _project_of(avoid) if avoid is not None else []
     for entry in env.get("PATH", "").split(os.pathsep):
         place = Path(entry.strip('"'))
         if not entry or not place.is_absolute():
@@ -135,7 +135,7 @@ def find_claude(
                 where = (place.resolve(), program.resolve())
             except OSError:
                 continue
-            if folder is None or not any(_inside(p, folder) for p in where):
+            if not any(_inside(p, folder) for p in where for folder in project):
                 return program
     return None
 
