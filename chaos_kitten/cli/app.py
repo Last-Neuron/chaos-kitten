@@ -22,6 +22,7 @@ from chaos_kitten.cli.commands.mcp_lock import mcp_lock
 from chaos_kitten.cli.commands.report import report
 from chaos_kitten.cli.commands.scan import JsonOutputCommand, scan
 from chaos_kitten.cli.commands.serve import serve
+from chaos_kitten.cli.commands.smart_audit import smart_audit
 from chaos_kitten.cli.github import guard_std_streams, is_github_actions
 from chaos_kitten.cli.state import CliState, get_state
 
@@ -37,6 +38,7 @@ explicitly authorised to test.
   chaos-kitten scan              # scan it
   chaos-kitten audit             # check skills, AGENTS.md and MCP configs
   chaos-kitten fetch-audit URL   # check a skill before you install it
+  chaos-kitten smart-audit       # let an AI model read them, too
 """
 
 EPILOG = "Docs: https://github.com/Last-Neuron/chaos-kitten/tree/main/docs"
@@ -113,6 +115,7 @@ app.command("scan", cls=JsonOutputCommand)(scan)
 app.command("init")(init)
 app.command("audit", cls=JsonOutputCommand)(audit)
 app.command("fetch-audit", cls=JsonOutputCommand)(fetch_audit)
+app.command("smart-audit", cls=JsonOutputCommand)(smart_audit)
 app.add_typer(profiles_cmd.app, name="profiles")
 app.command("report")(report)
 app.command("accept")(accept)

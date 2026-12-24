@@ -61,6 +61,9 @@ settings that control them.
   account and no cloud service.
 - **`chaos-kitten fetch-audit`** downloads the skill at the address you give it, and sends
   nothing but that address and its own version. `chaos-kitten audit` uses no network.
+- **`chaos-kitten smart-audit`** sends the agent files of a project to the AI model you
+  choose. It shows the files, the receiver and an estimate of the cost, and asks first.
+  Values that look like credentials are masked.
 - **Credentials are redacted** in reports, logs, stored configuration and the
   audit log. Evidence can still contain data the target returned (personal
   data, internal hostnames), so treat reports as confidential.

@@ -25,7 +25,8 @@ Other commands:
 
 - `chaos-kitten profiles validate` exits `2` when any profile has issues.
 - `chaos-kitten audit` exits `0`, `1` or `2`. `fetch-audit` also exits `3` when
-  something could not be downloaded or was not checked.
+  something could not be downloaded or was not checked, and `smart-audit` when the model did
+  not read every file.
 - `chaos-kitten doctor` exits `0` unless the core install is broken (`2`).
   Missing optional extras are reported but do not fail it.
 - `chaos-kitten diff` exits `1` with `--fail-on-breaking-security` when the new

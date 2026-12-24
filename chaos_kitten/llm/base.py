@@ -29,6 +29,7 @@ __all__ = [
     "NullAssistant",
     "OutputSchema",
     "ProviderError",
+    "Usage",
     "parse_json_object",
 ]
 
@@ -124,6 +125,29 @@ class ProviderError(LLMError):
         super().__init__(message)
         self.fatal = fatal
         self.refusal = refusal
+
+
+@dataclass
+class Usage:
+    """What the requests of one provider object used, as the provider counts it."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    #: In US dollars, when the provider names a cost (Claude Code does).
+    cost_usd: float | None = None
+
+    def add(
+        self, input_tokens: object, output_tokens: object, cost_usd: object = None
+    ) -> None:
+        """Add one answer. Anything that is not a number counts as nothing."""
+        self.input_tokens += _count(input_tokens)
+        self.output_tokens += _count(output_tokens)
+        if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool):
+            self.cost_usd = (self.cost_usd or 0.0) + max(0.0, float(cost_usd))
+
+
+def _count(value: object) -> int:
+    return max(0, value) if type(value) is int else 0
 
 
 class LLMProvider(Protocol):

@@ -188,8 +188,17 @@ def describe_llm_status(
     )
 
 
-def build_provider(resolution: LLMResolution, config: LLMConfig) -> LLMProvider:
-    """Instantiate the provider client for a successful resolution."""
+def build_provider(
+    resolution: LLMResolution,
+    config: LLMConfig,
+    *,
+    effort: Literal["low", "medium", "high"] = "low",
+) -> LLMProvider:
+    """Instantiate the provider client for a successful resolution.
+
+    ``effort`` is how long a model that can think may do so. The short tasks of a scan
+    need little.
+    """
     if resolution.provider is None or resolution.model is None:
         raise ValueError("cannot build a provider for an unavailable resolution")
     if resolution.provider == "anthropic":
@@ -200,6 +209,7 @@ def build_provider(resolution: LLMResolution, config: LLMConfig) -> LLMProvider:
             timeout=config.timeout,
             api_key=resolution.api_key,
             base_url=resolution.base_url or config.base_url,
+            effort=effort,
         )
     from chaos_kitten.llm.openai import OpenAIProvider
 
@@ -210,6 +220,7 @@ def build_provider(resolution: LLMResolution, config: LLMConfig) -> LLMProvider:
         api_key=resolution.api_key,
         base_url=resolution.base_url or config.base_url,
         flavor="ollama" if resolution.provider == "ollama" else "openai",
+        reasoning_effort=effort,
     )
 
 

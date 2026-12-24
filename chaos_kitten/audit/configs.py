@@ -141,11 +141,11 @@ _PLACEHOLDER: Final = re.compile(
 _SCHEME: Final = re.compile(r"^(?:bearer|basic|token)\s+", re.IGNORECASE)
 
 
-def _is_placeholder(value: str) -> bool:
+def is_placeholder(value: str) -> bool:
     return _PLACEHOLDER.search(value) is not None
 
 
-def _looks_secret(name: str, value: str) -> bool:
+def looks_secret(name: str, value: str) -> bool:
     """A value that is long and random enough, under a name that says credential."""
     if not _SECRET_NAME.search(_CAMEL.sub("_", name)):
         return False
@@ -153,7 +153,7 @@ def _looks_secret(name: str, value: str) -> bool:
     return (
         len(value) >= 12
         and not any(c.isspace() for c in value)
-        and not _is_placeholder(value)
+        and not is_placeholder(value)
         and not value.startswith(("/", "./", "~", "http://", "https://", "file:"))
         and re.search(r"\d", value) is not None
         and re.search(r"[A-Za-z]", value) is not None
@@ -162,7 +162,7 @@ def _looks_secret(name: str, value: str) -> bool:
 
 def _known_secret_hits(text: str, lines: Lines) -> Iterator[Hit]:
     for secret in find_secrets(text):
-        if secret.start < 0 or _is_placeholder(secret.matched):
+        if secret.start < 0 or is_placeholder(secret.matched):
             continue
         yield Hit(
             "agent.secret",
@@ -178,7 +178,7 @@ def _named_secret(
 ) -> Iterator[Hit]:
     if (
         isinstance(value, str)
-        and _looks_secret(name, value)
+        and looks_secret(name, value)
         and not find_secrets(value)  # already reported by its kind
     ):
         yield Hit(
@@ -433,7 +433,7 @@ def _url_hits(url: str, line: int, server: str, *, sends_secret: bool) -> Iterat
                 + (" (with credentials)" if sends_secret else ""),
                 server,
             )
-    if password and not _is_placeholder(password):
+    if password and not is_placeholder(password):
         yield Hit(
             "agent.secret",
             Severity.HIGH,

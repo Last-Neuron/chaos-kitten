@@ -22,7 +22,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from chaos_kitten.llm.base import OutputSchema, ProviderError, parse_json_object
+from chaos_kitten.llm.base import (
+    OutputSchema,
+    ProviderError,
+    Usage,
+    parse_json_object,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from anthropic import AsyncAnthropic
@@ -72,6 +77,7 @@ class AnthropicProvider:
     ) -> None:
         self.model = model
         self.effort = effort
+        self.usage = Usage()
         self.max_tokens = max_tokens
         # Fallbacks are a first-party API feature; gateways may reject them.
         self.use_fallbacks = (
@@ -157,7 +163,19 @@ class AnthropicProvider:
             raise ProviderError("could not connect to the Anthropic API") from exc
         except anthropic.APIError as exc:
             raise ProviderError(f"Anthropic API error ({type(exc).__name__})") from exc
+        self._count_usage(response)
         return _extract_json(response)
+
+    def _count_usage(self, response: Any) -> None:
+        usage = getattr(response, "usage", None)
+        # The three counts of the input do not overlap.
+        for name in (
+            "input_tokens",
+            "cache_creation_input_tokens",
+            "cache_read_input_tokens",
+        ):
+            self.usage.add(getattr(usage, name, 0), 0)
+        self.usage.add(0, getattr(usage, "output_tokens", 0))
 
 
 def _extract_json(response: Any) -> dict[str, Any]:
