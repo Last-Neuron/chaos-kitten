@@ -1,7 +1,8 @@
 """Look-alike letters: which mixes are reported, and which text in other languages is not.
 
-The look-alikes are written as code points, so that this file holds none of them. The
-sentences in other languages are ordinary text and stay readable.
+The look-alikes are written as code points. The sentences in other languages are ordinary
+text and stay readable; the Russian one also has the slips that people make, a Latin C or H
+at the start of a word and an ending on an English one.
 """
 
 from __future__ import annotations

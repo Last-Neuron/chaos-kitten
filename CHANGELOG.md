@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Audit: look-alike letters.** `chaos-kitten audit` reports a word, an address, a command,
+  the name of a skill or a file name that mixes Latin letters with letters of another
+  alphabet that look the same, such as a Cyrillic letter in `github.com`
+  (`agent.lookalike-letters`). Text in other languages is not reported.
+- **Audit: terminal codes.** It follows the terminal codes in a file and reports the text
+  that a person would not see when printing it, links that show one address and open
+  another, and codes that write to the clipboard, save a file or make the terminal type
+  (`agent.terminal-codes`).
+- Both are also found when a config or the front matter of a skill writes them as escapes
+  such as `\u001b`.
+
+### Changed
+
+- The checks for orders, commands and packed code now read a file without invisible
+  characters, terminal codes and look-alike letters, so these no longer hide a finding.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added
