@@ -18,10 +18,15 @@ from chaos_kitten.audit.packages import check_packages
 from chaos_kitten.audit.packed import packed_hits
 from chaos_kitten.audit.rules import Hit, build_findings
 from chaos_kitten.audit.sources import install_hits, script_host_hits
-from chaos_kitten.audit.text import Lines, check_instructions, check_script, writable
+from chaos_kitten.audit.text import (
+    Lines,
+    check_instructions,
+    check_script,
+    visible,
+    writable,
+)
 from chaos_kitten.audit.tree import DiskTree, Tree, join
 from chaos_kitten.engine.paths import new_scan_id
-from chaos_kitten.ingest.mcp import escape_hidden
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanResult, ScanStatus
@@ -150,12 +155,6 @@ def audit_path(root: Path) -> ScanResult:
     return result
 
 
-def _visible(warning: str) -> str:
-    """``warning`` without characters of a file name that could steer its reader."""
-    shown = escape_hidden(writable(warning))
-    return "".join(c if c.isprintable() else f"<U+{ord(c):04X}>" for c in shown)
-
-
 def _is_late(until: float | None) -> bool:
     return until is not None and time.monotonic() > until
 
@@ -229,7 +228,7 @@ def audit_files(
         finished_at=finished,
         tool_version=__version__,
         findings=findings,
-        warnings=[_visible(warning) for warning in warnings],
+        warnings=[" ".join(visible(writable(warning)).split()) for warning in warnings],
     )
     result.stats.endpoints = len(files)
     result.stats.findings = len(findings)

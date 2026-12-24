@@ -325,7 +325,7 @@ class Repository:
         data, unread = _not_read(files, wanted)
         missing = []
         if lost:
-            missing.append(named("a link that leads out", "links that lead out", lost))
+            missing.append(named("a link", "links", lost))
         if modules:
             missing.append(
                 named(

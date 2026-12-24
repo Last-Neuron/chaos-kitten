@@ -51,14 +51,22 @@ class Lines:
         return self.text[start : end if end >= 0 else limit]
 
 
+_CODES: Final = re.compile(r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f]")
+
+
 def writable(text: str) -> str:
     """``text`` that every report can hold, also when a file name is not UTF-8."""
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def visible(text: str) -> str:
+    """``text`` with hidden characters and codes for a terminal written out."""
+    return _CODES.sub(lambda m: f"<U+{ord(m.group()):04X}>", escape_hidden(text))
+
+
 def excerpt(text: str) -> str:
     """``text`` on one line, capped, with hidden characters visible."""
-    shown = writable(" ".join(escape_hidden(text[: _SHOWN * 3]).split()))
+    shown = writable(" ".join(visible(text[: _SHOWN * 3]).split()))
     return shown if len(shown) <= _SHOWN else shown[:_SHOWN] + "..."
 
 
@@ -452,5 +460,6 @@ __all__ = [
     "hidden_hits",
     "talks_about",
     "without_hidden",
+    "visible",
     "writable",
 ]

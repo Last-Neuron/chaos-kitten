@@ -67,6 +67,8 @@ _MAX_LISTING_BYTES: Final = 16 * 1024 * 1024
 _REQUEST_SECONDS: Final = 20.0
 _MAX_REDIRECTS: Final = 3
 _AT_ONCE: Final = 8
+#: Seconds before asking a busy server again.
+_WAITS: Final = (3.0, 10.0)
 _MAX_ATTRIBUTES: Final = 30
 _MAX_ADDRESS: Final = 2_000
 
@@ -219,11 +221,20 @@ class _Client:
             first = url = httpx.URL(address)
         except httpx.InvalidURL as exc:  # a file name that is too long for an address
             raise FetchError(f"{excerpt(str(address))} is not an address") from exc
-        for _ in range(_MAX_REDIRECTS + 1):
-            answer = await self._once(url, limit=limit, accept=accept)
+        redirects = 0
+        waits = [*_WAITS]
+        while redirects <= _MAX_REDIRECTS:
+            try:
+                answer = await self._once(url, limit=limit, accept=accept)
+            except _Busy as exc:
+                if not waits:
+                    raise
+                await asyncio.sleep(min(waits.pop(0), exc.seconds))
+                continue
             if isinstance(answer, bytes):
                 return answer
             url = self._next(url, answer, first)
+            redirects += 1
         raise FetchError(f"{_shown(first)} sends the browser on too many times")
 
     async def _once(self, url: httpx.URL, *, limit: int, accept: str) -> bytes | str:
@@ -275,23 +286,34 @@ def _shown(url: httpx.URL) -> str:
     return str(url.copy_with(query=None, fragment=None, userinfo=b""))
 
 
+class _NotFound(FetchError):
+    pass
+
+
+class _Busy(FetchError):
+    """The server asks to come back in some ``seconds``."""
+
+    seconds: float
+
+
 def _refused(url: httpx.URL, response: httpx.Response) -> FetchError:
     status = response.status_code
-    if status == 429 or (
-        status == 403 and response.headers.get("x-ratelimit-remaining") == "0"
-    ):
-        return FetchError(
-            f"{url.host} takes no more requests from this address for now",
-            hint="GitHub allows 60 an hour without an account. Try again later, or clone "
-            "the repository and run chaos-kitten audit on it.",
+    used_up = response.headers.get("x-ratelimit-remaining") == "0"
+    if status == 429 or (status == 403 and used_up):
+        kind = _Busy if status == 429 and not used_up else FetchError
+        error = kind(
+            f"{url.host} takes no more requests from here for now",
+            hint="GitHub answers 60 questions an hour without an account, and slows down many "
+            "downloads. Try again later, or clone the repository and run chaos-kitten "
+            "audit on it.",
         )
+        if isinstance(error, _Busy):
+            wait = response.headers.get("retry-after", "")
+            error.seconds = float(wait) if re.fullmatch(r"\d{1,6}", wait) else 60.0
+        return error
     if status in (404, 422):  # GitHub answers 422 for a branch that does not exist
         return _NotFound(f"{_shown(url)} does not exist, or is private")
     return FetchError(f"{_shown(url)} answered with HTTP {status}")
-
-
-class _NotFound(FetchError):
-    pass
 
 
 def _is_text(data: bytes) -> bool:

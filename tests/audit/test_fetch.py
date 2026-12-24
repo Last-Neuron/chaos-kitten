@@ -401,7 +401,10 @@ def test_nothing_to_check_is_an_error_and_never_clean(
             httpx.Response(403, headers={"x-ratelimit-remaining": "0"}),
             "no more requests",
         ),
-        (httpx.Response(429), "no more requests"),
+        (
+            httpx.Response(429, headers={"x-ratelimit-remaining": "0"}),
+            "no more requests",
+        ),
         (httpx.Response(500), "HTTP 500"),
         (httpx.Response(200, text="<html>"), "no commit"),
         (httpx.Response(200, text="../../../x"), "no commit"),
@@ -531,7 +534,7 @@ def test_links_that_lead_nowhere(target: str) -> None:
         {"AGENTS.md": SKILL},
         links={"skills/a/SKILL.md": target, "skills/b/SKILL.md": "../a/SKILL.md"},
     )
-    incomplete(server, "skills/a/SKILL.md", "2 links that lead out")
+    incomplete(server, "skills/a/SKILL.md", "2 links were not read")
 
 
 def test_links_to_a_folder_elsewhere_in_the_repository() -> None:
@@ -718,7 +721,7 @@ def test_a_link_to_a_folder_with_links_out() -> None:
 def test_many_links_cost_no_more_requests() -> None:
     links = {f"skills/s{i}/SKILL.md": "../../AGENTS.md" for i in range(500)}
     server = GitHub({"AGENTS.md": SKILL}, links=links)
-    incomplete(server, "300 links that lead out")
+    incomplete(server, "300 links were not read")
     assert len(server.asked) < 220
 
 
@@ -796,6 +799,23 @@ def test_a_large_listing_is_looked_through_quickly() -> None:
     with pytest.raises(FetchError, match=r"9,000 files to read"):
         check(server, "https://skills.sh/acme/skills/pdf")
     assert time.monotonic() - start < 20
+
+
+def test_a_busy_server_is_asked_again_twice() -> None:
+    asked = []
+
+    def server(request: httpx.Request, busy: int) -> httpx.Response:
+        asked.append(request)
+        if len(asked) <= busy:
+            return httpx.Response(429, headers={"retry-after": "0"})
+        return httpx.Response(200, text=SKILL)
+
+    address = "https://skills.example/SKILL.md"
+    assert check(lambda r: server(r, 2), address).stats.requests_sent == 3
+    asked.clear()
+    with pytest.raises(FetchError, match="no more requests"):
+        check(lambda r: server(r, 9), address)
+    assert len(asked) == 3
 
 
 def test_a_packed_answer_is_not_unpacked() -> None:
