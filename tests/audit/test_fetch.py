@@ -531,7 +531,7 @@ def test_links_that_lead_nowhere(target: str) -> None:
         {"AGENTS.md": SKILL},
         links={"skills/a/SKILL.md": target, "skills/b/SKILL.md": "../a/SKILL.md"},
     )
-    incomplete(server, "skills/a/SKILL.md", "2 links that lead out")
+    incomplete(server, "skills/a/SKILL.md", "2 links were not read")
 
 
 def test_links_to_a_folder_elsewhere_in_the_repository() -> None:
@@ -718,7 +718,7 @@ def test_a_link_to_a_folder_with_links_out() -> None:
 def test_many_links_cost_no_more_requests() -> None:
     links = {f"skills/s{i}/SKILL.md": "../../AGENTS.md" for i in range(500)}
     server = GitHub({"AGENTS.md": SKILL}, links=links)
-    incomplete(server, "300 links that lead out")
+    incomplete(server, "300 links were not read")
     assert len(server.asked) < 220
 
 
