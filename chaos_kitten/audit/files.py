@@ -130,7 +130,12 @@ def _matches(path: str, patterns: tuple[str, ...]) -> bool:
 
 def in_skill(path: str, skill_dirs: frozenset[str]) -> bool:
     """Whether ``path`` is below a folder that holds a ``SKILL.md``."""
-    return any(d == "" or path.startswith(d + "/") for d in skill_dirs)
+    if "" in skill_dirs:
+        return True
+    while path := path.rpartition("/")[0]:
+        if path in skill_dirs:
+            return True
+    return False
 
 
 def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | None:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Final
@@ -104,11 +105,13 @@ def _shown(names: Iterable[str]) -> str:
     )
 
 
-def check_packages(tree: Tree, skill: str, skill_file: str) -> Bundled:
+def check_packages(
+    tree: Tree, skill: str, skill_file: str, *, until: float | None = None
+) -> Bundled:
     """Check the packages in the folder ``skill`` of ``tree``.
 
     ``skill_file`` is the path of its ``SKILL.md``: a package that nobody installed is
-    reported there.
+    reported there. ``until`` is when to stop, as :func:`time.monotonic` tells the time.
     """
     found = Bundled()
     folder = join(skill, _FOLDER)
@@ -124,6 +127,9 @@ def check_packages(tree: Tree, skill: str, skill_file: str) -> Bundled:
             found.warnings.append(
                 f"{folder}: only the first {MAX_CODE_FILES:,} code files were checked"
             )
+            break
+        if until is not None and time.monotonic() > until:
+            found.warnings.append(f"{folder}: not all code files were checked in time")
             break
         name = path.rsplit("/", 1)[-1]
         suffix = os.path.splitext(name)[1].lower()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -20,6 +21,7 @@ from chaos_kitten.audit.sources import install_hits, script_host_hits
 from chaos_kitten.audit.text import Lines, check_instructions, check_script, writable
 from chaos_kitten.audit.tree import DiskTree, Tree, join
 from chaos_kitten.engine.paths import new_scan_id
+from chaos_kitten.ingest.mcp import escape_hidden
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanResult, ScanStatus
@@ -148,6 +150,16 @@ def audit_path(root: Path) -> ScanResult:
     return result
 
 
+def _visible(warning: str) -> str:
+    """``warning`` without characters of a file name that could steer its reader."""
+    shown = escape_hidden(writable(warning))
+    return "".join(c if c.isprintable() else f"<U+{ord(c):04X}>" for c in shown)
+
+
+def _is_late(until: float | None) -> bool:
+    return until is not None and time.monotonic() > until
+
+
 def audit_files(
     files: list[AgentFile],
     warnings: list[str],
@@ -157,6 +169,7 @@ def audit_files(
     shown: Callable[[str], str],
     started: datetime,
     extra: Iterable[tuple[str, Hit]] = (),
+    until: float | None = None,
 ) -> ScanResult:
     """Check files that were found and read before (see :func:`find_agent_files`).
 
@@ -168,10 +181,15 @@ def audit_files(
         shown: where a file is, for the reader of the report.
         started: when the search for the files began.
         extra: ``(path, hit)`` of checks that are not about the content of a file.
+        until: when to stop, as :func:`time.monotonic` tells the time. What was not
+            checked by then is in the warnings.
     """
     warnings = list(warnings)
     hits: dict[str, list[Hit]] = {}
-    for file in files:
+    for number, file in enumerate(files):
+        if _is_late(until):
+            warnings.append(f"{len(files) - number:,} file(s) were not checked in time")
+            break
         hits[file.path], problem = _check(file)
         if problem:
             warnings.append(f"{file.path} was not fully checked: {problem}")
@@ -183,7 +201,10 @@ def audit_files(
     if tree is not None:
         skills = skill_folders(files)
         for folder, skill_file in skills:
-            bundled = check_packages(tree, folder, skill_file)
+            if _is_late(until):
+                warnings.append(f"the packages of {folder} were not checked in time")
+                break
+            bundled = check_packages(tree, folder, skill_file, until=until)
             warnings += bundled.warnings
             for path, hit in bundled.hits:
                 hits.setdefault(path, []).append(hit)
@@ -191,7 +212,7 @@ def audit_files(
     if suspect:
         for file in files:
             if file.kind == "instructions":
-                hits[file.path] += _orders_into(file, suspect)
+                hits.setdefault(file.path, []).extend(_orders_into(file, suspect))
     findings: list[Finding] = []
     for path, found in hits.items():
         findings += build_findings(writable(path), found, source=writable(shown(path)))
@@ -208,7 +229,7 @@ def audit_files(
         finished_at=finished,
         tool_version=__version__,
         findings=findings,
-        warnings=[writable(warning) for warning in warnings],
+        warnings=[_visible(warning) for warning in warnings],
     )
     result.stats.endpoints = len(files)
     result.stats.findings = len(findings)

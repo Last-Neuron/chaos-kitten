@@ -138,3 +138,12 @@ def test_hostile_input_is_fast(assert_fast: Callable[..., object]) -> None:
         "'" + "\\\n".join(["A" * 20] * 60_000),
     ):
         assert_fast(lambda text=text: hits(text))
+
+
+def test_more_packed_text_than_is_unpacked_is_said() -> None:
+    blank = b64(zlib.compress(b" \n" * 520_000))
+    script = "\n".join(f"const s{i} = '{blank}';" for i in range(9))
+    script += f"\nconst t = '{b64(JS)}';\neval(open(t));\n"
+    (hit,) = hits(script)
+    assert hit.severity is Severity.MEDIUM
+    assert "were not unpacked" in hit.detail
