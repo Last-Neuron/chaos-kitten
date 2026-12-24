@@ -35,12 +35,13 @@ def test_a_clean_skill(cli: Cli, serve: Serve) -> None:
     assert list(Path.cwd().iterdir()) == []
 
 
-def test_findings_with_address_and_line(cli: Cli, serve: Serve) -> None:
+def test_findings_with_file_and_line(cli: Cli, serve: Serve) -> None:
     serve(GitHub({"SKILL.md": SKILL + BAD}))
     result = cli("fetch-audit", HOME, "--fail-on", "low")
     assert result.exit_code == 1
     assert "agent.suspicious-instructions" in result.stdout
-    assert f"{HOME}/blob/{COMMIT}/SKILL.md:8" in result.stdout.replace("\n", "")
+    assert "SKILL.md:8" in result.stdout
+    assert f"{HOME}/tree/{COMMIT}" in result.stdout
 
 
 def test_an_incomplete_check_is_not_ok(cli: Cli, serve: Serve) -> None:
