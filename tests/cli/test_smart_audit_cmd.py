@@ -68,9 +68,7 @@ def test_a_finding(cli: Cli, project: Path, model: Model) -> None:
     assert "agent.works-against-user" in done.stdout
     assert "skills/notes/SKILL.md:8" in done.stdout
     assert "nothing was run or saved" in done.stdout
-    assert (
-        "fake-1 answered 3 request(s): 1,000 tokens in, 200 tokens out" in done.stderr
-    )
+    assert "3 request(s) to fake-1: 1,000 tokens in, 200 tokens out" in done.stderr
     assert "$0.01 at API prices" in done.stderr
     assert "1 passage(s) were marked, and 1 of them stood up" in done.stderr
 
@@ -90,7 +88,7 @@ def test_the_preview_comes_before_the_request(
         in text
     )
     assert "Roughly " in text
-    assert text.index("A model would read") < text.index("answered")
+    assert text.index("A model would read") < text.index("request(s) to")
     assert not any("ghp_a1B2" in request for _, request in model.requests)
 
 

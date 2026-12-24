@@ -524,6 +524,6 @@ def test_the_plain_audit_does_not_come_here() -> None:
     code = (
         "import sys, chaos_kitten.audit, chaos_kitten.audit.fetch\n"
         "names = ('.smart', '.smart_prompts', '.claude_code')\n"
-        "sys.exit(', '.join(m for m in sys.modules if m.endswith(names)))"
+        "sys.exit(', '.join(m for m in sys.modules if m.endswith(names)) or 0)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)

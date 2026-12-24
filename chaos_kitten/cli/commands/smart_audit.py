@@ -295,7 +295,7 @@ def _agreed(state: CliState, wish: ReadWith | None, *, yes: bool) -> bool:
 def _tell_usage(state: CliState, reader: Reader, outcome: Outcome) -> None:
     usage = getattr(reader.provider, "usage", None)
     model = reader.provider.model or "the model"
-    text = f"{model} answered {outcome.requests} request(s)"
+    text = f"{outcome.requests} request(s) to {model}"
     if usage is not None and (usage.input_tokens or usage.output_tokens):
         text += (
             f": {usage.input_tokens:,} tokens in, {usage.output_tokens:,} tokens out"
