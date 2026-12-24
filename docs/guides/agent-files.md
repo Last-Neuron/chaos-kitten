@@ -118,9 +118,12 @@ What comes from the internet is treated as hostile:
   The server sees your IP address, as with every visit.
 - **What it takes.** Only text files that the audit reads: at most 1,000 files, 2 MiB for
   one, 20 MiB together, within 90 seconds. Archives and web pages are refused.
-- **What it says.** Exit code 3 and the status `incomplete` when something that an agent
-  could load was not read, such as a file in Git LFS, a link that leads out of the
-  repository, or another repository inside it (a submodule). It never calls that clean.
+- **What it says.** Exit code 3 and the status `incomplete` when something of a skill was not
+  read: a program or a file type that no check knows, a file in Git LFS or in UTF-16, a link
+  that leads out of the repository, another repository inside it (a submodule), or a
+  `.gitattributes` that changes files at the checkout. The report names what is missing. Data
+  files and pictures, such as `config.json` or `logo.png`, are only listed: no check looks at
+  them.
 
 On GitHub all files come from one commit, each is compared with its checksum, and the
 report names the commit. **Install that commit**, because a branch can hold something else
@@ -133,13 +136,16 @@ npx skills add OWNER/REPO@COMMIT --skill NAME
 For an address on `skills.sh` the skill is read from its repository on GitHub, which is
 where the installer gets it. The page itself is not read. When several skills of the
 repository use that name, all of them are checked, because the installer may pick any.
+Links inside a repository are followed the way an installer copies them.
 
 Things to know before you rely on it:
 
 - **A server can lie.** A site other than GitHub can send one file to Chaos Kitten and
   another to your installer. The report gives the SHA-256 of the file that was checked.
 - **One file is one file.** For the address of a single file, other than a `SKILL.md` on
-  GitHub, only that file is read. When it names scripts, the result is `incomplete`.
+  GitHub, only that file is read. When it names other files, the result is `incomplete`.
+- **Plugins.** The checks know skills, not the hooks and commands of a whole Claude Code
+  plugin. A `hooks/hooks.json` makes the result `incomplete`.
 - **Private repositories do not work**, because no login is sent. GitHub allows 60 requests
   an hour without one, and a check needs two or three. Clone the repository in both cases
   and run `chaos-kitten audit` on it.

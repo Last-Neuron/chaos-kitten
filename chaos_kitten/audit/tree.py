@@ -54,8 +54,13 @@ def join(folder: str, name: str) -> str:
 
 
 def decode(data: bytes) -> str:
-    """The text of a file; bytes that are no text become replacement characters."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+    """The text of a file; bytes that are no text become replacement characters.
+
+    The mark of UTF-16 is not enough: a shell skips it and runs the plain text behind it,
+    which would look like Chinese here. In UTF-16 every second byte of a command is zero.
+    """
+    marked = data.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if marked and data.count(0) * 4 >= len(data):
         return data.decode("utf-16", "replace")
     return data.decode("utf-8", "replace")
 
@@ -144,11 +149,17 @@ class MemoryTree:
 
     def _folder(self, path: str) -> tuple[set[str], set[str]]:
         known = self._folders.get(path)
-        if known is None:
-            known = self._folders[path] = (set(), set())
+        if known is not None:
+            return known
+        made = self._folders[path] = (set(), set())
+        while path:
             parent, _, name = path.rpartition("/")
-            self._folder(parent)[0].add(name)
-        return known
+            complete = parent in self._folders
+            self._folders.setdefault(parent, (set(), set()))[0].add(name)
+            if complete:
+                break
+            path = parent
+        return made
 
     def walk(self, start: str = "", *, skip: Collection[str] = ()) -> Iterator[Listing]:
         pending = [start] if start in self._folders else []

@@ -84,6 +84,8 @@ METADATA_HOSTNAMES = frozenset(
 )
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+#: The addresses of the IPv6 internet.
+_UNICAST = ipaddress.ip_network("2000::/3")
 _HOSTNAME = re.compile(r"[a-z0-9_](?:[a-z0-9_.\-]*[a-z0-9_])?")
 _LOOSE_IPV4 = re.compile(
     r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+)){0,3}", re.I
@@ -178,6 +180,12 @@ def is_public_address(address: str) -> bool:
     neither is an IPv6 form that carries one of them.
     """
     ip = parse_ip(address)
+    if (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip not in _NAT64
+        and ip not in _UNICAST
+    ):
+        return False  # also site-local and translated addresses, which count as global
     return ip is not None and all(
         variant.is_global and not variant.is_multicast for variant in _ip_variants(ip)
     )

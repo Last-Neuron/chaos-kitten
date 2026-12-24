@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The checks for orders, commands and packed code now read a file without invisible
   characters, terminal codes and look-alike letters, so these no longer hide a finding.
+- A mark that makes a script look like UTF-16 no longer hides what is in it, and a script
+  with more packed text than the audit unpacks is reported.
 
 ## [1.1.0] - 2026-12-24
 
