@@ -7,4 +7,4 @@ Read by hatchling at build time (``[tool.hatch.version]``) and re-exported as
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

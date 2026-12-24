@@ -12,7 +12,7 @@ export const SITE_URL = "https://chaos-kitten.vercel.app";
 export const SITE_NAME = "Chaos Kitten";
 
 /** chaos_kitten/_version.py. Shown in the header, hero badge, JSON-LD and footer. */
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 export const TAGLINE =
   "Open-source API security scanner for the agentic era. It finds broken authorization, injection and leaks in the APIs AI helps you write, gates agent-authored pull requests in CI, runs inside your coding agent, and tests MCP servers and LLM endpoints. Deterministic, safe by default, works offline. AI optional.";

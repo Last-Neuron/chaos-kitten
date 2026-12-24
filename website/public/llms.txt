@@ -1,6 +1,6 @@
 # Chaos Kitten
 
-> Open-source security scanner (DAST) for REST and GraphQL APIs, MCP servers and LLM endpoints. It sends targeted requests to the running app, compares each answer with a benign baseline, and reports only findings it can show with a request, a response and a curl command. It gates pull requests in CI (GitHub Action, SARIF) and runs inside coding agents as an MCP server. The core is deterministic and works offline; the AI assistant is optional. MIT licensed. Version 1.0.0, Python 3.10 to 3.13, Linux, macOS and Windows.
+> Open-source security scanner (DAST) for REST and GraphQL APIs, MCP servers and LLM endpoints. It sends targeted requests to the running app, compares each answer with a benign baseline, and reports only findings it can show with a request, a response and a curl command. It gates pull requests in CI (GitHub Action, SARIF) and runs inside coding agents as an MCP server. The core is deterministic and works offline; the AI assistant is optional. MIT licensed. Version 1.1.0, Python 3.10 to 3.13, Linux, macOS and Windows.
 
 Only scan systems you own or have written permission to test. Prefer a staging environment with test data.
 

@@ -1,6 +1,6 @@
 {
   "name": "chaos-kitten",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Run the Chaos Kitten API and MCP server security scanner with npx. Launches the matching Python release through uv or pipx.",
   "keywords": [
     "api-security",

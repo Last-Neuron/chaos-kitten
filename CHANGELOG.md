@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
 ### Added
 
 - **Audit: skills that carry malware.** `chaos-kitten audit` now finds the kind of skill
@@ -16,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them), and connects the order in `SKILL.md`, `AGENTS.md` or `CLAUDE.md` with the script it
   points to. New rules: `agent.hidden-code`, `agent.bundled-package`, `agent.run-unasked`
   and `agent.throwaway-host`. What it cannot see is listed in
-  [Agent files](docs/guides/agent-files.md#what-it-cannot-see).
+  [Agent files](https://github.com/Last-Neuron/chaos-kitten/blob/main/docs/guides/agent-files.md#what-it-cannot-see).
 - `audit` reads `skills-lock.json`, and warns when a linked skill outside the folder, or the
   scripts next to a single `SKILL.md`, were not checked.
 
@@ -286,4 +288,5 @@ Read [Migrating from 0.x to 1.0](docs/project/migration-0.x-to-1.0.md). In short
 Pre-1.0 development versions (LLM-driven agent built on LangChain/LangGraph). Never
 published to PyPI.
 
+[1.1.0]: https://github.com/Last-Neuron/chaos-kitten/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Last-Neuron/chaos-kitten/releases/tag/v1.0.0
