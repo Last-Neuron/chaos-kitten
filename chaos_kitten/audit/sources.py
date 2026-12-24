@@ -77,6 +77,19 @@ def install_hits(text: str, lines: Lines) -> Iterator[Hit]:
             )
 
 
+def address_hit(address: str) -> Hit | None:
+    """A skill that is offered at such an address."""
+    for _, host, tunnel in _hosts(address):
+        return Hit(
+            "agent.throwaway-host",
+            Severity.HIGH,
+            Confidence.FIRM,
+            1,
+            f"the skill is offered at {excerpt(host)}, {_kind(tunnel)}",
+        )
+    return None
+
+
 def lock_hits(config: Mapping[str, Any], text: str, lines: Lines) -> Iterator[Hit]:
     """Skills in ``skills-lock.json`` that came from such an address."""
     skills = config.get("skills")
@@ -103,4 +116,4 @@ def lock_hits(config: Mapping[str, Any], text: str, lines: Lines) -> Iterator[Hi
             break
 
 
-__all__ = ["install_hits", "lock_hits", "script_host_hits"]
+__all__ = ["address_hit", "install_hits", "lock_hits", "script_host_hits"]

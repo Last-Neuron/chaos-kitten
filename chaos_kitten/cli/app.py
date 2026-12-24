@@ -15,6 +15,7 @@ from chaos_kitten.cli.commands.audit import audit
 from chaos_kitten.cli.commands.demo import demo
 from chaos_kitten.cli.commands.diff import diff
 from chaos_kitten.cli.commands.doctor import doctor
+from chaos_kitten.cli.commands.fetch_audit import fetch_audit
 from chaos_kitten.cli.commands.init import init
 from chaos_kitten.cli.commands.mcp import mcp
 from chaos_kitten.cli.commands.mcp_lock import mcp_lock
@@ -35,6 +36,7 @@ explicitly authorised to test.
   chaos-kitten init              # write chaos-kitten.yaml for your API
   chaos-kitten scan              # scan it
   chaos-kitten audit             # check skills, AGENTS.md and MCP configs
+  chaos-kitten fetch-audit URL   # check a skill before you install it
 """
 
 EPILOG = "Docs: https://github.com/Last-Neuron/chaos-kitten/tree/main/docs"
@@ -110,6 +112,7 @@ def version_command(ctx: typer.Context) -> None:
 app.command("scan", cls=JsonOutputCommand)(scan)
 app.command("init")(init)
 app.command("audit", cls=JsonOutputCommand)(audit)
+app.command("fetch-audit", cls=JsonOutputCommand)(fetch_audit)
 app.add_typer(profiles_cmd.app, name="profiles")
 app.command("report")(report)
 app.command("accept")(accept)

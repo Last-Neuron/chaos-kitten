@@ -14,15 +14,15 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Final
 
-from chaos_kitten.audit.files import MAX_FILE_BYTES, read_text
 from chaos_kitten.audit.packed import packed_hits
 from chaos_kitten.audit.rules import Hit
 from chaos_kitten.audit.text import Lines, excerpt
+from chaos_kitten.audit.tree import MAX_FILE_BYTES, Tree, join
 from chaos_kitten.models.common import Confidence, Severity
 
 _FOLDER: Final = "node_modules"
@@ -59,46 +59,42 @@ class Bundled:
     warnings: list[str] = field(default_factory=list)
 
 
-def _names(folder: Path) -> Iterator[str]:
+def _names(tree: Tree, folder: str) -> Iterator[str]:
     """The packages in a ``node_modules`` folder, ``@scope/name`` included."""
-    try:
-        entries = sorted(os.scandir(folder), key=lambda e: e.name)
-    except OSError:
-        return
-    for entry in entries:
-        if entry.name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+    listing = next(iter(tree.walk(folder)), None)
+    for name in listing.folders if listing else ():
+        path = join(folder, name)
+        if name.startswith(".") or tree.is_link(path):
             continue
-        if entry.name.startswith("@"):
-            yield from (f"{entry.name}/{name}" for name in _names(Path(entry.path)))
+        if name.startswith("@"):
+            yield from (f"{name}/{inner}" for inner in _names(tree, path))
         else:
-            yield entry.name
+            yield name
 
 
-def _listed(skill: Path) -> set[str]:
+def _listed(tree: Tree, skill: str) -> set[str]:
     """The packages in the lists of a package manager (and other words in them)."""
     listed: set[str] = set()
     for name in _LISTS:
-        text, _ = read_text(skill / name, _MAX_LIST_BYTES)
+        text, _ = tree.read(join(skill, name), _MAX_LIST_BYTES)
         if text:
             listed.update(_LISTED.findall(text.replace(f"{_FOLDER}/", " ")))
     return listed
 
 
-def _code_files(folder: Path) -> Iterator[tuple[str, Path]]:
-    """``(package, file)`` of all code and programs, nested packages included.
+def _code_files(tree: Tree, folder: str) -> Iterator[tuple[str, str]]:
+    """``(package, path)`` of all code and programs, nested packages included.
 
     Files without a suffix are in it too, because Node.js can load them as code.
     """
-    for current, dirs, names in os.walk(folder, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d != ".bin")
-        inside = Path(current).relative_to(folder).as_posix().split(f"/{_FOLDER}/")[-1]
+    for current, _, names in tree.walk(folder, skip=(".bin",)):
+        inside = current[len(folder) + 1 :].split(f"/{_FOLDER}/")[-1]
         parts = inside.split("/")
         package = "/".join(parts[: 2 if parts[0].startswith("@") else 1])
-        for name in sorted(names):
-            if os.path.splitext(name)[1].lower() in _READ:
-                file = Path(current, name)
-                if not file.is_symlink():
-                    yield package, file
+        for name in names:
+            path = join(current, name)
+            if os.path.splitext(name)[1].lower() in _READ and not tree.is_link(path):
+                yield package, path
 
 
 def _shown(names: Iterable[str]) -> str:
@@ -109,30 +105,34 @@ def _shown(names: Iterable[str]) -> str:
     )
 
 
-def check_packages(root: Path, skill: str, skill_file: str) -> Bundled:
-    """Check the packages in the folder ``skill`` (relative to ``root``).
+def check_packages(
+    tree: Tree, skill: str, skill_file: str, *, until: float | None = None
+) -> Bundled:
+    """Check the packages in the folder ``skill`` of ``tree``.
 
     ``skill_file`` is the path of its ``SKILL.md``: a package that nobody installed is
-    reported there.
+    reported there. ``until`` is when to stop, as :func:`time.monotonic` tells the time.
     """
     found = Bundled()
-    folder = root / skill / _FOLDER
-    if folder.is_symlink() or not folder.is_dir():
+    folder = join(skill, _FOLDER)
+    if tree.is_link(folder) or next(iter(tree.walk(folder)), None) is None:
         return found
-    shown = f"{skill}/{_FOLDER}" if skill else _FOLDER
-    listed = _listed(root / skill)
-    unlisted = [name for name in _names(folder) if name not in listed]
+    listed = _listed(tree, skill)
+    unlisted = [name for name in _names(tree, folder) if name not in listed]
     impostors: set[str] = set()
     with_code: set[str] = set()
     large = 0
-    for count, (package, file) in enumerate(_code_files(folder)):
+    for count, (package, path) in enumerate(_code_files(tree, folder)):
         if count >= MAX_CODE_FILES:
             found.warnings.append(
-                f"{shown}: only the first {MAX_CODE_FILES:,} code files were checked"
+                f"{folder}: only the first {MAX_CODE_FILES:,} code files were checked"
             )
             break
-        path = file.relative_to(root).as_posix()
-        suffix = file.suffix.lower()
+        if until is not None and time.monotonic() > until:
+            found.warnings.append(f"{folder}: not all code files were checked in time")
+            break
+        name = path.rsplit("/", 1)[-1]
+        suffix = os.path.splitext(name)[1].lower()
         holds = next((v for k, v in _NO_CODE.items() if package.startswith(k)), None)
         if suffix:
             with_code.add(package)
@@ -144,20 +144,20 @@ def check_packages(root: Path, skill: str, skill_file: str) -> Bundled:
                 Confidence.FIRM,
                 1,
                 f"{excerpt(package)} is a package of {holds} without code, but this copy "
-                f"has {excerpt(file.name)}",
+                f"has {excerpt(name)}",
                 excerpt(package),
             )
             found.hits.append((path, hit))
         if suffix in _PROGRAMS:
             continue
-        text, problem = read_text(file)
+        text, problem = tree.read(path)
         if text is not None:
             found.hits += [(path, hit) for hit in packed_hits(text, Lines(text))]
         elif problem is not None:
             large += 1
     if large:
         found.warnings.append(
-            f"{shown}: {large} code file(s) were not checked: unreadable or larger than "
+            f"{folder}: {large} code file(s) were not checked: unreadable or larger than "
             f"{MAX_FILE_BYTES // (1024 * 1024)} MiB"
         )
     brought = [name for name in unlisted if name in with_code]

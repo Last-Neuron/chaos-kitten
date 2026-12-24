@@ -1819,6 +1819,8 @@ threshold.
 Other commands:
 
 - `chaos-kitten profiles validate` exits `2` when any profile has issues.
+- `chaos-kitten audit` exits `0`, `1` or `2`. `fetch-audit` also exits `3` when
+  something could not be downloaded or was not checked.
 - `chaos-kitten doctor` exits `0` unless the core install is broken (`2`).
   Missing optional extras are reported but do not fail it.
 - `chaos-kitten diff` exits `1` with `--fail-on-breaking-security` when the new
@@ -1861,7 +1863,7 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "id": "Scan id.",
             "name": "Optional scan name.",
-            "kind": "`scan`, or `audit` for a report of `chaos-kitten audit`, where `stats.endpoints` counts files.",
+            "kind": "`scan`, or `audit` for a report of `chaos-kitten audit` or `fetch-audit`, where `stats.endpoints` counts files.",
             "status": "Final status, see `ScanStatus`.",
             "target": "Base URL that was scanned.",
             "spec_source": "Path or URL of the spec, if one was used.",
@@ -1969,7 +1971,7 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
             "payload": "The payload that triggered the finding, if any.",
             "source": (
                 "File and line, see `SourceLocation`. Only findings of "
-                "`chaos-kitten audit` have one."
+                "`chaos-kitten audit` and `fetch-audit` have one."
             ),
             "evidence": "Proof, see `Evidence`.",
             "remediation": "How to fix it.",
@@ -1993,7 +1995,10 @@ REPORT_MODELS: dict[str, tuple[str, dict[str, str]]] = {
     "SourceLocation": (
         "The line of a file a finding is about.",
         {
-            "file": "Path, relative to the directory the command ran in when inside it.",
+            "file": (
+                "Path, relative to the directory the command ran in when inside it. "
+                "The web address with `fetch-audit`."
+            ),
             "line": "Line number, from 1.",
         },
     ),
