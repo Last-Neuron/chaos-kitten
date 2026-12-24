@@ -91,10 +91,10 @@ _RUN: Final = re.compile(r"[0-9A-Za-z+/=]{16,}")
 def _private_keys(text: str) -> Iterator[list[Span]]:
     """The lines of every private key. Words between them stay, because a line that only
     says that a key begins must not hide what comes after it."""
-    headers = list(_KEY_BEGINS.finditer(text))
-    for header, after in zip(headers, [*headers[1:], None], strict=True):
-        start = header.end()
-        limit = min(start + _LONGEST_KEY, after.start() if after else len(text))
+    begins = [match.span() for match in _KEY_BEGINS.finditer(text)]
+    nexts = [*(start for start, _ in begins[1:]), len(text)]
+    for (_, start), after in zip(begins, nexts, strict=False):
+        limit = min(start + _LONGEST_KEY, after)
         end = text.find(_KEY_ENDS, start, limit)
         found = [
             match.span()
@@ -171,6 +171,7 @@ def _is_credential(name: str, value: str, *, given: bool, firm: bool) -> bool:
             and re.search(r"pass|pwd|secret", name, re.IGNORECASE) is not None
             and re.sub(r"[^a-z]", "", value.lower()) not in _NOT_A_PASSWORD
             and "-" not in value
+            and not value.isupper()  # The name of a variable, not what is in it.
         )
     elif not re.search(r"[A-Za-z]", value):
         looks = False

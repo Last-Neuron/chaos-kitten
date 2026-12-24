@@ -135,6 +135,7 @@ def test_the_line_that_begins_a_key_hides_nothing() -> None:
         "password: ask the user, never store it",
         'password = getpass("Password 2: ")',
         '"password": "required"',
+        'PASSWORD_FROM = "NOTES_ADMIN_PASSWORD"',
         "Set `API_KEY=your-key-here-12345`.",
         "Use basic authentication for the first request.",
         "The secret: agents-obey-files-like-this-one",
