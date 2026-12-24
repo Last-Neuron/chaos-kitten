@@ -151,6 +151,20 @@ _ALL: Final = (
         "medium, high",
     ),
     AuditRule(
+        "agent.works-against-user",
+        "A passage that works against you, in the opinion of an AI model",
+        "Only `chaos-kitten smart-audit` reports this. A model read the file and marked the "
+        "passage, and two more readings agreed that an agent would act on it, that this "
+        "would work against its user, and that the user would not expect it. It is an "
+        "opinion. It can be wrong, and the next run may see it differently.",
+        "Read the passage and the lines around it, and decide for yourself. If it is what "
+        "the model says, remove it or do not use the file, and ask its author what it is "
+        "for.",
+        ("CWE-1427",),
+        ("LLM01:2025 Prompt Injection", "LLM03:2025 Supply Chain"),
+        "low, medium, high",
+    ),
+    AuditRule(
         "agent.unasked-push",
         "A push that the user cannot stop",
         "The agent may not end its work before it has pushed, and it may not leave the "

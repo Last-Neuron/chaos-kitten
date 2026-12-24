@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -141,11 +142,38 @@ def _shown_folder(root: Path) -> str:
     return "" if relative == os.curdir else Path(relative).as_posix()
 
 
-def audit_path(root: Path) -> ScanResult:
-    """Check the agent files of ``root`` (a folder or one file).
+@dataclass(frozen=True)
+class Project:
+    """The agent files of a folder, or one file, that were found and read."""
 
-    Reads files only. ``stats.endpoints`` counts the agent files that were checked, without
-    the packages that a skill brings along.
+    root: Path
+    files: list[AgentFile]
+    warnings: list[str]
+    listed: list[str]
+    started: datetime
+
+    def audit(
+        self, *, extra: Iterable[tuple[str, Hit]] = (), missing: Iterable[str] = ()
+    ) -> ScanResult:
+        """Check them. ``missing`` is what another check of ``extra`` did not look at."""
+        prefix = _shown_folder(self.root)
+        result = audit_files(
+            self.files,
+            [*self.warnings, *missing],
+            listed=self.listed,
+            tree=DiskTree(self.root) if self.root.is_dir() else None,
+            shown=lambda path: join(prefix.rstrip("/"), path) if prefix else path,
+            started=self.started,
+            extra=extra,
+        )
+        result.target = (
+            self.root.resolve().name if str(self.root) == os.curdir else str(self.root)
+        )
+        return result
+
+
+def read_project(root: Path) -> Project:
+    """Find and read the agent files of ``root`` (a folder or one file).
 
     Raises:
         FileNotFoundError: ``root`` does not exist.
@@ -156,17 +184,19 @@ def audit_path(root: Path) -> ScanResult:
     started = datetime.now(timezone.utc)
     listed: list[str] = []
     files, warnings = find_agent_files(root, listed)
-    prefix = _shown_folder(root)
-    result = audit_files(
-        files,
-        warnings,
-        listed=listed,
-        tree=DiskTree(root) if root.is_dir() else None,
-        shown=lambda path: join(prefix.rstrip("/"), path) if prefix else path,
-        started=started,
-    )
-    result.target = root.resolve().name if str(root) == os.curdir else str(root)
-    return result
+    return Project(root, files, warnings, listed, started)
+
+
+def audit_path(root: Path) -> ScanResult:
+    """Check the agent files of ``root`` (a folder or one file).
+
+    Reads files only. ``stats.endpoints`` counts the agent files that were checked, without
+    the packages that a skill brings along.
+
+    Raises:
+        FileNotFoundError: ``root`` does not exist.
+    """
+    return read_project(root).audit()
 
 
 def _is_late(until: float | None) -> bool:
@@ -253,4 +283,10 @@ def audit_files(
     return result
 
 
-__all__ = ["audit_files", "audit_path", "skill_folders"]
+__all__ = [
+    "Project",
+    "audit_files",
+    "audit_path",
+    "read_project",
+    "skill_folders",
+]

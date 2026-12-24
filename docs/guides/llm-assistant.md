@@ -15,6 +15,10 @@ are deterministic code. The optional assistant adds three things on top:
 | Payload suggestions | `llm.augment_planning` | Suggests up to five extra payloads per injection point, tailored to the parameter. |
 | Triage | `llm.triage_findings` | Reviews each finding's evidence. It may lower the confidence of a likely false positive and improve the description and remediation. |
 
+This page is about scans. To have a model read skills, `AGENTS.md` and other agent files, see
+[`chaos-kitten smart-audit`](agent-files.md#let-a-model-read-the-files), which also works with
+the Claude Code on your computer.
+
 ## Set it up
 
 Install the `ai` extra and set an API key:

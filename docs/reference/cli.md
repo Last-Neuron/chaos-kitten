@@ -145,6 +145,35 @@ chaos-kitten fetch-audit [OPTIONS] URL
 | `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
 | `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
 
+## `chaos-kitten smart-audit`
+
+The audit, plus an AI model that reads the files for what no pattern can see.
+
+```bash
+chaos-kitten smart-audit [OPTIONS] [PATH]
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `PATH` | no | Project folder, or one file such as a downloaded SKILL.md. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--with` | `claude-code` \| `anthropic` \| `openai` \| `ollama` |   | Who reads: the Claude Code on this computer, a model of Anthropic or OpenAI with your API key, or a local Ollama. Default: Claude Code if it is installed, else the key that is set. |
+| `--model` | text |   | Default: the one set in Claude Code, or the provider's default. |
+| `--yes`, `-y` | flag |   | Send without asking. Needs --with. For scripts and CI. |
+| `--dry-run` | flag |   | Show what would be sent, and send nothing. |
+| `--show-text` | flag |   | With --dry-run: print the text of the requests. |
+| `--max-requests` | integer (min 3, max 3000) | `60` | Never send more than this. One request holds about 48,000 characters. |
+| `--parallel` | integer (min 1, max 8) | `2` | Requests at the same time. 1 saves memory. |
+| `--format`, `-f` | text, repeatable |   | Also write reports: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: none. |
+| `--output`, `-o` | path | `chaos-kitten-reports` | Report directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--min-confidence` | `tentative` \| `firm` \| `certain` | `tentative` | Drop findings below this confidence. |
+| `--quiet`, `-q` | flag |   | One summary line. For CI. |
+| `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
+| `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
+
 ## `chaos-kitten report`
 
 Render a past scan again, in any report format, without rescanning.

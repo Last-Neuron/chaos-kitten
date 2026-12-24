@@ -19,7 +19,12 @@ import logging
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
-from chaos_kitten.llm.base import OutputSchema, ProviderError, parse_json_object
+from chaos_kitten.llm.base import (
+    OutputSchema,
+    ProviderError,
+    Usage,
+    parse_json_object,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from openai import AsyncOpenAI
@@ -78,6 +83,7 @@ class OpenAIProvider:
         self.temperature = temperature
         self.reasoning_effort = reasoning_effort
         self.max_tokens = max_tokens
+        self.usage = Usage()
         if flavor == "ollama":
             base_url = normalize_ollama_base_url(base_url)
             api_key = api_key or "ollama"
@@ -164,6 +170,10 @@ class OpenAIProvider:
             ) from exc
         except openai.OpenAIError as exc:
             raise ProviderError(f"{label} error ({type(exc).__name__})") from exc
+        used = getattr(response, "usage", None)
+        self.usage.add(
+            getattr(used, "prompt_tokens", 0), getattr(used, "completion_tokens", 0)
+        )
         return _extract_json(response)
 
 

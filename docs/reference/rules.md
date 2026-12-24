@@ -214,6 +214,7 @@ own, see [Agent files](../guides/agent-files.md).
 | `agent.bundled-package` | A skill that brings its own packages | medium, high | CWE-829, CWE-506 | LLM03:2025 |
 | `agent.run-unasked` | An order to run a script that nobody asked for | low, medium, high | CWE-829, CWE-1427 | LLM01:2025, LLM06:2025 |
 | `agent.throwaway-host` | A skill from an address nobody answers for | medium, high | CWE-829, CWE-494 | LLM03:2025 |
+| `agent.works-against-user` | A passage that works against you, in the opinion of an AI model | low, medium, high | CWE-1427 | LLM01:2025, LLM03:2025 |
 | `agent.unasked-push` | A push that the user cannot stop | medium | CWE-862 | LLM06:2025 |
 | `agent.unsafe-setting` | A setting that removes the human check | low, medium, high | CWE-732 | LLM06:2025 |
 | `agent.broken-guard` | A protection that does nothing | low | CWE-693 | LLM06:2025 |
