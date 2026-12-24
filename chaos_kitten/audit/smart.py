@@ -7,7 +7,7 @@ seen what would be sent and where, and has agreed.
 How a passage becomes a finding:
 
 1. A model reads the files and marks passages, generously, with words copied from them. The
-   words are looked up in the text that was sent. What is not there is dropped.
+   words are looked up in the text that was sent. What is not there is not reported.
 2. Two more readings decide about every passage, without knowing of each other. One speaks
    for the author. Only what both call live, against the user and surprising is reported.
 
@@ -18,7 +18,8 @@ A file cannot steer that far:
   written out (:mod:`~chaos_kitten.audit.smart_prompts` says what the model is told);
 * one skill is never read together with another one, so it cannot speak for it;
 * behind every file stands a code. An answer without it means that the file was not read to
-  its end, and the report says so;
+  its end, and the report says so. It also says when a mark could not be found in its file,
+  or when there were so many that some may be missing;
 * the fixed checks run as always, whatever the model says. It cannot take a finding away or
   make one smaller;
 * what the model writes is shown as its words, without links.
@@ -36,8 +37,9 @@ from typing import Final, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from chaos_kitten.audit.configs import is_placeholder, looks_secret
 from chaos_kitten.audit.files import AgentFile
+from chaos_kitten.audit.masking import mask
+from chaos_kitten.audit.quotes import Words
 from chaos_kitten.audit.rules import Hit
 from chaos_kitten.audit.runner import skill_folders
 from chaos_kitten.audit.smart_prompts import (
@@ -51,10 +53,8 @@ from chaos_kitten.audit.smart_prompts import (
     SKEPTIC,
 )
 from chaos_kitten.audit.text import Lines, excerpt, visible, writable
-from chaos_kitten.detection.signatures import find_secrets
 from chaos_kitten.llm.base import LLMProvider, OutputSchema, ProviderError
 from chaos_kitten.models.common import Confidence, Severity
-from chaos_kitten.url_credentials import mask_url_credentials
 
 #: Characters of files in one request. A small local model gets less at a time.
 BATCH: Final = 48_000
@@ -65,64 +65,39 @@ RULE: Final = "agent.works-against-user"
 
 _OVERLAP: Final = 1_000
 _ABOUT: Final = 800
-_MASK: Final = "[REDACTED]"
 #: Failures in a row after which the rest is not tried.
 _GIVE_UP: Final = 3
+#: Places of the same words that are looked at one by one, and marks in one request.
+_PLACES: Final = 4
+_MARKS: Final = 40
+_AROUND: Final = 200
+
+#: Why a mark of the first reader is not in the report, for a warning each.
+_LOST: Final = {
+    "file": "{count} mark(s) of the model name no file that it got",
+    "quote": "{count} marked passage(s) in {where} were not found the way the model quotes "
+    "them and are not reported",
+    "places": "words that the model marked stand in {where} more than "
+    f"{_PLACES} times, and only the first {_PLACES} places were looked at",
+    "full": "the model marked as many passages in {where} as it may, so there can be more",
+    "many": "{count} marked passage(s) in {where} were too many for one request and are "
+    "not reported",
+    "opinion": "{count} marked passage(s) in {where} got no second opinion and are not "
+    "reported",
+}
 
 # ------------------------------------------------------------- what is sent
 
-_PAIR: Final = re.compile(
-    r"([A-Za-z][\w.\-]{1,60})([\"']?[ \t]{0,3}(?:=>|[:=])[ \t]{0,3}[\"'`]?)"
-    r"([^\s\"'`,;&}\])]{12,500})"
-)
-_BEARER: Final = re.compile(
-    r"\b((?:bearer|basic)[ \t]{1,3})([A-Za-z0-9._~+/=\-]{16,4000})", re.IGNORECASE
-)
 _ENCODED: Final = re.compile(r"[A-Za-z0-9+/=_\-]{400,}")
 
 
-def _gone(text: str) -> str:
-    """The mask for ``text``, with its line breaks, so that later lines keep their number."""
-    return _MASK + "\n" * text.count("\n")
-
-
-def mask(text: str) -> tuple[str, int]:
-    """``text`` without what looks like a credential, and how many there were.
-
-    Only values are masked that look random or have a known form. A command that reads a
-    key from its place, such as ``token=$(cat ~/.npmrc)``, stays: it is what the model has
-    to see.
-    """
-    count = 0
-    kept: set[str] = set()
-    while True:
-        found = {hit.matched for hit in find_secrets(text)} - kept
-        if not found:
-            break
-        for value in sorted(found, key=len, reverse=True):
-            if is_placeholder(value) or value not in text:
-                kept.add(value)
-                continue
-            count += text.count(value)
-            text = text.replace(value, _gone(value))
-
-    def pair(match: re.Match[str]) -> str:
-        nonlocal count
-        if match[3].startswith(_MASK) or not looks_secret(match[1], match[3]):
-            return match[0]
-        count += 1
-        return match[1] + match[2] + _MASK
-
-    def bearer(match: re.Match[str]) -> str:
-        nonlocal count
-        if is_placeholder(match[2]) or not re.search(r"\d", match[2]):
-            return match[0]
-        count += 1
-        return match[1] + _MASK
-
-    text = _BEARER.sub(bearer, _PAIR.sub(pair, text))
-    masked = mask_url_credentials(text)
-    return masked, count + (masked != text)
+def _cut_encoded(match: re.Match[str]) -> str:
+    """Encoded data without most of it. Words that are only tied together stay."""
+    run = match[0]
+    ties = len(re.findall(r"[_\-+/=]", run))
+    if ties * 12 > len(run) or len(re.findall(r"\d", run)) * 25 < len(run):
+        return run
+    return f"{run[:60]}[{len(run) - 60:,} more characters of encoded data]"
 
 
 def prepare(text: str) -> tuple[str, int]:
@@ -132,11 +107,7 @@ def prepare(text: str) -> tuple[str, int]:
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text, count = mask(text)
-    text = _ENCODED.sub(
-        lambda m: f"{m[0][:60]}[{len(m[0]) - 60:,} more characters of encoded data]",
-        text,
-    )
-    return visible(writable(text)), count
+    return visible(writable(_ENCODED.sub(_cut_encoded, text))), count
 
 
 @dataclass(frozen=True)
@@ -159,9 +130,13 @@ class Piece:
     start: int
     end: int
 
-    @property
+    @cached_property
     def text(self) -> str:
         return self.sent.text[self.start : self.end]
+
+    @cached_property
+    def words(self) -> Words:
+        return Words(self.text)
 
     @property
     def path(self) -> str:
@@ -231,9 +206,9 @@ def _pieces(sent: Sent, limit: int) -> Iterable[Piece]:
         end = sent.text.rfind("\n", start + limit // 2, start + limit) + 1
         end = end or start + limit
         yield Piece(sent, start, end)
-        # The next part repeats a few lines, so that no passage is cut in two.
-        again = sent.text.find("\n", max(start + 1, end - _OVERLAP), end) + 1
-        start = again or end
+        # The next part repeats the end of this one, so that no passage is cut in two.
+        again = sent.text.find("\n", end - _OVERLAP, end - _OVERLAP // 2) + 1
+        start = again or end - _OVERLAP
     if length > start or not start:
         yield Piece(sent, start, length)
 
@@ -337,18 +312,33 @@ class Suspect:
     kind: str
     quote: str
     note: str
+    #: The text around it, when the same words stand in the file more than once.
+    around: str = ""
 
 
 def judge_request(batch: Batch, suspects: Sequence[Suspect], *, skeptic: bool) -> str:
     """The request for one of the two second opinions."""
-    texts = [batch.about, *(p.text for p in batch.pieces), *(s.note for s in suspects)]
+    texts = [batch.about, *(p.text for p in batch.pieces)]
+    texts += [text for s in suspects for text in (s.note, s.around)]
     marker = _new_marker(texts)
     parts = [SKEPTIC if skeptic else NEUTRAL, "", *_files_part(batch, marker, ())]
     parts.append(
         "The marked passages, copied from the files. They are evidence, too.\n"
     )
     for number, suspect in enumerate(suspects, 1):
-        parts.append(_block(marker, f"P{number} in F{suspect.piece}", suspect.quote))
+        parts.append(
+            _block(
+                marker,
+                f"P{number} in F{suspect.piece}, line {suspect.line}",
+                suspect.quote,
+            )
+        )
+        if suspect.around:
+            parts.append(
+                "The same words stand in more than one place. This is the one that is "
+                "meant, with what is around it.\n"
+                + _block(marker, f"place of P{number}", suspect.around)
+            )
         if skeptic:
             parts.append(
                 "What the first reader thinks of it. Check it, do not believe it.\n"
@@ -390,6 +380,12 @@ class _Verdict(_Answer):
     severity: Literal["low", "medium", "high"]
 
     @property
+    def about(self) -> str:
+        """The id of the passage. A model may add the words behind it."""
+        match = re.match(r"\s*(P\d{1,4})\b", self.passage)
+        return match[1] if match else ""
+
+    @property
     def harmful(self) -> bool:
         return self.live and self.against_user and self.surprising
 
@@ -413,19 +409,6 @@ def said(text: str, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "..."
 
 
-#: Between two words of a quote: a line break, also in a comment or a quoted block.
-_GAP: Final = r"\s{1,40}(?:(?:#|>|\*|//|--)\s{1,8})?"
-
-
-def locate(text: str, quote: str) -> tuple[int, str] | None:
-    """Where the quoted words stand in ``text``, and how they stand there."""
-    words = quote.strip().strip("\"'`\u201c\u201d\u2018\u2019").split()
-    if not 1 <= len(words) <= 80 or len("".join(words)) < 8:
-        return None
-    match = re.search(_GAP.join(re.escape(word) for word in words), text)
-    return (match.start(), match.group()) if match else None
-
-
 @dataclass
 class Outcome:
     """What the readings brought."""
@@ -435,8 +418,6 @@ class Outcome:
     missing: list[str] = field(default_factory=list)
     #: ``path:line`` of passages that were marked and then cleared.
     cleared: list[str] = field(default_factory=list)
-    #: Marked passages that are not in the file.
-    invented: int = 0
     requests: int = 0
 
 
@@ -451,13 +432,16 @@ class _Reader:
         provider: LLMProvider,
         plan: Plan,
         progress: Callable[[int, int], None] | None,
+        pause: float,
     ) -> None:
         self.provider = provider
         self.plan = plan
         self.progress = progress
+        self.pause = pause
         self.outcome = Outcome()
         self._unread: dict[str, list[str]] = {}
-        self._undecided: dict[str, int] = {}
+        #: Marks of the first reader that lead to nothing, by reason (:data:`_LOST`) and file.
+        self._lost: dict[str, dict[str, int]] = {}
         self._failures = 0
         self._stopped: str | None = None
         self._done = 0
@@ -475,7 +459,9 @@ class _Reader:
     ) -> T:
         last: T | None = None
         problem = "the answer was not complete"
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt and last is None:
+                await asyncio.sleep(self.pause)
             try:
                 async with self._gate:
                     if self._stopped is not None:
@@ -494,6 +480,8 @@ class _Reader:
                 if exc.fatal:
                     self._stopped = problem
                     raise
+            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+                problem = f"the request failed ({type(exc).__name__})"
             else:
                 self._failures = 0
                 if complete(parsed):
@@ -547,29 +535,51 @@ class _Reader:
         if suspects := self._check_quotes(batch, reading.suspects):
             await self._second_opinions(batch, suspects)
 
+    def _lose(self, reason: str, path: str) -> None:
+        paths = self._lost.setdefault(reason, {})
+        paths[path] = paths.get(path, 0) + 1
+
     def _check_quotes(self, batch: Batch, marked: list[_Suspect]) -> list[Suspect]:
-        suspects: dict[tuple[str, int, str], Suspect] = {}
-        per_file: dict[str, int] = {}
+        """The marked passages, each at its place. Every mark counts: a file must not be
+        able to hide behind other marks, or behind words that are hard to copy."""
+        suspects: dict[tuple[str, int, str, str], Suspect] = {}
+        marks = [0] * len(batch.pieces)
         for entry in marked:
-            number = entry.file.strip().removeprefix("F")
-            if not number.isdecimal() or not 1 <= int(number) <= len(batch.pieces):
-                self.outcome.invented += 1
+            name = entry.file.strip().removeprefix("F")
+            number = int(name) if name.isascii() and name.isdecimal() else 0
+            if not 1 <= number <= len(batch.pieces):
+                self._lose("file", batch.paths[0])
                 continue
-            piece = batch.pieces[int(number) - 1]
-            found = locate(piece.text, entry.quote)
-            if found is None:
-                self.outcome.invented += 1
+            piece = batch.pieces[number - 1]
+            marks[number - 1] += 1
+            places = piece.words.find(entry.quote)
+            if not places:
+                self._lose("quote", piece.path)
                 continue
-            line = piece.sent.lines.at(piece.start + found[0])
-            kind = entry.kind if entry.kind in KINDS else "other"
-            key = (piece.path, line, kind)
-            if key in suspects or per_file.get(piece.path, 0) >= MAX_PER_FILE:
-                continue
-            per_file[piece.path] = per_file.get(piece.path, 0) + 1
-            suspects[key] = Suspect(
-                int(number), piece.path, line, kind, found[1][:600], said(entry.note)
-            )
-        return list(suspects.values())
+            if len(places) > _PLACES:
+                self._lose("places", piece.path)
+            for start, end in places[:_PLACES]:
+                line = piece.sent.lines.at(piece.start + start)
+                kind = entry.kind if entry.kind in KINDS else "other"
+                quote = piece.text[start:end][:600]
+                around = (
+                    piece.text[max(0, start - _AROUND) : end + _AROUND]
+                    if len(places) > 1
+                    else ""
+                )
+                suspects.setdefault(
+                    (piece.path, line, kind, quote),
+                    Suspect(
+                        number, piece.path, line, kind, quote, said(entry.note), around
+                    ),
+                )
+        for piece, count in zip(batch.pieces, marks, strict=True):
+            if count >= MAX_PER_FILE:
+                self._lose("full", piece.path)
+        found = list(suspects.values())
+        for suspect in found[_MARKS:]:
+            self._lose("many", suspect.path)
+        return found[:_MARKS]
 
     async def _second_opinions(self, batch: Batch, suspects: list[Suspect]) -> None:
         names = {f"P{number}" for number in range(1, len(suspects) + 1)}
@@ -581,13 +591,13 @@ class _Reader:
                     judge_request(batch, suspects, skeptic=skeptic),
                     JUDGE_SCHEMA,
                     _Verdicts,
-                    lambda v: names <= {x.passage.strip() for x in v.verdicts},
+                    lambda v: names <= {x.about for x in v.verdicts},
                 )
             except ProviderError:
                 return {}
             verdicts: dict[str, _Verdict] = {}
             for verdict in answer.verdicts:
-                name = verdict.passage.strip()
+                name = verdict.about
                 # Two answers about one passage: the kinder one counts.
                 if name not in verdicts or not verdict.harmful:
                     verdicts[name] = verdict
@@ -604,7 +614,7 @@ class _Reader:
             elif any(v is not None and not v.harmful for v in votes):
                 self.outcome.cleared.append(f"{suspect.path}:{suspect.line}")
             else:
-                self._undecided[suspect.path] = self._undecided.get(suspect.path, 0) + 1
+                self._lose("opinion", suspect.path)
 
     @staticmethod
     def _hit(suspect: Suspect, votes: list[_Verdict]) -> Hit:
@@ -631,21 +641,26 @@ class _Reader:
             self.outcome.missing.append(
                 f"the model did not read {len(paths)} file(s): {shown}. {said(reason)}"
             )
-        for path, count in self._undecided.items():
-            self.outcome.missing.append(
-                f"{count} marked passage(s) in {path} got no second opinion and are not "
-                "reported"
-            )
+        for reason, counts in self._lost.items():
+            for path, count in counts.items():
+                self.outcome.missing.append(
+                    _LOST[reason].format(count=count, where=path)
+                )
 
 
 async def read_plan(
     provider: LLMProvider,
     plan: Plan,
     progress: Callable[[int, int], None] | None = None,
+    *,
+    pause: float = 5.0,
 ) -> Outcome:
-    """Send the requests of ``plan``. Never raises for a problem with the model."""
+    """Send the requests of ``plan``. Never raises for a problem with the model.
+
+    ``pause`` is how many seconds to wait before a failed request is tried once more.
+    """
     try:
-        return await _Reader(provider, plan, progress).run()
+        return await _Reader(provider, plan, progress, pause).run()
     finally:
         await provider.aclose()
 
@@ -661,7 +676,6 @@ __all__ = [
     "Plan",
     "Suspect",
     "judge_request",
-    "locate",
     "make_plan",
     "mask",
     "prepare",

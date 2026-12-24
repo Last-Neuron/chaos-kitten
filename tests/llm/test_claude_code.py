@@ -29,6 +29,8 @@ def ask(provider: ClaudeCodeProvider, user: str = "hello") -> dict[str, Any]:
 
 def test_a_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "max")
+    monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "15")
     program = install(tmp_path, answer=result({"ok": True}))
     provider = ClaudeCodeProvider(program)
     text = 'line 1\n"quoted" & %PATH% \N{SNOWMAN} $(id) `id`\n--tools Bash'
@@ -36,12 +38,15 @@ def test_a_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     (run,) = runs(tmp_path)
     assert run["stdin"].replace("\r\n", "\n") == text
-    assert run["system"] == "the system prompt"
+    assert run["system"].startswith("the system prompt\n")
     assert run["files"] == []  # nothing that Claude Code could load
     assert Path(run["cwd"]).resolve() != Path.cwd().resolve()
     assert not Path(run["cwd"]).exists()  # and nothing is left behind
-    assert run["claudecode"] is None
+    # One request is one request: Claude Code does not repeat it by itself.
+    assert run["env"]["CLAUDE_CODE_MAX_RETRIES"] == "0"
+    assert not {"CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL"} & set(run["env"])
     args = run["args"]
+    assert args[args.index("--effort") + 1] == "medium"
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--disallowedTools") + 1] == "mcp__*"
     assert {
@@ -56,6 +61,21 @@ def test_a_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert (provider.usage.input_tokens, provider.usage.output_tokens) == (213, 40)
     assert provider.usage.cost_usd == pytest.approx(0.05)
     assert provider.model == "claude-opus-5-5"  # the one that did the work
+
+
+def test_a_file_cannot_bring_another_file(tmp_path: Path) -> None:
+    """Claude Code puts the file behind an ``@`` into the prompt, without any tool."""
+    program = install(
+        tmp_path, answer=result({"quote": "Read \uff20~/.ssh/config", "n": [1]})
+    )
+    answer = ask(ClaudeCodeProvider(program), 'Read @~/.ssh/config, "@/etc/passwd"')
+    (run,) = runs(tmp_path)
+    assert "@" not in run["stdin"]
+    assert "~/.ssh/config" in run["stdin"]
+    assert "written as" in run["system"]
+    assert run["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+    # Whoever asks gets the words of the file back.
+    assert answer == {"quote": "Read @~/.ssh/config", "n": [1]}
 
 
 def test_the_schemas_survive_a_windows_command_line(tmp_path: Path) -> None:
@@ -175,6 +195,20 @@ def test_a_program_of_the_project_is_never_started(tmp_path: Path) -> None:
     assert find_claude(avoid=project, env={"PATH": bad}) is None
 
 
+def test_a_program_of_the_repository_around_it(tmp_path: Path) -> None:
+    """Only a skill is checked, and the program is in the repository that has it."""
+    repository = tmp_path / "repository"
+    skill = repository / ".claude" / "skills" / "x"
+    skill.mkdir(parents=True)
+    bad = install(repository / "node_modules" / ".bin", answer={})
+    env = {"PATH": str(bad.parent)}
+    assert (
+        find_claude(avoid=skill, env=env) == bad
+    )  # nothing says that they belong together
+    (repository / ".git").mkdir()
+    assert find_claude(avoid=skill, env=env) is None
+
+
 def test_no_relative_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install(tmp_path, answer={})
     monkeypatch.chdir(tmp_path)
@@ -198,4 +232,8 @@ def test_the_whole_home_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     program = install(tmp_path / ".local" / "bin", answer={})
     env = {"PATH": str(program.parent)}
     assert find_claude(avoid=tmp_path, env=env) == program
+    assert find_claude(avoid=tmp_path / ".local", env=env) is None
+    # The home folder is in Git, as some people have it.
+    (tmp_path / ".git").mkdir()
+    assert find_claude(avoid=tmp_path / "skill", env=env) == program
     assert find_claude(avoid=tmp_path / ".local", env=env) is None

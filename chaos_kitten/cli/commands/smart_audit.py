@@ -144,7 +144,8 @@ def _with_key(kind: ReadWith, model: str | None, env: Mapping[str, str]) -> Read
         company = {"anthropic": "Anthropic", "openai": "OpenAI"}[kind.value]
         goes_to = f"{_host(address)} ({variable})" if address else company
     try:
-        provider = build_provider(found, config, effort="medium")
+        # A failed request is repeated by whoever counts the requests, not by the client.
+        provider = build_provider(found, config, effort="medium", max_retries=0)
     except ImportError as exc:
         raise UsageError(
             "no model to read with: a package could not be imported",
@@ -218,8 +219,19 @@ def estimate(plan: Plan, reader: Reader) -> str:
     )
 
 
-def show_plan(state: CliState, plan: Plan, reader: Reader, *, all_files: bool) -> None:
-    """Print what would be sent, where, and what it may cost (on stderr)."""
+def show_plan(
+    state: CliState,
+    plan: Plan,
+    reader: Reader,
+    place: Path,
+    data: int = 0,
+    *,
+    all_files: bool,
+) -> None:
+    """Print what would be sent, where, and what it may cost (on stderr).
+
+    ``place`` is where the files are, and ``data`` how many of them are no text.
+    """
 
     def line(label: str, text: str) -> None:
         state.err.print(
@@ -237,11 +249,13 @@ def show_plan(state: CliState, plan: Plan, reader: Reader, *, all_files: bool) -
         line("", f"{path}  ({size:,} characters)")
     if len(files) > len(shown):
         line("", f"and {len(files) - len(shown)} more (--dry-run lists all)")
+    line("from", str(place))
     line("to", reader.goes_to + model)
     line(
         "sent",
         "the text of these files and their paths. Masked: "
-        f"{plan.masked} value(s) that look like credentials",
+        f"{plan.masked} value(s) that look like credentials"
+        + (f". Not sent: {data} picture(s) and other data" if data else ""),
     )
     line(
         "requests",
@@ -260,11 +274,28 @@ def show_plan(state: CliState, plan: Plan, reader: Reader, *, all_files: bool) -
 
 def _show_text(state: CliState, plan: Plan) -> None:
     from chaos_kitten.audit.smart import read_request
-    from chaos_kitten.audit.smart_prompts import READ_SYSTEM
+    from chaos_kitten.audit.smart_prompts import (
+        JUDGE_SYSTEM,
+        NEUTRAL,
+        READ_SYSTEM,
+        SKEPTIC,
+    )
 
-    texts = [READ_SYSTEM, *(read_request(batch)[0] for batch in plan.batches)]
-    for number, text in enumerate(texts):
-        title = f"request {number}" if number else "sent with every reading"
+    texts = [("sent with every reading", READ_SYSTEM)]
+    texts += [
+        (f"reading {number}", read_request(batch)[0])
+        for number, batch in enumerate(plan.batches, 1)
+    ]
+    again = "The files of the reading, the marked passages, and a note on each of them."
+    texts += [
+        ("sent with every second opinion", JUDGE_SYSTEM),
+        ("one second opinion, if a passage is marked", f"{SKEPTIC}\n{again}"),
+        (
+            "the other one",
+            f"{NEUTRAL}\n{again.replace(', and a note on each of them', '')}",
+        ),
+    ]
+    for title, text in texts:
         state.out.print(Text(f"===== {title} ====="), soft_wrap=True)
         state.out.print(Text(clean(text)), soft_wrap=True)
 
@@ -317,11 +348,11 @@ def _tell_usage(state: CliState, reader: Reader, outcome: Outcome) -> None:
     if state.verbosity:
         for place in outcome.cleared:
             state.info(f"marked, then cleared: {place}")
-        if outcome.invented:
-            state.info(f"{outcome.invented} marked passage(s) are not in the files.")
 
 
-def _run(state: CliState, project: Project, plan: Plan, reader: Reader) -> ScanResult:
+def _run(
+    state: CliState, project: Project, plan: Plan, reader: Reader, not_read: list[str]
+) -> ScanResult:
     from chaos_kitten.audit.smart import RULE, read_plan
 
     def progress(done: int, total: int) -> None:
@@ -329,14 +360,15 @@ def _run(state: CliState, project: Project, plan: Plan, reader: Reader) -> ScanR
             state.info(f"read {done} of {total}")
 
     outcome = asyncio.run(read_plan(reader.provider, plan, progress))
-    result = project.audit(extra=outcome.hits, missing=outcome.missing)
+    missing = [*not_read, *outcome.missing]
+    result = project.audit(extra=outcome.hits, missing=missing)
     result.stats.requests_sent = outcome.requests
     for finding in result.findings:
         if finding.rule_id == RULE:
             finding.tags = [
                 "ai-opinion" if tag == "static" else tag for tag in finding.tags
             ]
-    if outcome.missing:
+    if missing:
         result.status = ScanStatus.INCOMPLETE
     _tell_usage(state, reader, outcome)
     return result
@@ -386,7 +418,8 @@ def smart_audit(
     show_text: Annotated[
         bool,
         typer.Option(
-            "--show-text", help="With --dry-run: print every word that would be sent."
+            "--show-text",
+            help="With --dry-run: print the text of the requests, word for word.",
         ),
     ] = False,
     max_requests: Annotated[
@@ -424,14 +457,22 @@ def smart_audit(
     """
     from chaos_kitten.audit.runner import read_project
     from chaos_kitten.audit.smart import BATCH, SMALL_BATCH, make_plan
+    from chaos_kitten.audit.smart_files import more_files, not_sent
 
     state = get_state(ctx)
 
     def run() -> ScanResult:
+        if path.is_symlink() and not path.is_dir():
+            # A project can bring a link named SKILL.md that leads to a private file.
+            raise UsageError(
+                f"{path} is a link to {path.resolve()}, so nothing was sent",
+                hint="Name that file itself if you want a model to read it.",
+            )
         project = read_project(path)
         reader = choose_reader(read_with, model, path if path.is_dir() else path.parent)
+        more, too_much, data = more_files(project)
         plan = make_plan(
-            project.files,
+            [*project.files, *more],
             limit=SMALL_BATCH if reader.kind is ReadWith.ollama else BATCH,
             max_requests=max_requests,
             parallel=parallel,
@@ -439,7 +480,7 @@ def smart_audit(
         if not plan.batches:
             state.info("There is no agent file to read, so nothing was sent.")
             return project.audit()
-        show_plan(state, plan, reader, all_files=dry_run)
+        show_plan(state, plan, reader, path.resolve(), len(data), all_files=dry_run)
         if dry_run:
             if show_text:
                 _show_text(state, plan)
@@ -447,7 +488,7 @@ def smart_audit(
             raise typer.Exit(0)
         if not _agreed(state, read_with, yes=yes):
             raise typer.Exit(0)
-        return _run(state, project, plan, reader)
+        return _run(state, project, plan, reader, not_sent(too_much))
 
     def run_or_say_why() -> ScanResult:
         try:

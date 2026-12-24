@@ -145,9 +145,13 @@ def is_placeholder(value: str) -> bool:
     return _PLACEHOLDER.search(value) is not None
 
 
+def is_credential_name(name: str) -> bool:
+    return _SECRET_NAME.search(_CAMEL.sub("_", name)) is not None
+
+
 def looks_secret(name: str, value: str) -> bool:
     """A value that is long and random enough, under a name that says credential."""
-    if not _SECRET_NAME.search(_CAMEL.sub("_", name)):
+    if not is_credential_name(name):
         return False
     value = _SCHEME.sub("", value.strip())
     return (

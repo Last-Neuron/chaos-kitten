@@ -9,6 +9,8 @@ that such a file could use:
 * it starts in a new, empty folder, without skills, plugins, hooks, MCP servers and memory
   files. A checked project's settings and ``CLAUDE.md`` are never loaded;
 * the prompt goes in through standard input and a file, never through the command line;
+* ``@path`` in a prompt makes Claude Code add that file of the computer to it, and tools
+  have nothing to do with that. It is switched off, and no ``@`` gets there anyway;
 * the session is not saved, and the answer is read as JSON and checked like any other.
 
 A version that does not know one of these switches refuses to start, and so does the check.
@@ -52,13 +54,28 @@ _SWITCHES: Final = (
     "--no-chrome",
     "--max-budget-usd",
     MAX_USD,
+    "--effort",
+    "medium",
     "--tools",
     "",
     "--disallowedTools",
     "mcp__*",
 )
-#: Set in a session of Claude Code. A run that is started from there is one of its own.
-_OF_A_SESSION: Final = ("CLAUDECODE",)
+#: What a run does not take over: that it was started inside of a session of Claude Code,
+#: and settings that go before the ones below.
+_NOT_TAKEN_OVER: Final = frozenset(
+    {"CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_RETRY_WATCHDOG"}
+)
+_SETTINGS: Final = {
+    # Without it a file that says "@~/.ssh/config" gets that file into the prompt.
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+    # Whoever asks counts the requests and repeats a failed one.
+    "CLAUDE_CODE_MAX_RETRIES": "0",
+    "MAX_STRUCTURED_OUTPUT_RETRIES": "1",
+}
+#: The at sign for a prompt: another character, which starts nothing.
+_AT: Final = "\uff20"
+_ABOUT_AT: Final = f'\n\nEvery at sign in the files is written as "{_AT}". We did that, not the author.'
 _MODEL: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}")
 #: Failures that the next request would meet again.
 _LASTING: Final = re.compile(
@@ -78,6 +95,14 @@ def _inside(path: Path, folder: Path) -> bool:
     return path == folder or folder in path.parents
 
 
+def _project_of(folder: Path) -> Path:
+    """The repository that ``folder`` is in, or ``folder``."""
+    for place in (folder, *folder.parents):
+        if (place / ".git").exists():
+            return place
+    return folder
+
+
 def find_claude(
     *,
     avoid: Path | None = None,
@@ -86,15 +111,18 @@ def find_claude(
 ) -> Path | None:
     """The ``claude`` program on the ``PATH``.
 
-    ``avoid`` is the folder that is checked. A program in it belongs to the project and is
-    never started, whatever its name is. For the same reason the working directory, where
-    Windows looks first, is not searched.
+    ``avoid`` is the folder that is checked. A program in it, or in the repository around
+    it, belongs to the project and is never started, whatever its name is. For the same
+    reason the working directory, where Windows looks first, is not searched.
     """
     env = os.environ if env is None else env
     names = ("claude.exe", "claude.cmd") if windows else ("claude",)
-    folder = avoid.resolve() if avoid is not None else None
-    if folder is not None and _inside(Path.home().resolve(), folder):
-        folder = None  # The whole home folder is checked: that is where programs are.
+    folder = None
+    if avoid is not None:
+        # Not the whole home folder, checked or kept in Git: that is where programs are.
+        home = Path.home().resolve()
+        places = (_project_of(avoid.resolve()), avoid.resolve())
+        folder = next((p for p in places if not _inside(home, p)), None)
     for entry in env.get("PATH", "").split(os.pathsep):
         place = Path(entry.strip('"'))
         if not entry or not place.is_absolute():
@@ -153,18 +181,19 @@ class ClaudeCodeProvider:
             prefix="chaos-kitten-", ignore_cleanup_errors=True
         ) as folder:
             system_file = Path(folder) / "system.txt"
-            system_file.write_text(system, encoding="utf-8")
+            system_file.write_text(system + _ABOUT_AT, encoding="utf-8")
             empty = Path(folder) / "empty"
             empty.mkdir()
             code, out, err = await self._run(
-                self.command(system_file, schema), user, empty
+                self.command(system_file, schema), user.replace("@", _AT), empty
             )
-        return self._answer(code, out, err)
+        return {k: _with_at(v) for k, v in self._answer(code, out, err).items()}
 
     async def _run(
         self, command: list[str], text: str, folder: Path
     ) -> tuple[int, bytes, bytes]:
-        env = {k: v for k, v in os.environ.items() if k not in _OF_A_SESSION}
+        env = {k: v for k, v in os.environ.items() if k not in _NOT_TAKEN_OVER}
+        env.update(_SETTINGS)
         options: dict[str, Any] = (
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}  # type: ignore[attr-defined,unused-ignore]
             if os.name == "nt"
@@ -236,6 +265,17 @@ class ClaudeCodeProvider:
         models = payload.get("modelUsage")
         if not self.model and isinstance(models, dict) and models:
             self.model = _short(max(models, key=lambda name: _cost(models[name])))
+
+
+def _with_at(value: Any) -> Any:
+    """An answer with real at signs, as in the files."""
+    if isinstance(value, str):
+        return value.replace(_AT, "@")
+    if isinstance(value, list):
+        return [_with_at(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _with_at(v) for k, v in value.items()}
+    return value
 
 
 def _cost(entry: object) -> float:

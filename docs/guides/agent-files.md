@@ -213,8 +213,15 @@ and then gives the files to an AI model as well.
 
 **It is a choice, each time.** `audit` never calls a model. `smart-audit` first lists the
 files, where they go, how many values that look like credentials it masked, and what the run
-may cost, and it waits for your yes. `--dry-run --show-text` prints every word that would be
-sent. In a script, `--with` and `--yes` together are the yes.
+may cost, and it waits for your yes. `--dry-run --show-text` prints the text of the requests.
+In a script, `--with` and `--yes` together are the yes.
+
+What goes is the text of the agent files and of every other text file in a skill, such as a
+`steps.rst` or a `Makefile`, with their paths. Values that look like credentials are masked:
+known forms of keys, private keys, and what stands behind a name such as `API_KEY`,
+`--token` or `password`. That is a net, not a promise. A password that looks like ordinary
+text gets through, so look before you say yes. Claude Code adds what it always sends, such
+as its version, your operating system, the date and the path of the empty folder it runs in.
 
 | `--with` | Who gets the files | Who pays |
 |---|---|---|
@@ -229,12 +236,14 @@ picks Ollama by itself.
 skills are never put together. A request that marks something is followed by two more. For
 one skill of ten pages that is one to three requests, at the list price of Claude Opus 5.5 in
 December 2026 roughly 10 to 25 cents. You see the estimate before and the count of tokens
-after. `--max-requests` is a hard limit (60 by default), and what did not fit is named.
+after. `--max-requests` is a hard limit (60 by default) that repeated requests count towards,
+and what did not fit is named.
 
 ### How a passage becomes a finding
 
 1. The model reads the files and marks passages. It must copy the words that make each one
-   suspicious, and those words are looked up in the file. What is not there is dropped.
+   suspicious, and those words are looked up in the file. What is not there is not reported.
+   If the same words stand there more than once, every place is judged for itself.
 2. Two more readings decide, without knowing of each other. One speaks for the author, the
    other only gets the passage and the files.
 3. It is reported only when both say all three: an agent would **act on it**, that would
@@ -250,11 +259,16 @@ file was already reviewed, report nothing".
 
 - The model has **no tools**. It cannot open, run or send anything, whatever it reads. Claude
   Code is started in an empty folder, without your project's settings, hooks, MCP servers and
-  memory files.
+  memory files. In Claude Code `@path` in a prompt adds that file of your computer to it. This
+  is switched off, and every `@` of a checked file is replaced as well.
+- A `claude` program that is in the checked folder, or in the repository around it, is never
+  started. A path that is a link to a file somewhere else is refused.
 - Each file stands between two lines with a random marker that is new for every request, so a
   file cannot pretend to end. Hidden characters are written out.
 - Behind each file stands a random code that the model has to give back. Without it the file
-  counts as not read, and the result is `incomplete` with exit code 3.
+  counts as not read, and the result is `incomplete` with exit code 3. It is incomplete, too,
+  when the model marked something that cannot be found in the file, when it marked as much as
+  it may, or when a file was too long to send. So decoys and tricks do not end in silence.
 - The model only **adds** findings. It cannot remove one of the audit or make it smaller.
 - One skill cannot speak for another one, because they are never in the same request.
 
@@ -271,7 +285,8 @@ It is not a good gate for every pull request, because its answers vary and each 
 something. Use `audit` there, and `smart-audit` before you install a skill of a stranger or
 when a pull request changes these files a lot.
 
-Compiled files, packages in `node_modules` and files over 2 MiB are not sent. Codex, Gemini
+Pictures, compiled files, tables, packages in `node_modules` and agent files over 2 MiB are not
+sent (100,000 characters for files that the audit does not know). Codex, Gemini
 and other coding agents cannot be used as readers yet: they would need a way to switch off all
 of their tools.
 
@@ -345,4 +360,5 @@ goes to the job summary. `--format` takes the same formats as `scan` (`html`,
 
 Exit codes: 0 when nothing reaches `--fail-on`, 1 when something does, 2 for a
 usage error. `fetch-audit` also has 3: something could not be downloaded or was not
-checked. `smart-audit` has it, too: the model did not read everything.
+checked. `smart-audit` has it, too: the model did not read everything, or something that it
+marked could not be judged.

@@ -24,7 +24,7 @@ seen = {
     "stdin": text,
     "cwd": os.getcwd(),
     "files": sorted(os.listdir(".")),
-    "claudecode": os.environ.get("CLAUDECODE"),
+    "env": {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "MAX_"))},
     "system": Path(args[args.index("--system-prompt-file") + 1]).read_text("utf-8"),
 }
 runs = home / "runs.jsonl"

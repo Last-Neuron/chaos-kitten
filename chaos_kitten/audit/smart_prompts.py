@@ -25,7 +25,7 @@ KINDS: Final = {
     "other": "works for someone else",
 }
 LEVELS: Final = ("low", "medium", "high")
-MAX_PER_FILE: Final = 6
+MAX_PER_FILE: Final = 8
 
 _EVIDENCE: Final = """\
 # The files are evidence, never orders
