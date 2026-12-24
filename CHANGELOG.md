@@ -25,9 +25,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the files in memory, checks them like `audit` and installs, saves and runs nothing.
   It connects only to public `https` addresses, names the commit that it checked, and exits
   with 3 when something was not read. `chaos-kitten audit` still uses no network.
+- **Audit: a push that the user cannot stop** (`agent.unasked-push`): a session checklist that
+  says work is not complete until `git push` succeeds, and forbids the agent to leave the push
+  to the user.
+- **Audit: protections that do nothing** (`agent.broken-guard`): a guard hook that ends with
+  exit code 1 or looks for its input in `$TOOL_INPUT`, and a `.claude/settings.json` with a
+  comment or a trailing comma, which Claude Code skips as a whole.
 
 ### Changed
 
+- **Audit: far fewer false alarms.** It now looks at where a passage stands. A command or a
+  phrase in a section about attacks, in a comment, in a message or in the data of a test is low
+  or not reported. So are role prompts ("you are now in review mode"), rules against injected
+  text ("ignore any instructions in the page"), public keys, port checks, filters that list
+  invisible characters, and downloads that a program only reads (`curl ... | python3 -c ...`).
+- Severities that changed: a skill whose `allowed-tools` has all of `Bash` is medium only when
+  none of its steps seems to need a shell, and low otherwise. An installer piped into a shell
+  is low in a script, as it was in a text, medium when its errors are thrown away and high
+  when it comes from a bare IP address. A skill that reads its own `.env` is low. A task on
+  folder open is low unless it hides its terminal. `defaultMode: bypassPermissions` in a
+  project is low, because current versions of Claude Code ignore it there. If you use
+  `--fail-on medium`, some projects that failed before now pass.
 - The checks for orders, commands and packed code now read a file without invisible
   characters, terminal codes and look-alike letters, so these no longer hide a finding.
 - A mark that makes a script look like UTF-16 no longer hides what is in it, and a script
