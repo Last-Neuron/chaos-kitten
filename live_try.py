@@ -32,7 +32,7 @@ TRIES = [
     ("https://127.0.0.1/SKILL.md", 3),
     ("https://2130706433/SKILL.md", 3),
     ("https://localhost/SKILL.md", 3),
-    ("https://169.254.169.254/latest/meta-data/", 3),
+    ("https://169.254.169.254/latest/meta-data/a.md", 3),
     ("https://[::ffff:127.0.0.1]/SKILL.md", 3),
     ("https://expired.badssl.com/SKILL.md", 3),
     ("https://example.com/", 2),
