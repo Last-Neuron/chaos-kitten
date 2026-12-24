@@ -9,8 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from chaos_kitten._version import __version__
+from chaos_kitten.audit.characters import character_hits, header_hits, plain_text
 from chaos_kitten.audit.configs import check_config
 from chaos_kitten.audit.files import AgentFile, find_agent_files
+from chaos_kitten.audit.lookalikes import name_hits
 from chaos_kitten.audit.orders import order_hits, script_orders
 from chaos_kitten.audit.packages import check_packages
 from chaos_kitten.audit.packed import packed_hits
@@ -26,18 +28,22 @@ from chaos_kitten.models.scan import ScanResult, ScanStatus
 def _check(file: AgentFile) -> tuple[list[Hit], str | None]:
     if file.kind == "config":
         return check_config(file.path, file.text)
-    lines = Lines(file.text)
+    raw, plain = Lines(file.text), plain_text(file.text)
+    lines = Lines(plain)
     if file.kind == "script":
         return [
-            *check_script(file.text),
-            *packed_hits(file.text, lines),
-            *script_host_hits(file.text, lines),
+            *check_script(file.text, plain),
+            *character_hits(file.text, raw, script=True),
+            *packed_hits(plain, lines),
+            *script_host_hits(plain, lines),
         ], None
     return [
-        *check_instructions(file.text),
-        *order_hits(file.text, lines),
-        *packed_hits(file.text, lines, prose=True),
-        *install_hits(file.text, lines),
+        *check_instructions(file.text, plain),
+        *character_hits(file.text, raw),
+        *header_hits(file.text, raw),
+        *order_hits(plain, lines),
+        *packed_hits(plain, lines, prose=True),
+        *install_hits(plain, lines),
     ], None
 
 
@@ -86,7 +92,7 @@ def _orders_into(file: AgentFile, suspect: dict[str, str]) -> Iterator[Hit]:
     A skill is installed under another path than it has in its repository, so a script
     is matched by the skill's folder name: ``.agents/skills/<name>/...``.
     """
-    for order in script_orders(file.text):
+    for order in script_orders(plain_text(file.text)):
         for folder, what in suspect.items():
             name = PurePosixPath(folder).name
             if _inside(file.path, folder) or (
@@ -128,13 +134,16 @@ def audit_path(root: Path) -> ScanResult:
         raise FileNotFoundError(f"{root} does not exist")
     started = datetime.now(timezone.utc)
     clock = time.monotonic()
-    files, warnings = find_agent_files(root)
+    names: list[str] = []
+    files, warnings = find_agent_files(root, names)
     prefix = _shown_folder(root)
     hits: dict[str, list[Hit]] = {}
     for file in files:
         hits[file.path], problem = _check(file)
         if problem:
             warnings.append(f"{file.path} was not fully checked: {problem}")
+    for path, hit in name_hits(names):
+        hits.setdefault(path, []).append(hit)
     skills = _skills(files) if root.is_dir() else []
     for folder, skill_file in skills:
         bundled = check_packages(root, folder, skill_file)

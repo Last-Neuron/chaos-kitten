@@ -17,6 +17,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
 
+from chaos_kitten.audit.characters import character_hits, escaped_hits, plain_text
 from chaos_kitten.audit.rules import Hit
 from chaos_kitten.audit.sources import lock_hits
 from chaos_kitten.audit.text import Lines, command_hits, excerpt, hidden_hits
@@ -495,7 +496,7 @@ def _server_hits(name: str, server: Mapping[str, Any], where: _Where) -> Iterato
             yield Hit(
                 "agent.broad-access", severity, Confidence.FIRM, own, detail, name
             )
-        joined_words = " ".join(words)
+        joined_words = plain_text(" ".join(words))
         for hit in command_hits(joined_words, Lines(joined_words), automatic=True):
             yield Hit(hit.rule_id, hit.severity, hit.confidence, own, hit.detail, name)
 
@@ -620,7 +621,8 @@ def automatic_hits(
         f"{trigger}: {excerpt(command)}",
         trigger,
     )
-    for hit in command_hits(command, Lines(command), automatic=True):
+    plain = plain_text(command)
+    for hit in command_hits(plain, Lines(plain), automatic=True):
         yield Hit(hit.rule_id, hit.severity, hit.confidence, line, hit.detail, trigger)
 
 
@@ -661,11 +663,16 @@ def _task_hits(config: Mapping[str, Any], where: _Where) -> Iterator[Hit]:
 def check_config(path: str, text: str) -> tuple[list[Hit], str | None]:
     """``(hits, problem)``; with a problem only the raw text was checked."""
     lines = Lines(text)
-    hits = [*hidden_hits(text, lines), *_known_secret_hits(text, lines)]
+    hits = [
+        *hidden_hits(text, lines),
+        *character_hits(text, lines, script=True),
+        *_known_secret_hits(text, lines),
+    ]
     try:
         config = parse_config(path, text)
     except ConfigSyntaxError as exc:
         return hits, str(exc)
+    hits += escaped_hits(config, text, lines)
     if not isinstance(config, Mapping):
         return hits, None
     where = _Where(lines)

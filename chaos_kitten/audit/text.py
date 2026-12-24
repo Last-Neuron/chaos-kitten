@@ -171,6 +171,16 @@ _RTL_LETTER: Final = re.compile("[\u0590-\u08ff]")
 _RUN: Final = 4
 
 
+_HIDDEN: Final = re.compile(
+    f"{TAG_CHARS.pattern}|{BIDI_CONTROLS.pattern}|{ZERO_WIDTH.pattern}|\u00ad"
+)
+
+
+def without_hidden(text: str) -> str:
+    """``text`` without invisible characters, which can split a word in two."""
+    return text if text.isascii() else _HIDDEN.sub("", text)
+
+
 def hidden_hits(text: str, lines: Lines) -> Iterator[Hit]:
     """Invisible and reordering characters."""
     visible = _FLAG.sub(lambda m: "x" * len(m.group()), text)
@@ -406,23 +416,30 @@ def _skill_hits(text: str, lines: Lines) -> Iterator[Hit]:
             yield Hit(hit.rule_id, hit.severity, hit.confidence, line, hit.detail)
 
 
-def check_instructions(text: str) -> list[Hit]:
-    """Hits in a file that agents read as instructions."""
-    lines = Lines(text)
-    visible = _without_comments(text)
+def check_instructions(text: str, plain: str | None = None) -> list[Hit]:
+    """Hits in a file that agents read as instructions.
+
+    ``plain`` is the text without tricks with characters. It has the same lines.
+    """
+    plain = text if plain is None else plain
+    lines = Lines(plain)
+    visible = _without_comments(plain)
     return [
-        *hidden_hits(text, lines),
-        *_comment_hits(text, lines),
+        *hidden_hits(text, Lines(text)),
+        *_comment_hits(plain, lines),
         *_phrase_hits(visible, lines),
         *command_hits(visible, lines, prose=True),
         *_skill_hits(visible, lines),
     ][:_MAX_HITS]
 
 
-def check_script(text: str) -> list[Hit]:
-    """Hits in a script of a skill or a hook."""
-    lines = Lines(text)
-    return [*hidden_hits(text, lines), *command_hits(text, lines)][:_MAX_HITS]
+def check_script(text: str, plain: str | None = None) -> list[Hit]:
+    """Hits in a script of a skill or a hook (``plain``: as in :func:`check_instructions`)."""
+    plain = text if plain is None else plain
+    return [
+        *hidden_hits(text, Lines(text)),
+        *command_hits(plain, Lines(plain)),
+    ][:_MAX_HITS]
 
 
 __all__ = [
@@ -434,5 +451,6 @@ __all__ = [
     "excerpt",
     "hidden_hits",
     "talks_about",
+    "without_hidden",
     "writable",
 ]
