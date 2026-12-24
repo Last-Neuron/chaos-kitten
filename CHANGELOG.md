@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`agent.terminal-codes`).
 - Both are also found when a config or the front matter of a skill writes them as escapes
   such as `\u001b`.
+- **Check a skill before you download it**: `chaos-kitten fetch-audit URL` takes the address
+  of a GitHub repository or a folder in it, of a skill on skills.sh, or of one text file. It
+  keeps the files in memory, checks them like `audit` and installs, saves and runs nothing.
+  It connects only to public `https` addresses, names the commit that it checked, and exits
+  with 3 when something was not read. `chaos-kitten audit` still uses no network.
 
 ### Changed
 

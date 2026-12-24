@@ -1,6 +1,6 @@
 ---
 title: Agent files
-description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, look-alike letters, terminal codes, packed code, fake packages, leaked credentials and risky servers with chaos-kitten audit.
+description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, look-alike letters, terminal codes, packed code, fake packages, leaked credentials and risky servers, also in a skill you have not downloaded yet.
 order: 12
 ---
 
@@ -21,8 +21,9 @@ chaos-kitten audit SKILL.md --fail-on medium
 ```
 
 It only reads. It runs nothing, starts no MCP server, follows no links and uses
-no network. To test an MCP server that is running, use
-[`chaos-kitten scan --mcp`](mcp-and-llm.md).
+no network. To check a skill that is not on your disk yet, use the separate command
+[`chaos-kitten fetch-audit`](#check-a-skill-before-you-download-it). To test an MCP server
+that is running, use [`chaos-kitten scan --mcp`](mcp-and-llm.md).
 
 ## What it reads
 
@@ -95,6 +96,59 @@ prints codes when it runs.
 The other checks read the text without these tricks, so an order or a command does not
 escape them because one letter is foreign or a code splits a word.
 
+## Check a skill before you download it
+
+```bash
+chaos-kitten fetch-audit https://github.com/OWNER/REPO/tree/main/skills/NAME
+chaos-kitten fetch-audit https://skills.sh/OWNER/REPO/NAME
+chaos-kitten fetch-audit https://example.com/SKILL.md
+```
+
+`fetch-audit` downloads the files that `audit` would read, checks them in memory and
+forgets them. It installs, saves and runs nothing. It has its own name, so that `audit`
+never uses the network, whatever its options are.
+
+What comes from the internet is treated as hostile:
+
+- **Where it connects.** Only `https://` on the usual port, and only to addresses on the
+  public internet. A name that leads to your own machine, your network or a cloud metadata
+  service is refused. A redirect to another server is not followed: you are told where it
+  leads. A proxy from your settings is not used.
+- **What it sends.** The address and the version of Chaos Kitten. No cookie, token or login.
+  The server sees your IP address, as with every visit.
+- **What it takes.** Only text files that the audit reads: at most 500 files, 2 MiB for one,
+  20 MiB together, within 90 seconds. Archives and web pages are refused.
+- **What it says.** Exit code 3 and the status `incomplete` when something that an agent
+  could load was not read, such as a file in Git LFS or a link that leads out of the
+  repository. It never calls that clean.
+
+On GitHub all files come from one commit, each is compared with its checksum, and the
+report names the commit. **Install that commit**, because a branch can hold something else
+a minute later:
+
+```bash
+npx skills add OWNER/REPO@COMMIT --skill NAME
+```
+
+For an address on `skills.sh` the skill is read from its repository on GitHub, which is
+where the installer gets it. The page itself is not read.
+
+Things to know before you rely on it:
+
+- **A server can lie.** A site other than GitHub can send one file to Chaos Kitten and
+  another to your installer. The report gives the SHA-256 of the file that was checked.
+- **One file is one file.** For any address that is not on GitHub or `skills.sh`, only that
+  file is read. When it names scripts, the result is `incomplete`.
+- **Private repositories do not work**, because no login is sent. GitHub allows 60 requests
+  an hour without one, and a check needs two or three. Clone the repository in both cases
+  and run `chaos-kitten audit` on it.
+- **Commits of a fork.** GitHub shows them under the address of the original repository.
+  The report warns when a commit is not in its main branch.
+- **Agents that may run commands unasked.** Allow `chaos-kitten audit` if you like, but think
+  before you allow `fetch-audit`: an agent that was tricked could use its address to send
+  something out. The report also quotes a few words of what it found, and those words were
+  written by a stranger.
+
 ## Skills that carry malware
 
 In December 2026 thousands of skills on a public directory told agents to run a
@@ -115,8 +169,8 @@ a clean result is no proof that a file is harmless. In particular:
   reported, but the audit cannot tell you whether it ran. If an agent worked with
   such a skill, treat the machine as exposed even when nothing is found: revoke the
   credentials and sessions it could reach, from another machine.
-- **Code that is fetched later.** Nothing is downloaded, so what a script loads from
-  the network when it runs is not checked.
+- **Code that is fetched later.** What a script loads from the network when it runs is not
+  checked, also not by `fetch-audit`.
 - **Unusual packing.** Encrypted or oddly encoded code is found only when the file
   that holds it also decodes and runs it. A script that is only hard to read is not
   reported.
@@ -134,7 +188,7 @@ a clean result is no proof that a file is harmless. In particular:
   Their code is still searched, but `agent.bundled-package` then stays quiet unless
   the package is one that should have no code.
 
-Read a skill before you install it, install it from a commit you have read, and
+Read a skill before you install it, install it from a commit you have checked, and
 require review for changes to these files, for example with `CODEOWNERS`.
 
 ## In CI
@@ -158,4 +212,5 @@ goes to the job summary. `--format` takes the same formats as `scan` (`html`,
 `json`, `sarif`, `junit`, `markdown`, `pdf`). Without it no files are written.
 
 Exit codes: 0 when nothing reaches `--fail-on`, 1 when something does, 2 for a
-usage error.
+usage error. `fetch-audit` also has 3: something could not be downloaded or was not
+checked.

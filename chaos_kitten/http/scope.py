@@ -171,6 +171,18 @@ def is_metadata_host(host: str) -> bool:
     )
 
 
+def is_public_address(address: str) -> bool:
+    """Whether ``address`` is an IP address of the public internet.
+
+    Loopback, private, link-local, shared (carrier) and reserved addresses are not, and
+    neither is an IPv6 form that carries one of them.
+    """
+    ip = parse_ip(address)
+    return ip is not None and all(
+        variant.is_global and not variant.is_multicast for variant in _ip_variants(ip)
+    )
+
+
 def url_port(url: httpx.URL) -> int:
     """Effective port of ``url`` (default port when not explicit)."""
     return url.port or DEFAULT_PORTS.get(url.scheme, 0)
@@ -372,6 +384,7 @@ __all__ = [
     "ScopeDecision",
     "ScopePolicy",
     "is_metadata_host",
+    "is_public_address",
     "normalize_host",
     "origin_of",
     "parse_ip",

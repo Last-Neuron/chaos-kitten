@@ -67,7 +67,7 @@ def _quiet_logging(state: CliState) -> None:
         configure_logging(logging.ERROR, state.err)
 
 
-def _emit_json_error(message: str, exit_code: int, target: str | None) -> None:
+def emit_json_error(message: str, exit_code: int, target: str | None) -> None:
     sys.stdout.write(
         dumps_summary(error_summary(message, exit_code=exit_code, target=target)) + "\n"
     )
@@ -101,7 +101,7 @@ class JsonOutputCommand(TyperCommand):
             if wants_json:
                 describe = getattr(exc, "format_message", None)
                 message = describe() if callable(describe) else str(exc)
-                _emit_json_error(str(message), int(ExitCode.USAGE), None)
+                emit_json_error(str(message), int(ExitCode.USAGE), None)
             raise
 
 
@@ -535,15 +535,15 @@ def execute_scan(state: CliState, opts: ScanOptions, run_options: RunOptions) ->
         outcome = run_scan(state, config, run_options)
     except ChaosKittenError as exc:
         if run_options.json_output:
-            _emit_json_error(exc.message, exc.exit_code, target_hint)
+            emit_json_error(exc.message, exc.exit_code, target_hint)
         raise
     except KeyboardInterrupt:
         if run_options.json_output:
-            _emit_json_error("interrupted", int(ExitCode.INTERRUPTED), target_hint)
+            emit_json_error("interrupted", int(ExitCode.INTERRUPTED), target_hint)
         raise
     except Exception as exc:  # reported as an internal error by handle_errors
         if run_options.json_output:
-            _emit_json_error(
+            emit_json_error(
                 f"internal error: {type(exc).__name__}",
                 int(ExitCode.INCOMPLETE),
                 target_hint,

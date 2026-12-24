@@ -54,6 +54,9 @@ In scope -- vulnerabilities in code shipped by this repository:
 - the MCP server for coding agents (`chaos-kitten mcp`): scanning a target outside the
   allowed hosts, starting destructive checks without `--allow-destructive`, or text from
   a scanned application reaching the agent outside the `untrusted_target_data` fields;
+- `chaos-kitten fetch-audit`: reaching an address that is not on the public internet,
+  following a redirect to another server, writing or running what it downloaded, or calling
+  a skill clean that was not read completely;
 - the GitHub Action (`action.yml`), the release workflows and the container image
   `ghcr.io/last-neuron/chaos-kitten`.
 
