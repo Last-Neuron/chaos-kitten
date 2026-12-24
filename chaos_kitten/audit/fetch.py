@@ -30,7 +30,7 @@ import re
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 from urllib.parse import quote, unquote, urljoin
 
 import anyio
@@ -65,7 +65,7 @@ from chaos_kitten.http.scope import same_origin
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 
 #: Limits of one audit.
-MAX_FILES: Final = 500
+MAX_FILES: Final = 1_000
 MAX_TOTAL_BYTES: Final = 20 * 1024 * 1024
 MAX_SECONDS: Final = 90.0
 _MAX_LISTING_BYTES: Final = 16 * 1024 * 1024
@@ -73,6 +73,7 @@ _REQUEST_SECONDS: Final = 20.0
 _MAX_REDIRECTS: Final = 3
 _AT_ONCE: Final = 8
 _MAX_LINKS: Final = 100
+_MAX_LINKED: Final = 10_000
 _MAX_ADDRESS: Final = 2_000
 
 _API: Final = "https://api.github.com/repos"
@@ -268,7 +269,7 @@ def _refused(url: httpx.URL, response: httpx.Response) -> FetchError:
             hint="GitHub allows 60 an hour without an account. Try again later, or clone "
             "the repository and run chaos-kitten audit on it.",
         )
-    if status == 404:
+    if status in (404, 422):  # GitHub answers 422 for a branch that does not exist
         return _NotFound(f"{_shown(url)} does not exist, or is private")
     return FetchError(f"{_shown(url)} answered with HTTP {status}")
 
@@ -314,13 +315,24 @@ class _Asked:
         return text, problem
 
 
-def _read_by_the_audit(paths: Iterable[str]) -> dict[str, int]:
-    """The files that an audit of ``paths`` reads, and how large each may be."""
+class _Wanted(NamedTuple):
+    limit: int
+    """How large the file may be."""
+    kind: str
+    """What it is checked as."""
+
+
+def _read_by_the_audit(paths: Iterable[str]) -> dict[str, _Wanted]:
+    """The files that an audit of ``paths`` reads."""
     asked = _Asked(paths)
     files, _ = find_agent_files(asked)
     for folder, skill_file in skill_folders(files):
         check_packages(asked, folder, skill_file)
-    return asked.limits
+    kinds = {file.path: str(file.kind) for file in files}
+    return {
+        path: _Wanted(limit, kinds.get(path, "package"))
+        for path, limit in asked.limits.items()
+    }
 
 
 # ------------------------------------------------------------------------------ GitHub
@@ -381,15 +393,31 @@ def _below(path: str, folders: Iterable[str]) -> bool:
     return any(not f or path == f or path.startswith(f + "/") for f in folders)
 
 
-def _name_in(text: str) -> str | None:
-    """The name that a skill gives itself."""
+_NAME: Final = re.compile(r"^name[ \t]*:(.*)(?:\r?\n)*(?=([ \t]?))", re.M)
+_PLAIN_NAME: Final = re.compile(r"[ \t]+([\"']?)([\w][\w .-]{0,200})\1[ \t\r]*")
+
+
+def _slug(name: str) -> str:
+    """A name as the installer compares it: ``PDF_Tools`` is ``pdf-tools``."""
+    slug = re.sub(r"[\s_]+", "-", name.strip().lower())
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "", slug)).strip("-")
+
+
+def _may_be_called(text: str, skill: str) -> bool:
+    """Whether a skill gives itself the name ``skill``, or writes its name in a way that
+    this does not read, for example as an escape or on the next line."""
     header = FRONTMATTER.match(text)
-    match = (
-        re.search(r"^name[ \t]*:[ \t]*(.{1,200})$", header.group(), re.M)
-        if header
-        else None
-    )
-    return match.group(1).strip().strip("\"'") if match else None
+    if header is None:
+        return text.lstrip("\ufeff \t\r\n").startswith("---")
+    names = _NAME.findall(header.group())
+    if len(names) != 1:
+        return "name" in header.group() or "\\" in header.group()
+    value, indented = names[0]
+    plain = _PLAIN_NAME.fullmatch(value)
+    if plain is None or indented:
+        return True
+    name = plain.group(2)
+    return name == skill or (_slug(name) == _slug(skill) != "")
 
 
 class _Commit:
@@ -409,7 +437,12 @@ class _Commit:
         at = self._at
         path = ""
         if not at:
-            self.id = await self._find("HEAD")
+            try:
+                self.id = await self._find("HEAD")
+            except _NotFound as exc:
+                raise FetchError(
+                    f"{self.name} does not exist on GitHub, or is private"
+                ) from exc
         # A branch can be called "feature/x", which looks like a branch and a folder.
         for length in range(1, min(len(at), 4) + 1):
             try:
@@ -420,7 +453,9 @@ class _Commit:
             break
         if not self.id:
             wanted = excerpt("/".join(at))
-            raise FetchError(f"{self.name} has no branch, tag or commit {wanted}")
+            raise FetchError(
+                f"{self.name} has no branch, tag or commit {wanted}, or is private"
+            )
         self.notes.append(
             f"checked at commit {self.id}. Install that commit: a branch can hold something "
             "else a minute later"
@@ -520,69 +555,131 @@ class _Commit:
 
     # ----------------------------------------------------------------- choosing
 
+    def is_file(self, path: str) -> bool:
+        entry = self.entries.get(path)
+        return entry is not None and entry.kind == "file"
+
     async def folders(self, path: str, skill: str | None) -> tuple[str, ...]:
         """The folders to check for an address (``""``: all)."""
         if skill is not None:
             return await self._called(skill)
         entry = self.entries.get(path)
+        if entry and entry.kind == "link":
+            target = await self._follow(path)
+            path = path if target is None else target
+            entry = self.entries.get(path)
         if not path or (entry and entry.kind == "folder"):
             return (path,)
-        if entry and entry.kind == "file" and _is_skill_file(path):
-            return (_folder(path),)
-        what = "is not a skill or a folder" if entry else "is not there"
+        if entry and entry.kind == "file":
+            return (_folder(path) if _is_skill_file(path) else path,)
+        what = "leads out of" if entry else "is not in"
         raise FetchError(
-            f"{excerpt(path)} {what} in {self.name}",
+            f"{excerpt(path)} {what} {self.name}",
             hint="Give the address of the folder that holds SKILL.md, or of the repository.",
         )
 
     async def _called(self, skill: str) -> tuple[str, ...]:
-        """Where a skill is, by the name of its folder or the name that it gives itself."""
+        """The skills with this name: of their folder, or the one they give themselves.
+
+        The installer can pick either, so a clean skill in a folder of that name must not
+        stand in for another one. All of them are checked.
+        """
         files = [
             p for p, e in self.entries.items() if e.kind == "file" and _is_skill_file(p)
         ]
-        found = {_folder(p) for p in files if _folder(p).rsplit("/", 1)[-1] == skill}
-        if not found:
-            texts = await self.texts(dict.fromkeys(files, MAX_FILE_BYTES))
-            found = {
-                _folder(path)
-                for path, data in texts.items()
-                if isinstance(data, bytes) and _name_in(decode(data)) == skill
-            }
+        texts = await self.texts(dict.fromkeys(files, MAX_FILE_BYTES))
+        # A SKILL.md that is a link is not read here, so it counts as one with the name.
+        found = {
+            _folder(p)
+            for p, e in self.entries.items()
+            if e.kind == "link" and _is_skill_file(p)
+        }
+        found |= {
+            _folder(path)
+            for path, data in texts.items()
+            if _slug(_folder(path).rsplit("/", 1)[-1]) == _slug(skill) != ""
+            or not isinstance(data, bytes)
+            or _may_be_called(decode(data), skill)
+        }
         if not found:
             raise FetchError(
                 f"{self.name} has no skill called {excerpt(skill)}",
                 hint="Open the repository on GitHub and give the address of the folder.",
             )
+        self._leave_out_modules(("",))
         return tuple(sorted(found))
+
+    def _leave_out(self, one: str, more: str, paths: list[str]) -> None:
+        if not paths:
+            return
+        what = f"{one} was" if len(paths) == 1 else f"{len(paths):,} {more} were"
+        shown = ", ".join(paths[:3]) + (", ..." if len(paths) > 3 else "")
+        note = f"{what} not checked: {shown}"
+        if note not in self.missing:
+            self.missing.append(note)
+
+    def _leave_out_modules(self, folders: tuple[str, ...]) -> None:
+        """Other repositories below ``folders``: the installer looks for skills there."""
+        self._leave_out(
+            "another repository inside this one",
+            "other repositories inside this one",
+            [
+                p
+                for p, e in self.entries.items()
+                if e.kind == "module" and _below(p, folders)
+            ],
+        )
 
     async def choose(self, folders: tuple[str, ...]) -> dict[str, str]:
         """``{path: path of its content}`` of the files below ``folders``.
 
-        A link counts as the file that it leads to. One that leads anywhere else, and
+        A link counts as what it leads to. One that leads out of the repository, and
         another repository inside this one, go to :attr:`missing` when an agent could load
         them.
         """
         inside = {p: e for p, e in self.entries.items() if _below(p, folders)}
         skills = frozenset(_folder(p) for p in inside if _is_skill_file(p))
-        chosen = {path: path for path, entry in inside.items() if entry.kind == "file"}
+        own = {path: path for path, entry in inside.items() if entry.kind == "file"}
+        linked: dict[str, str] = {}
+        lost: list[str] = []
         links = 0
         for path, entry in inside.items():
-            if entry.kind not in ("link", "module") or not _matters(path, skills):
+            if entry.kind != "link" or not _matters(path, skills):
                 continue
             links += 1
             target = None
-            if entry.kind == "link" and links <= _MAX_LINKS:
+            if links <= _MAX_LINKS and len(linked) <= _MAX_LINKED:
                 target = await self._follow(path)
-            found = self.entries.get(target) if target else None
-            if target and found and found.kind == "file":
-                chosen[path] = target
-            elif not (target and found and _below(target, folders)):
-                what = "a link" if entry.kind == "link" else "another repository"
-                self.missing.append(f"{path} was not checked: it is {what}")
-        return chosen
+            if target is None or not self._add_linked(linked, path, target, folders):
+                lost.append(path)
+        self._leave_out(
+            "a link that leads elsewhere", "links that lead elsewhere", lost
+        )
+        self._leave_out_modules(folders)
+        return _without_copies(own, linked)
+
+    def _add_linked(
+        self, linked: dict[str, str], path: str, target: str, folders: tuple[str, ...]
+    ) -> bool:
+        """Add what the link at ``path`` leads to. Returns whether that is all of it."""
+        entry = self.entries.get(target)
+        if entry and entry.kind == "file":
+            linked[path] = target
+            return True
+        if _below(path, (target,)):
+            return True  # a folder around the link: nothing new
+        complete = entry is not None and entry.kind == "folder"
+        for name, found in self.entries.items():
+            if not name.startswith(target + "/"):
+                continue
+            if found.kind == "file":
+                linked[path + name[len(target) :]] = name
+            elif found.kind != "folder" and not _below(name, folders):
+                complete = False
+        return complete
 
     async def _follow(self, path: str) -> str | None:
-        """Where a link ends inside the repository."""
+        """Where a link ends inside the repository (``""``: at its top folder)."""
         for _ in range(5):
             entry = self.entries.get(path)
             if entry is None or entry.kind != "link":
@@ -592,7 +689,24 @@ class _Commit:
             if target.startswith("/"):
                 return None
             path = posixpath.normpath(posixpath.join(_folder(path), target))
+            if path == ".":
+                return ""
         return None
+
+
+def _without_copies(own: dict[str, str], linked: dict[str, str]) -> dict[str, str]:
+    """All files, without links to files that are checked under their own name anyway."""
+
+    def read(chosen: dict[str, str]) -> set[tuple[str, str]]:
+        wanted = _read_by_the_audit(chosen)
+        return {(chosen[path], what.kind) for path, what in wanted.items()}
+
+    if not linked:
+        return own
+    everything = {**own, **linked}
+    needed, known = read(everything), {source for source, _ in read(own)}
+    fewer = own | {path: to for path, to in linked.items() if to not in known}
+    return fewer if read(fewer) >= needed else everything
 
 
 def _matters(path: str, skills: frozenset[str]) -> bool:
@@ -620,35 +734,42 @@ class Fetched:
     tree: MemoryTree | None
     target: str
     """The address that was checked, on GitHub with the commit."""
-    where: str
-    """The address that the paths start from."""
+    addresses: dict[str, str]
+    """Where each file is, on GitHub without the link that led to it."""
     complete: bool
     requests: int
     hits: list[tuple[str, Hit]] = field(default_factory=list)
 
     def address_of(self, path: str) -> str:
-        return self.where + quote(path) if self.tree else self.where
+        return self.addresses.get(path, self.target)
 
 
 async def _from_github(client: _Client, place: Repository) -> Fetched:
     commit = _Commit(client, place)
     path = await commit.open()
     folders = await commit.folders(path, place.skill)
+    site = f"https://github.com/{commit.name}"
+    blob = f"{site}/blob/{commit.id}/"
+    if len(folders) == 1 and commit.is_file(folders[0]):
+        data = await commit.text(folders[0], MAX_FILE_BYTES)
+        if isinstance(data, str):
+            raise FetchError(f"{excerpt(folders[0])} was not checked: {data}")
+        address = blob + quote(folders[0])
+        return _alone(client, folders[0], data, address, commit.notes)
     chosen = await commit.choose(folders)
-    limits = _read_by_the_audit(chosen)
-    if not limits:
+    wanted = _read_by_the_audit(chosen)
+    if not wanted:
         raise FetchError(
             f"there is no skill and no file for agents here: {place.owner}/{place.repo}"
         )
     sources: dict[str, int] = {}
-    for name, limit in limits.items():
-        sources[chosen[name]] = max(limit, sources.get(chosen[name], 0))
+    for name, what in wanted.items():
+        sources[chosen[name]] = max(what.limit, sources.get(chosen[name], 0))
     texts = await commit.texts(sources)
     unread = "it was not downloaded"
     tree = MemoryTree({p: texts.get(source, unread) for p, source in chosen.items()})
     listed: list[str] = []
     files, warnings = find_agent_files(tree, listed)
-    site = f"https://github.com/{commit.name}"
     only = folders[0] if len(folders) == 1 else ""
     return Fetched(
         files=files,
@@ -656,7 +777,7 @@ async def _from_github(client: _Client, place: Repository) -> Fetched:
         listed=listed,
         tree=tree,
         target=f"{site}/tree/{commit.id}" + (f"/{quote(only)}" if only else ""),
-        where=f"{site}/blob/{commit.id}/",
+        addresses={path: blob + quote(source) for path, source in chosen.items()},
         complete=not commit.missing
         and all(isinstance(data, bytes) for data in texts.values()),
         requests=client.requests,
@@ -674,32 +795,41 @@ async def _one_file(client: _Client, url: httpx.URL) -> Fetched:
             hint="Archives and programs are not opened. Unpack it in an empty folder "
             "yourself, and run chaos-kitten audit on that.",
         )
-    text = decode(data)
-    if _PAGE.match(text):
+    if _PAGE.match(decode(data)):
         raise FetchError(f"{shown} is a web page, not a skill", hint=_WAYS)
     name = unquote(url.path.rstrip("/").rsplit("/", 1)[-1]) or "SKILL.md"
-    warnings = [
-        f"this is what {url.host} sent now (SHA-256 {hashlib.sha256(data).hexdigest()}). It "
-        "can send something else to the next visitor, so compare the file that you install"
-    ]
+    digest = hashlib.sha256(data).hexdigest()
+    note = (
+        f"this is what {url.host} sent now (SHA-256 {digest}). It can send something else "
+        "to the next visitor, so compare the file that you install"
+    )
+    return _alone(client, name, data, shown, [note])
+
+
+def _alone(
+    client: _Client, path: str, data: bytes, address: str, notes: list[str]
+) -> Fetched:
+    """One file, without what may be next to it."""
+    text = decode(data)
     scripts = {order.script: None for order in script_orders(plain_text(text))}
+    warnings = list(notes)
     if scripts:
         names = ", ".join(excerpt(script) for script in list(scripts)[:3])
         warnings.append(
             f"only this file was checked, and it names {len(scripts)} script(s) that were "
             f"not: {names}"
         )
-    hit = address_hit(shown)
+    hit = address_hit(address)
     return Fetched(
-        files=[AgentFile(name, kind_of_file(name), text)],
+        files=[AgentFile(path, kind_of_file(path), text)],
         warnings=warnings,
         listed=[],
         tree=None,
-        target=shown,
-        where=shown,
+        target=address,
+        addresses={path: address},
         complete=not scripts,
         requests=client.requests,
-        hits=[(name, hit)] if hit else [],
+        hits=[(path, hit)] if hit else [],
     )
 
 

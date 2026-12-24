@@ -48,7 +48,7 @@ def test_an_incomplete_check_is_not_ok(cli: Cli, serve: Serve) -> None:
     result = cli("fetch-audit", HOME, "--json-output")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["status"] == "incomplete"
-    assert "scripts/x.sh was not checked: it is a link" in result.stderr
+    assert "a link that leads elsewhere was not checked: scripts/x.sh" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -95,5 +95,5 @@ def test_names_from_a_server_cannot_steer_the_terminal(cli: Cli, serve: Serve) -
     serve(GitHub({name: SKILL + BAD}, links={"skills/\x1b[8mb/SKILL.md": "/x"}))
     result = cli("fetch-audit", HOME)
     assert "agent.suspicious-instructions" in result.stdout
-    assert "was not checked" in result.stderr
+    assert "not checked" in result.stderr
     assert "\x1b" not in result.output

@@ -59,7 +59,7 @@ class GitHub:
         path = path.removeprefix("/repos/acme/skills/")
         if path.startswith("commits/"):
             known = path.removeprefix("commits/") in self.refs
-            return httpx.Response(200 if known else 404, text=COMMIT if known else "")
+            return httpx.Response(200 if known else 422, text=COMMIT if known else "")
         if path.startswith("compare/"):
             return httpx.Response(200, json={"status": self.status})
         assert path == f"git/trees/{COMMIT}", url
