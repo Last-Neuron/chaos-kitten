@@ -401,7 +401,10 @@ def test_nothing_to_check_is_an_error_and_never_clean(
             httpx.Response(403, headers={"x-ratelimit-remaining": "0"}),
             "no more requests",
         ),
-        (httpx.Response(429), "no more requests"),
+        (
+            httpx.Response(429, headers={"x-ratelimit-remaining": "0"}),
+            "no more requests",
+        ),
         (httpx.Response(500), "HTTP 500"),
         (httpx.Response(200, text="<html>"), "no commit"),
         (httpx.Response(200, text="../../../x"), "no commit"),
@@ -796,6 +799,23 @@ def test_a_large_listing_is_looked_through_quickly() -> None:
     with pytest.raises(FetchError, match=r"9,000 files to read"):
         check(server, "https://skills.sh/acme/skills/pdf")
     assert time.monotonic() - start < 20
+
+
+def test_a_busy_server_is_asked_again_twice() -> None:
+    asked = []
+
+    def server(request: httpx.Request, busy: int) -> httpx.Response:
+        asked.append(request)
+        if len(asked) <= busy:
+            return httpx.Response(429, headers={"retry-after": "0"})
+        return httpx.Response(200, text=SKILL)
+
+    address = "https://skills.example/SKILL.md"
+    assert check(lambda r: server(r, 2), address).stats.requests_sent == 3
+    asked.clear()
+    with pytest.raises(FetchError, match="no more requests"):
+        check(lambda r: server(r, 9), address)
+    assert len(asked) == 3
 
 
 def test_a_packed_answer_is_not_unpacked() -> None:
