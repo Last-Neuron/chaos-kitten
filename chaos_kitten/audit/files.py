@@ -77,10 +77,27 @@ _CONFIGS: Final = (
     ".vscode/tasks.json",
     ".codex/config.toml",
     ".cursor/hooks.json",
+    "skills-lock.json",
+    ".skill-lock.json",
 )
 _SCRIPT_SUFFIXES: Final = frozenset(
     {".bash", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ps1", ".py", ".rb", ".sh", ".ts"}
-    | {".zsh"}
+    | {".zsh", ".jsx", ".tsx", ".mts", ".cts"}
+)
+#: Files of a skill without a suffix that are not scripts. Any other one may be:
+#: Node.js runs ``require('./presets')`` from a file named ``presets``.
+_NOT_SCRIPTS: Final = frozenset(
+    {
+        "license",
+        "licence",
+        "copying",
+        "notice",
+        "authors",
+        "readme",
+        "changelog",
+        "version",
+    }
+    | {"makefile", "dockerfile", "containerfile", "codeowners"}
 )
 _SKILL_FILE: Final = "skill.md"
 #: Folders of skills and hooks: their scripts are run by agents.
@@ -119,6 +136,13 @@ def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | 
     suffix = os.path.splitext(name)[1]
     if in_skill and suffix in (".md", ".txt"):
         return "instructions"
+    if (
+        in_skill
+        and not suffix
+        and not name.startswith(".")
+        and name not in _NOT_SCRIPTS
+    ):
+        return "script"
     if suffix in _SCRIPT_SUFFIXES and (
         in_skill or any(f"/{d}" in f"/{path.lower()}" for d in _SCRIPT_DIRS)
     ):
@@ -126,10 +150,31 @@ def classify(path: str, skill_dirs: frozenset[str] = frozenset()) -> FileKind | 
     return None
 
 
-def _walk(root: Path) -> Iterator[tuple[str, list[str]]]:
-    """``(folder relative to root, file names)``, sorted, without links."""
+def _links_out(root: Path, folder: str, dirs: list[str]) -> Iterator[str]:
+    """Skills, or whole ``skills`` folders, that are links out of ``root``.
+
+    Installers keep one copy of a skill and link it into the folder of each agent.
+    """
+    top = os.path.realpath(root)
+    for name in dirs:
+        path = os.path.join(folder, name)
+        if "skills" not in (name.lower(), os.path.basename(folder).lower()):
+            continue
+        if not os.path.islink(path):
+            continue
+        target = os.path.realpath(path)
+        if target != top and not target.startswith(top.rstrip(os.sep) + os.sep):
+            yield Path(path).relative_to(root).as_posix()
+
+
+def _walk(root: Path, linked: list[str]) -> Iterator[tuple[str, list[str]]]:
+    """``(folder relative to root, file names)``, sorted, without links.
+
+    Skills that are links out of ``root`` are added to ``linked``.
+    """
     visited = 0
     for folder, dirs, names in os.walk(root, followlinks=False):
+        linked += _links_out(root, folder, sorted(dirs))
         dirs[:] = sorted(
             d
             for d in dirs
@@ -142,14 +187,14 @@ def _walk(root: Path) -> Iterator[tuple[str, list[str]]]:
             return
 
 
-def _read(path: Path) -> tuple[str | None, str | None]:
+def read_text(path: Path, limit: int = MAX_FILE_BYTES) -> tuple[str | None, str | None]:
     """``(text, problem)`` of a regular file; links and devices are not opened."""
     try:
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode):
             return None, None  # the target of a link in the project is read itself
-        if info.st_size > MAX_FILE_BYTES:
-            return None, f"larger than {MAX_FILE_BYTES // (1024 * 1024)} MiB"
+        if info.st_size > limit:
+            return None, f"larger than {limit // (1024 * 1024)} MiB"
         data = path.read_bytes()
     except OSError as exc:
         return None, exc.strerror or str(exc)
@@ -165,7 +210,7 @@ def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
     TOML, as a script by its suffix, else as instructions.
     """
     if root.is_file():
-        text, problem = _read(root.resolve())
+        text, problem = read_text(root.resolve())
         if text is None:
             return [], [f"{root.name} was not checked: {problem or 'not a file'}"]
         suffix = root.suffix.lower()
@@ -176,9 +221,18 @@ def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
             if suffix in _SCRIPT_SUFFIXES
             else "instructions"
         )
-        return [AgentFile(root.name, classify(root.name) or kind, text)], []
+        alone = [
+            f"only {root.name} was checked. Audit its folder to include the scripts and "
+            "packages of the skill"
+        ]
+        more = root.name.lower() == _SKILL_FILE and any(
+            (root.parent / name).is_dir() for name in ("scripts", "node_modules")
+        )
+        file = AgentFile(root.name, classify(root.name) or kind, text)
+        return [file], alone if more else []
 
-    listing = list(_walk(root))
+    linked: list[str] = []
+    listing = list(_walk(root, linked))
     skill_dirs = frozenset(
         folder
         for folder, names in listing
@@ -186,6 +240,12 @@ def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
     )
     files: list[AgentFile] = []
     warnings: list[str] = []
+    if linked:
+        shown = ", ".join(linked[:3]) + (", ..." if len(linked) > 3 else "")
+        warnings.append(
+            f"{len(linked)} linked skill folder(s) lead out of this one and were not "
+            f"checked: {shown}. Audit the folder they point to as well"
+        )
     for folder, names in listing:
         for name in names:
             path = f"{folder}/{name}" if folder else name
@@ -195,7 +255,7 @@ def find_agent_files(root: Path) -> tuple[list[AgentFile], list[str]]:
             if len(files) >= MAX_FILES:
                 warnings.append(f"only the first {MAX_FILES} agent files were checked")
                 return files, warnings
-            text, problem = _read(root / path)
+            text, problem = read_text(root / path)
             if text is not None:
                 files.append(AgentFile(path, kind_, text))
             elif problem is not None:
@@ -211,4 +271,5 @@ __all__ = [
     "FileKind",
     "classify",
     "find_agent_files",
+    "read_text",
 ]

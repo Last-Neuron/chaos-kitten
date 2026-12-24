@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Iterator
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from chaos_kitten._version import __version__
 from chaos_kitten.audit.configs import check_config
 from chaos_kitten.audit.files import AgentFile, find_agent_files
+from chaos_kitten.audit.orders import order_hits, script_orders
+from chaos_kitten.audit.packages import check_packages
+from chaos_kitten.audit.packed import packed_hits
 from chaos_kitten.audit.rules import Hit, build_findings
-from chaos_kitten.audit.text import check_instructions, check_script
+from chaos_kitten.audit.sources import install_hits, script_host_hits
+from chaos_kitten.audit.text import Lines, check_instructions, check_script, writable
 from chaos_kitten.engine.paths import new_scan_id
+from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
 from chaos_kitten.models.scan import ScanResult, ScanStatus
 
@@ -20,9 +26,80 @@ from chaos_kitten.models.scan import ScanResult, ScanStatus
 def _check(file: AgentFile) -> tuple[list[Hit], str | None]:
     if file.kind == "config":
         return check_config(file.path, file.text)
+    lines = Lines(file.text)
     if file.kind == "script":
-        return check_script(file.text), None
-    return check_instructions(file.text), None
+        return [
+            *check_script(file.text),
+            *packed_hits(file.text, lines),
+            *script_host_hits(file.text, lines),
+        ], None
+    return [
+        *check_instructions(file.text),
+        *order_hits(file.text, lines),
+        *packed_hits(file.text, lines, prose=True),
+        *install_hits(file.text, lines),
+    ], None
+
+
+# ------------------------------------------------------------------ whole skills
+
+#: Rules that, at high severity, make every script of the skill suspect.
+_TAINTS = {
+    "agent.hidden-code": "hidden code",
+    "agent.bundled-package": "a fake package",
+}
+
+
+def _skills(files: list[AgentFile]) -> list[tuple[str, str]]:
+    """``(folder, SKILL.md)`` of every skill."""
+    return [
+        (path.parent.as_posix() if path.parent.name else "", file.path)
+        for file in files
+        if (path := PurePosixPath(file.path)).name.lower() == "skill.md"
+    ]
+
+
+def _inside(path: str, folder: str) -> bool:
+    return not folder or path.startswith(folder + "/")
+
+
+def _suspect_skills(
+    skills: list[tuple[str, str]], hits: dict[str, list[Hit]]
+) -> dict[str, str]:
+    """The folders of skills with hidden code or a fake package, and which of them."""
+    suspect: dict[str, str] = {}
+    for path, found in hits.items():
+        for hit in found:
+            if hit.rule_id not in _TAINTS or hit.severity < Severity.HIGH:
+                continue
+            owners = [folder for folder, _ in skills if _inside(path, folder)]
+            if owners:
+                owner = max(owners, key=len)
+                if suspect.get(owner) != _TAINTS["agent.hidden-code"]:
+                    suspect[owner] = _TAINTS[hit.rule_id]
+    return suspect
+
+
+def _orders_into(file: AgentFile, suspect: dict[str, str]) -> Iterator[Hit]:
+    """Commands of an instruction file that run a script of a suspect skill.
+
+    A skill is installed under another path than it has in its repository, so a script
+    is matched by the skill's folder name: ``.agents/skills/<name>/...``.
+    """
+    for order in script_orders(file.text):
+        for folder, what in suspect.items():
+            name = PurePosixPath(folder).name
+            if _inside(file.path, folder) or (
+                name and f"skills/{name}/" in f"/{order.script}"
+            ):
+                yield Hit(
+                    "agent.run-unasked",
+                    Severity.HIGH,
+                    Confidence.FIRM,
+                    order.line,
+                    f"tells the agent to run {order.shown}, and that skill holds {what}",
+                )
+                break
 
 
 def _shown_folder(root: Path) -> str:
@@ -40,7 +117,8 @@ def _shown_folder(root: Path) -> str:
 def audit_path(root: Path) -> ScanResult:
     """Check the agent files of ``root`` (a folder or one file).
 
-    Reads files only. ``stats.endpoints`` counts the files that were checked.
+    Reads files only. ``stats.endpoints`` counts the agent files that were checked, without
+    the packages that a skill brings along.
 
     Raises:
         FileNotFoundError: ``root`` does not exist.
@@ -52,13 +130,26 @@ def audit_path(root: Path) -> ScanResult:
     clock = time.monotonic()
     files, warnings = find_agent_files(root)
     prefix = _shown_folder(root)
-    findings: list[Finding] = []
+    hits: dict[str, list[Hit]] = {}
     for file in files:
-        hits, problem = _check(file)
+        hits[file.path], problem = _check(file)
         if problem:
             warnings.append(f"{file.path} was not fully checked: {problem}")
-        shown = f"{prefix.rstrip('/')}/{file.path}" if prefix else file.path
-        findings += build_findings(file.path, hits, source=shown)
+    skills = _skills(files) if root.is_dir() else []
+    for folder, skill_file in skills:
+        bundled = check_packages(root, folder, skill_file)
+        warnings += bundled.warnings
+        for path, hit in bundled.hits:
+            hits.setdefault(path, []).append(hit)
+    suspect = _suspect_skills(skills, hits)
+    if suspect:
+        for file in files:
+            if file.kind == "instructions":
+                hits[file.path] += _orders_into(file, suspect)
+    findings: list[Finding] = []
+    for path, found in hits.items():
+        shown = f"{prefix.rstrip('/')}/{path}" if prefix else path
+        findings += build_findings(writable(path), found, source=writable(shown))
     findings.sort(
         key=lambda f: (-f.severity.rank, -f.confidence.rank, f.path or "", f.rule_id)
     )
@@ -71,7 +162,7 @@ def audit_path(root: Path) -> ScanResult:
         finished_at=datetime.now(timezone.utc),
         tool_version=__version__,
         findings=findings,
-        warnings=warnings,
+        warnings=[writable(warning) for warning in warnings],
     )
     result.stats.endpoints = len(files)
     result.stats.findings = len(findings)

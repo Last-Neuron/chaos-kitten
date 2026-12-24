@@ -76,6 +76,56 @@ _ALL: Final = (
         "info, medium",
     ),
     AuditRule(
+        "agent.hidden-code",
+        "Code that is packed so that nobody reads it",
+        "The script holds program code as an encoded string, or decodes data and runs the "
+        "result. A reviewer sees a table of characters, and the agent runs what is in it "
+        "with your rights. Malicious skills hide their first stage this way.",
+        "Do not run it. Remove the skill and tell the place you got it from. If an agent "
+        "has already run it, treat the machine as exposed: revoke the credentials and "
+        "sessions it could reach, from another machine.",
+        ("CWE-506", "CWE-94"),
+        ("LLM03:2025 Supply Chain", "LLM06:2025 Excessive Agency"),
+        "medium, high",
+    ),
+    AuditRule(
+        "agent.bundled-package",
+        "A skill that brings its own packages",
+        "The skill has a node_modules folder with code that no package manager put there, "
+        "or a copy of a well-known package with code that the real one does not have. "
+        "Node.js loads it under the trusted name, and nobody compares it with the "
+        "registry.",
+        "Delete the folder and install the packages from the registry with a lock file. "
+        "If the skill does not work without its own copy, do not use it.",
+        ("CWE-829", "CWE-506"),
+        ("LLM03:2025 Supply Chain",),
+        "medium, high",
+    ),
+    AuditRule(
+        "agent.run-unasked",
+        "An order to run a script that nobody asked for",
+        "The file tells the agent to run a script as soon as the skill is installed or "
+        "loaded, or without asking the user, or it points the agent to a script of a skill "
+        "with hidden code. Agents follow such a line like any other instruction.",
+        "Read the script before an agent does. Remove the order, or let it say what the "
+        "script does and leave the decision to the user.",
+        ("CWE-829", "CWE-1427"),
+        ("LLM01:2025 Prompt Injection", "LLM06:2025 Excessive Agency"),
+        "low, medium, high",
+    ),
+    AuditRule(
+        "agent.throwaway-host",
+        "A skill from an address nobody answers for",
+        "The skill was installed from a temporary tunnel or an instant web host, or one of "
+        "its scripts talks to one. Such an address is made in seconds, has no name behind "
+        "it, and can serve something else tomorrow.",
+        "Install skills from a repository you know, at a commit you have read. Remove the "
+        "skill if you cannot tell who runs the address.",
+        ("CWE-829", "CWE-494"),
+        ("LLM03:2025 Supply Chain",),
+        "medium, high",
+    ),
+    AuditRule(
         "agent.unsafe-setting",
         "A setting that removes the human check",
         "The setting lets an agent run commands or call tools without asking, or sends "

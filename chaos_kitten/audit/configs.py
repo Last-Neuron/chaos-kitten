@@ -18,6 +18,7 @@ from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
 
 from chaos_kitten.audit.rules import Hit
+from chaos_kitten.audit.sources import lock_hits
 from chaos_kitten.audit.text import Lines, command_hits, excerpt, hidden_hits
 from chaos_kitten.detection.signatures import find_secrets
 from chaos_kitten.models.common import Confidence, Severity
@@ -675,6 +676,8 @@ def check_config(path: str, text: str) -> tuple[list[Hit], str | None]:
     hits += _setting_hits(config, path, where)
     hits += _hook_hits(config, where)
     hits += _task_hits(config, where)
+    if PurePosixPath(path).name.lower() in ("skills-lock.json", ".skill-lock.json"):
+        hits += lock_hits(config, text, lines)
     return hits, None
 
 

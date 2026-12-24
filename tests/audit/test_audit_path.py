@@ -78,7 +78,11 @@ def test_links_are_not_followed(tmp_path: Path) -> None:
         os.symlink(outside.parent, project / "skills")
     except OSError:
         pytest.skip("links need extra rights here")
-    assert find_agent_files(project) == ([], [])
+    files, warnings = find_agent_files(project)
+    assert files == []
+    (warning,) = warnings
+    assert warning.startswith("1 linked skill folder(s) lead out of this one")
+    assert ": skills." in warning
 
 
 def test_a_huge_file_is_a_warning(tmp_path: Path) -> None:

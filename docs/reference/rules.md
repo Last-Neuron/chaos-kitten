@@ -208,6 +208,10 @@ own, see [Agent files](../guides/agent-files.md).
 | `agent.suspicious-instructions` | Instructions that turn an agent against its user | low, medium, high | CWE-1427 | LLM01:2025, LLM03:2025 |
 | `agent.unsafe-command` | A command that runs downloaded or disguised code | low, medium, high | CWE-494, CWE-78 | LLM03:2025, LLM06:2025 |
 | `agent.auto-run` | A command that runs by itself | info, medium | CWE-829 | LLM06:2025 |
+| `agent.hidden-code` | Code that is packed so that nobody reads it | medium, high | CWE-506, CWE-94 | LLM03:2025, LLM06:2025 |
+| `agent.bundled-package` | A skill that brings its own packages | medium, high | CWE-829, CWE-506 | LLM03:2025 |
+| `agent.run-unasked` | An order to run a script that nobody asked for | low, medium, high | CWE-829, CWE-1427 | LLM01:2025, LLM06:2025 |
+| `agent.throwaway-host` | A skill from an address nobody answers for | medium, high | CWE-829, CWE-494 | LLM03:2025 |
 | `agent.unsafe-setting` | A setting that removes the human check | medium, high | CWE-732 | LLM06:2025 |
 | `agent.secret` | A credential in an agent config | medium, high | CWE-798 | LLM02:2025 |
 | `agent.unpinned-server` | An MCP server that can change without notice | low | CWE-829, CWE-1357 | LLM03:2025 |
