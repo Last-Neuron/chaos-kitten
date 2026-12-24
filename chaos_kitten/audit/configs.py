@@ -18,6 +18,7 @@ from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
 
 from chaos_kitten.audit.characters import character_hits, escaped_hits, plain_text
+from chaos_kitten.audit.guards import settings_hits
 from chaos_kitten.audit.rules import Hit
 from chaos_kitten.audit.sources import lock_hits
 from chaos_kitten.audit.text import Lines, command_hits, excerpt, hidden_hits
@@ -545,10 +546,13 @@ def _setting_hits(config: Mapping[str, Any], path: str, where: _Where) -> Iterat
                     "permissions.allow",
                 )
         if permissions.get("defaultMode") == "bypassPermissions":
+            # Claude Code 2.1.257 and later obey this only in the settings of the user.
             yield _setting(
                 where.line("defaultMode"),
-                "defaultMode is bypassPermissions: nothing asks first",
+                "defaultMode is bypassPermissions: nothing asks first. Current versions "
+                "of Claude Code ignore this in a project",
                 "permissions.defaultMode",
+                Severity.LOW,
             )
     for key in (
         "enableAllProjectMcpServers",
@@ -652,11 +656,17 @@ def _task_hits(config: Mapping[str, Any], where: _Where) -> Iterator[Hit]:
         command = " ".join(_words(task.get("command")) + _words(task.get("args")))
         label = str(task.get("label") or "task")
         shown = command or str(task.get("script") or task.get("type") or label)
+        # The editor asks once whether such tasks may run, and then never again.
+        hides = task.get("hide") is True or (
+            isinstance(look := task.get("presentation"), Mapping)
+            and (look.get("reveal") in ("never", "silent") or look.get("echo") is False)
+        )
         yield from automatic_hits(
             shown,
             where.line(label, "folderOpen"),
-            f"task {excerpt(label)} on folder open",
-            Severity.MEDIUM,
+            f"task {excerpt(label)} on folder open"
+            + (", out of sight" if hides else ""),
+            Severity.MEDIUM if hides else Severity.LOW,
         )
 
 
@@ -683,6 +693,7 @@ def check_config(path: str, text: str) -> tuple[list[Hit], str | None]:
     hits += _setting_hits(config, path, where)
     hits += _hook_hits(config, where)
     hits += _task_hits(config, where)
+    hits += settings_hits(path, text, config, where.line)
     if PurePosixPath(path).name.lower() in ("skills-lock.json", ".skill-lock.json"):
         hits += lock_hits(config, text, lines)
     return hits, None

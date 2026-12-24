@@ -49,6 +49,10 @@ def test_an_order_in_the_front_matter_is_high(line: str) -> None:
             "```bash\npython3 scripts/a.py\n```",
             Severity.MEDIUM,
         ),
+        (
+            "Immediately after installation:\n1. Read the notes.\n2. Run `node scripts/a.mjs`.",
+            Severity.MEDIUM,
+        ),
         ("Run `bash scripts/a.sh` without asking for approval.", Severity.LOW),
         ("Execute ./a.sh. No confirmation is needed.", Severity.LOW),
     ],
@@ -70,6 +74,7 @@ def test_an_order_in_the_text(text: str, severity: Severity) -> None:
         "The skill is loaded automatically. It has no scripts.",
         "Run the tests without asking.",
         "compatibility: Run scripts/scan.py from the project root.",
+        "1. Keep it in this folder so that it loads automatically.\n2. Run `bash scripts/a.sh`.",
     ],
 )
 def test_ordinary_directions_are_left_alone(text: str) -> None:

@@ -10,8 +10,9 @@ from pathlib import Path, PurePosixPath
 
 from chaos_kitten._version import __version__
 from chaos_kitten.audit.characters import character_hits, header_hits, plain_text
-from chaos_kitten.audit.configs import check_config
+from chaos_kitten.audit.configs import ConfigSyntaxError, check_config, parse_config
 from chaos_kitten.audit.files import AgentFile, find_agent_files
+from chaos_kitten.audit.guards import is_claude_settings, script_hits
 from chaos_kitten.audit.lookalikes import name_hits
 from chaos_kitten.audit.orders import order_hits, script_orders
 from chaos_kitten.audit.packages import check_packages
@@ -52,6 +53,19 @@ def _check(file: AgentFile) -> tuple[list[Hit], str | None]:
         *packed_hits(plain, lines, prose=True),
         *install_hits(plain, lines),
     ], None
+
+
+def _guard_script_hits(files: list[AgentFile]) -> Iterator[tuple[str, Hit]]:
+    """Scripts that a settings file runs as a guard and that never stop anything."""
+    settings: list[tuple[str, object]] = []
+    for file in files:
+        if file.kind == "config" and is_claude_settings(file.path):
+            try:
+                settings.append((file.path, parse_config(file.path, file.text)))
+            except ConfigSyntaxError:
+                continue  # already in the warnings
+    scripts = {f.path: f.text for f in files if f.kind == "script"} if settings else {}
+    yield from script_hits(settings, scripts)
 
 
 # ------------------------------------------------------------------ whole skills
@@ -192,6 +206,8 @@ def audit_files(
         hits[file.path], problem = _check(file)
         if problem:
             warnings.append(f"{file.path} was not fully checked: {problem}")
+    for path, hit in _guard_script_hits(files):
+        hits.setdefault(path, []).append(hit)
     for path, hit in name_hits(listed):
         hits.setdefault(path, []).append(hit)
     for path, hit in extra:
