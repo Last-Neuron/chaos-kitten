@@ -166,7 +166,8 @@ The report images (dark and light) come from a 1.0.0 `scan --demo` run; `dashboa
 `dashboard/scripts/screenshots-live.mjs`). Before tagging a release:
 
 - [ ] Install the release, run `chaos-kitten demo` and, in another terminal, `chaos-kitten scan --demo`.
-- [ ] If the numbers changed, update `BENCHMARK` in `src/lib/site.ts`, the terminal transcript and the README together
+- [ ] If the numbers changed, update `BENCHMARK` in `src/lib/site.ts`, the terminal transcript, the README and the
+  severity tiles in `docs/assets/brand/` (`social.svg`, then `npm run og-image`, and both banners) together
   (`scripts/check_benchmark.py` in the repository root scores a run).
 - [ ] Re-capture the report images in both themes (above) and update the alt text in `src/components/home/hero.tsx`,
   `how-it-works.tsx`, `agent-surface.tsx` and `dashboard.tsx` (risk score, counts, request totals).

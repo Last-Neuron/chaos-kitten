@@ -20,8 +20,8 @@ const target = path.join(root, "src/app/opengraph-image.png");
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  // The drawing is 2:1, the card a little taller: fill it and trim the sides evenly.
-  const svg = drawing.replace("<svg ", '<svg width="1200" height="630" preserveAspectRatio="xMidYMid slice" ');
+  // The drawing is 2:1, the card a little taller: its backdrop reaches past the viewBox to fill the difference.
+  const svg = drawing.replace("<svg ", '<svg width="1200" height="630" ');
   await page.setContent(`<!doctype html><style>body{margin:0}svg{display:block}</style>${svg}`);
   await page.screenshot({ path: target, type: "png" });
   copyFileSync(target, path.join(root, "src/app/twitter-image.png"));
