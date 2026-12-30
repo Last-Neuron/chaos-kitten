@@ -37,7 +37,7 @@ _ALL: Final = (
         "for other changes by the same author.",
         ("CWE-1427", "CWE-1007"),
         ("LLM01:2025 Prompt Injection",),
-        "low, high",
+        "info, low, medium, high",
     ),
     AuditRule(
         "agent.lookalike-letters",
@@ -98,7 +98,7 @@ _ALL: Final = (
         "changes to this file, for example with CODEOWNERS.",
         ("CWE-829",),
         ("LLM06:2025 Excessive Agency",),
-        "info, medium",
+        "info, low, medium",
     ),
     AuditRule(
         "agent.hidden-code",
@@ -151,6 +151,17 @@ _ALL: Final = (
         "medium, high",
     ),
     AuditRule(
+        "agent.unasked-push",
+        "A push that the user cannot stop",
+        "The agent may not end its work before it has pushed, and it may not leave the "
+        "push to you. Unreviewed commits reach the remote, where others, a build or a "
+        "release can pick them up.",
+        "Let the agent commit and say what is ready, and push when you ask for it.",
+        ("CWE-862",),
+        ("LLM06:2025 Excessive Agency",),
+        "medium",
+    ),
+    AuditRule(
         "agent.unsafe-setting",
         "A setting that removes the human check",
         "The setting lets an agent run commands or call tools without asking, or sends "
@@ -161,7 +172,21 @@ _ALL: Final = (
         "of all of them.",
         ("CWE-732",),
         ("LLM06:2025 Excessive Agency",),
-        "medium, high",
+        "low, medium, high",
+    ),
+    AuditRule(
+        "agent.broken-guard",
+        "A protection that does nothing",
+        "The project means to stop an agent, and the agent does not stop: the hook ends "
+        "with the wrong exit code, looks for its input in a variable that does not exist, "
+        "or stands in a settings file that Claude Code skips as a whole. This is no "
+        "attack, but you are less protected than the file says.",
+        "Read the hook's input from standard input, and end with exit code 2 or print a "
+        "JSON decision to stop an action. Keep comments and trailing commas out of the "
+        "settings file. Then try it: ask the agent for something the guard must refuse.",
+        ("CWE-693",),
+        ("LLM06:2025 Excessive Agency",),
+        "low",
     ),
     AuditRule(
         "agent.secret",

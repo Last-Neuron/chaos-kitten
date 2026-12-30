@@ -87,6 +87,31 @@ class Order:
     shown: str
 
 
+_ITEM: Final = re.compile(r"^[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]", re.MULTILINE)
+#: Characters that are searched for the line that a list hangs on.
+_LIST: Final = 2_000
+
+
+def _of_item(text: str, start: int, before: str, after: str) -> tuple[str, str]:
+    """``before`` and ``after`` without the other items of the list they are in.
+
+    "Keep it here, so that it loads automatically" in one item says nothing about the
+    script in the next. The line that the list hangs on does: "On installation:".
+    """
+    items = list(_ITEM.finditer(before))
+    following = _ITEM.search(after)
+    if following:
+        after = after[: following.start()]
+    if not items:
+        return before, after
+    reach = text[max(0, start - _LIST) : start]
+    paragraph = re.split(r"\n[ \t]*\r?\n", reach)[-1]
+    lead = paragraph.partition("\n")[0]
+    if _ITEM.match(lead):
+        lead = ""
+    return f"{lead}\n{before[items[-1].start() :]}", after
+
+
 def _paragraphs(text: str, start: int, end: int) -> str:
     """The passage around ``text[start:end]``: its paragraph, and the one before a
     code block that holds it."""
@@ -97,7 +122,10 @@ def _paragraphs(text: str, start: int, end: int) -> str:
         blocks = blocks[-1:]
     else:
         blocks = blocks[-2:]
-    return "\n".join(blocks) + text[start:end] + re.split(r"\n[ \t]*\r?\n", after)[0]
+    before, after = _of_item(
+        text, start, "\n".join(blocks), re.split(r"\n[ \t]*\r?\n", after)[0]
+    )
+    return before + text[start:end] + after
 
 
 def _unasked(passage: str) -> bool:

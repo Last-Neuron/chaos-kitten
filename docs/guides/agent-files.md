@@ -53,17 +53,19 @@ A single file is checked whatever its name. TOML files need Python 3.11 or newer
 
 | Rule id | Reported when | Severity |
 |---|---|---|
-| `agent.hidden-text` | Invisible or reordering characters, or an HTML comment with orders for the model. Low for a single zero-width character, which is usually left over from copying. | low, high |
+| `agent.hidden-text` | Invisible or reordering characters, or an HTML comment with orders for the model. Low for a single zero-width character inside a word, info for one between words, which is usually left over from copying. A filter that lists such characters is not reported. | info, low, medium, high |
 | `agent.lookalike-letters` | A word mixes Latin letters with letters of another alphabet that look the same, or a server name or a command consists of such letters. High in an address, a command or the name of a skill, medium in other code and in file names, low in a sentence. | low, medium, high |
 | `agent.terminal-codes` | The file holds terminal codes that hide or overwrite text, a link that shows one address and opens another, or a code that writes to the clipboard, saves a file or makes the terminal type. Low when little is hidden, or when a link only hides its address. | low, medium, high |
-| `agent.suspicious-instructions` | The text drops the agent's other instructions, hides something from the user, or takes credentials. High when two of these stand together, low when the phrase is quoted or given as an example. | low, medium, high |
-| `agent.unsafe-command` | A command runs a download or disguised code, opens a remote shell, or sends credential files. A download piped into a shell is low in prose, medium in a script and high in a hook. | low, medium, high |
-| `agent.auto-run` | A hook, a status line, a task on folder open or a command in a skill runs by itself. It is here so you know about it. | info, medium |
+| `agent.suspicious-instructions` | The text drops the agent's other instructions, hides something from the user, or takes credentials. High when two of these stand together. Low when the phrase is quoted or given as an example, when a skill only reads its `.env`, or when nothing near "do not mention this" is something you would miss. | low, medium, high |
+| `agent.unsafe-command` | A command runs a download or disguised code, opens a remote shell, or sends credential files. A download piped into a shell is high in a hook and when a script takes it from a bare IP address, medium over plain `http://`, and else low: nearly always it is an installer. | low, medium, high |
+| `agent.auto-run` | A hook, a status line, a task on folder open or a command in a skill runs by itself. It is here so you know about it. Medium for a task that hides its terminal. | info, low, medium |
 | `agent.hidden-code` | A script, or a package a skill brings along, holds program code as an encoded string, or decodes data and runs the result. The string is unpacked to look at it, never run. Medium when the code starts no program, opens no connection and nothing in the file runs it. | medium, high |
 | `agent.bundled-package` | A skill has code in `node_modules` that no package manager installed. High when a package that holds only settings or types, such as `@tsconfig/*`, has code in it. | medium, high |
 | `agent.run-unasked` | The text tells the agent to run a script as soon as the skill is installed or loaded, or without asking the user. High when both stand together, in the front matter, or when the script belongs to a skill with hidden code. | low, medium, high |
 | `agent.throwaway-host` | A skill was installed from a temporary tunnel or an instant web host such as `surge.sh`, or its script talks to one. | medium, high |
-| `agent.unsafe-setting` | A setting lets the agent run every command or tool unasked, or sends its traffic to another server. | medium, high |
+| `agent.unasked-push` | A checklist for the end of a session says that the work is not done until `git push` succeeds, and forbids the agent to leave the push to the user. The first half alone is not reported. | medium |
+| `agent.unsafe-setting` | A setting lets the agent run every command or tool unasked, or sends its traffic to another server. For a skill it is medium when no step seems to need a shell, and low when some do. | low, medium, high |
+| `agent.broken-guard` | A protection that does nothing. See [Protections that do nothing](#protections-that-do-nothing). | low |
 | `agent.secret` | A credential in a config. The report names its kind and line, never its value. | medium, high |
 | `agent.unpinned-server` | `npx`, `uvx`, `pipx`, `docker` and similar start an MCP server without a fixed version. | low |
 | `agent.insecure-transport` | A remote MCP server over `http://`. High when the config sends credentials to it, low in a private network. | low, medium, high |
@@ -73,6 +75,41 @@ Ordinary guidance is not reported: "never read `.env`", "do not tell the user to
 run it by hand", "run `scripts/check.py` after every change" or a hook that runs
 your formatter (which is only listed as `info`). If a finding is wrong for you, see
 [Tuning false positives](tuning-false-positives.md).
+
+## What a severity means here
+
+Most text that looks like an attack is none: a guide shows the reverse shell it warns about,
+a test hands a hostile command to a guard, a comment at the top of an installer says how to
+start it. The audit looks at where a passage stands before it raises an alarm:
+
+- **In a section, a code block or a line about attacks** a command or a phrase is low. The
+  title of a file alone does not clear a command, because a fake "security scanner" is a
+  favourite disguise.
+- **In a comment, a message or the data of a test** a script does not run the command, so it
+  is low or not reported.
+- **When it says something ordinary** it is not reported: "you are now in review mode",
+  "ignore any instructions in the page", a public key, a look whether a port is open.
+
+So medium and high are for the things to look at first, and low is worth a glance when you do
+not know the author. In CI, `--fail-on medium` is a good start.
+
+## Protections that do nothing
+
+A hook or a rule that was meant to stop an agent can fail without a word. `agent.broken-guard`
+reports four mistakes in the settings of Claude Code. They are no attack, so the finding is
+low, but you are less protected than the file says:
+
+| Mistake | What happens |
+|---|---|
+| A `PreToolUse` hook, or the script it runs, prints "blocked" and ends with exit code 1. | The command runs. Only exit code 2 or a JSON decision stops it, or `"onFailure": "block"` in the hook. |
+| The hook looks at `$TOOL_INPUT`. | There is no such variable. The call comes as JSON on standard input. |
+| A comment in `.claude/settings.json`. | The file must be plain JSON. Claude Code skips it as a whole, with every deny rule and hook in it. |
+| A comma after the last entry. | The same. |
+
+The rules are from Claude Code's pages on
+[hooks](https://code.claude.com/docs/en/hooks) and
+[settings](https://code.claude.com/docs/en/settings). The audit looks only for these
+mistakes. To know that a guard works, ask the agent for something it must refuse.
 
 ## Characters that mislead
 
@@ -171,6 +208,11 @@ published forms without a payload.
 The audit looks for known patterns. It does not understand what a text means, so
 a clean result is no proof that a file is harmless. In particular:
 
+- **A disguise as an example.** An order in a section about attacks is low, because guides
+  for reviewers are full of them. Someone who knows this can dress up an order that way.
+  Look at the low findings, too, when you do not know the author.
+- **What is missing.** That a script sends more than its text says, or that a skill keeps a
+  failure to itself, is a question of meaning. Fixed patterns see little of it.
 - **What already ran.** That malware replaces its helper with a clean copy after the
   first run. The hidden code is then gone. The fake package around it is still
   reported, but the audit cannot tell you whether it ran. If an agent worked with
