@@ -164,7 +164,7 @@ def build_annotations(
         props = [
             f"title={escape_property('Chaos Kitten: ' + clean(finding.title, 120, single_line=True))}"
         ]
-        if finding.source is not None:
+        if finding.source is not None and "://" not in finding.source.file:
             file = workspace_relative(Path(finding.source.file), env)
             if file is not None:
                 props.insert(0, f"file={escape_property(file)}")

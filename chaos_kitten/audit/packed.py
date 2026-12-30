@@ -290,6 +290,14 @@ def packed_hits(text: str, lines: Lines, *, prose: bool = False) -> Iterator[Hit
                 ),
             )
         if total > _MAX_TOTAL:
+            yield Hit(
+                "agent.hidden-code",
+                Severity.MEDIUM,
+                Confidence.TENTATIVE,
+                lines.at(start),
+                f"its packed strings hold more than {_MAX_TOTAL // 1024 // 1024} MiB, and "
+                "those from here on were not unpacked",
+            )
             break
     if prose:
         return

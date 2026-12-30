@@ -123,6 +123,28 @@ chaos-kitten audit [OPTIONS] [PATH]
 | `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
 | `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
 
+## `chaos-kitten fetch-audit`
+
+Check a skill at its web address, before you install it.
+
+```bash
+chaos-kitten fetch-audit [OPTIONS] URL
+```
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `URL` | yes | https:// address of a GitHub repository or a folder in it, of a skill on skills.sh, or of one text file. |
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--format`, `-f` | text, repeatable |   | Also write reports: html, json, sarif, junit, markdown, pdf (repeatable or comma-separated). Default: none. |
+| `--output`, `-o` | path | `chaos-kitten-reports` | Report directory. |
+| `--fail-on` | `none` \| `info` \| `low` \| `medium` \| `high` \| `critical` |   | Exit 1 when a finding is at or above this severity. Default: none. Env: `CHAOS_KITTEN_FAIL_ON`. |
+| `--min-confidence` | `tentative` \| `firm` \| `certain` | `tentative` | Drop findings below this confidence. |
+| `--quiet`, `-q` | flag |   | One summary line. For CI. |
+| `--json-output` | flag |   | Print a one-line JSON summary on stdout (everything else goes to stderr). |
+| `--no-github-summary` | flag |   | In GitHub Actions, do not append to the job summary (annotations are still printed). |
+
 ## `chaos-kitten report`
 
 Render a past scan again, in any report format, without rescanning.

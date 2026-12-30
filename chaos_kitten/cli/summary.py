@@ -188,7 +188,8 @@ def render_summary(
         )
     lines.append(target)
     coverage = (
-        f"{stats.endpoints} agent file(s) read, nothing was run or sent"
+        f"{stats.endpoints} agent file(s) read, nothing was run or "
+        + ("saved" if stats.requests_sent else "sent")
         if result.kind == "audit"
         else f"{stats.endpoints} endpoint(s), {stats.attack_cases} attack case(s), "
         f"{stats.requests_sent} request(s) sent, {stats.requests_blocked} blocked, "

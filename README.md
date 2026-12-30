@@ -186,7 +186,8 @@ Setup for [Cursor, VS Code and others](https://chaos-kitten.vercel.app/docs/guid
 
 `chaos-kitten audit` checks the files that steer an agent, such as `AGENTS.md`, skills,
 hooks and MCP configs, for hidden text, look-alike letters, packed code, fake packages,
-leaked keys and unsafe commands. It runs nothing and uses no network. See [Agent files](https://chaos-kitten.vercel.app/docs/guides/agent-files/).
+leaked keys and unsafe commands. It runs nothing and uses no network. To check a skill
+before you download it, give its address to `chaos-kitten fetch-audit`. See [Agent files](https://chaos-kitten.vercel.app/docs/guides/agent-files/).
 
 ## What it checks
 

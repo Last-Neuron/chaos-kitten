@@ -20,7 +20,8 @@ others are cancelled or closed. An unreachable IPv6 address therefore cannot
 stall a download that IPv4 would serve.
 
 Loopback and private (RFC 1918 / ULA) addresses stay allowed: users scan
-their local and development APIs.
+their local and development APIs. ``public_only`` refuses them too, for a download that
+has no reason to reach them (:mod:`chaos_kitten.audit.fetch`).
 
 Scans do not use this: their executor applies the scope policy
 (:mod:`chaos_kitten.http.scope`) to every request.
@@ -39,7 +40,7 @@ import anyio
 import httpcore
 import httpx
 
-from chaos_kitten.http.scope import is_metadata_host
+from chaos_kitten.http.scope import is_metadata_host, is_public_address
 
 #: ``(host, port) -> addresses`` (tests inject a fake resolver).
 Resolver = Callable[[str, int], Awaitable[Sequence[str]]]
@@ -92,6 +93,8 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
         inner: the backend that opens the vetted connection (default: the
             backend httpcore would use).
         resolver: name resolution (default :func:`system_resolver`).
+        public_only: also refuse every address that is not on the public internet
+            (:func:`~chaos_kitten.http.scope.is_public_address`).
     """
 
     def __init__(
@@ -99,7 +102,9 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
         inner: httpcore.AsyncNetworkBackend | None = None,
         *,
         resolver: Resolver | None = None,
+        public_only: bool = False,
     ) -> None:
+        self._public_only = public_only
         self._inner = inner if inner is not None else httpcore.AnyIOBackend()
         self._resolve = resolver if resolver is not None else system_resolver
 
@@ -146,6 +151,12 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
             raise BlockedAddressError(
                 f"refusing to connect to {host}: it resolves to a cloud metadata "
                 f"or link-local address ({blocked[0]})"
+            )
+        inside = [address for address in addresses if not is_public_address(address)]
+        if self._public_only and inside:
+            raise BlockedAddressError(
+                f"refusing to connect to {host}: it resolves to an address that is not "
+                f"on the public internet ({inside[0]})"
             )
         return addresses
 
@@ -223,13 +234,16 @@ class PinnedTransport(httpx.AsyncHTTPTransport):
         verify: bool = True,
         resolver: Resolver | None = None,
         inner: httpcore.AsyncNetworkBackend | None = None,
+        public_only: bool = False,
     ) -> None:
         super().__init__(verify=verify, trust_env=False)
         # httpx has no public hook for the network backend: replace its pool
         # with an equivalent one (same TLS settings) that uses the guard.
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=httpx.create_ssl_context(verify=verify, trust_env=False),
-            network_backend=MetadataGuardBackend(inner, resolver=resolver),
+            network_backend=MetadataGuardBackend(
+                inner, resolver=resolver, public_only=public_only
+            ),
         )
 
 

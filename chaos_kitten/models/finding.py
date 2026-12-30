@@ -77,7 +77,8 @@ class SourceLocation(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    file: str  # relative to the working directory when inside it, with "/"
+    #: Relative to the working directory when inside it, with "/"; or a web address.
+    file: str
     line: int = Field(default=1, ge=1)
 
 

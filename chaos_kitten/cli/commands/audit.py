@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
@@ -58,6 +59,57 @@ def _github(result: ScanResult, *, summary: bool) -> None:
         append_step_summary(str(render(result, "markdown")))
 
 
+Formats = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--format",
+        "-f",
+        metavar="FORMAT",
+        help="Also write reports: html, json, sarif, junit, markdown, pdf "
+        "(repeatable or comma-separated). Default: none.",
+    ),
+]
+Output = Annotated[
+    Path,
+    typer.Option(
+        "--output", "-o", metavar="DIR", file_okay=False, help="Report directory."
+    ),
+]
+Threshold = Annotated[
+    FailOn | None,
+    typer.Option(
+        "--fail-on",
+        envvar=ENV_FAIL_ON,
+        case_sensitive=False,
+        help="Exit 1 when a finding is at or above this severity. Default: none.",
+    ),
+]
+LowestConfidence = Annotated[
+    MinConfidence,
+    typer.Option(
+        "--min-confidence",
+        case_sensitive=False,
+        help="Drop findings below this confidence.",
+    ),
+]
+Quiet = Annotated[bool, typer.Option("--quiet", "-q", help="One summary line. For CI.")]
+JsonOutput = Annotated[
+    bool,
+    typer.Option(
+        "--json-output",
+        help="Print a one-line JSON summary on stdout (everything else goes to stderr).",
+    ),
+]
+NoGithubSummary = Annotated[
+    bool,
+    typer.Option(
+        "--no-github-summary",
+        help="In GitHub Actions, do not append to the job summary (annotations are still printed).",
+    ),
+]
+DEFAULT_OUTPUT = Path("chaos-kitten-reports")
+
+
 @handle_errors
 def audit(
     ctx: typer.Context,
@@ -70,56 +122,13 @@ def audit(
             help="Project folder, or one file such as a downloaded SKILL.md.",
         ),
     ] = Path("."),
-    report_format: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--format",
-            "-f",
-            metavar="FORMAT",
-            help="Also write reports: html, json, sarif, junit, markdown, pdf "
-            "(repeatable or comma-separated). Default: none.",
-        ),
-    ] = None,
-    output: Annotated[
-        Path,
-        typer.Option(
-            "--output", "-o", metavar="DIR", file_okay=False, help="Report directory."
-        ),
-    ] = Path("chaos-kitten-reports"),
-    fail_on: Annotated[
-        FailOn | None,
-        typer.Option(
-            "--fail-on",
-            envvar=ENV_FAIL_ON,
-            case_sensitive=False,
-            help="Exit 1 when a finding is at or above this severity. Default: none.",
-        ),
-    ] = None,
-    min_confidence: Annotated[
-        MinConfidence,
-        typer.Option(
-            "--min-confidence",
-            case_sensitive=False,
-            help="Drop findings below this confidence.",
-        ),
-    ] = MinConfidence.tentative,
-    quiet: Annotated[
-        bool, typer.Option("--quiet", "-q", help="One summary line. For CI.")
-    ] = False,
-    json_output: Annotated[
-        bool,
-        typer.Option(
-            "--json-output",
-            help="Print a one-line JSON summary on stdout (everything else goes to stderr).",
-        ),
-    ] = False,
-    no_github_summary: Annotated[
-        bool,
-        typer.Option(
-            "--no-github-summary",
-            help="In GitHub Actions, do not append to the job summary (annotations are still printed).",
-        ),
-    ] = False,
+    report_format: Formats = None,
+    output: Output = DEFAULT_OUTPUT,
+    fail_on: Threshold = None,
+    min_confidence: LowestConfidence = MinConfidence.tentative,
+    quiet: Quiet = False,
+    json_output: JsonOutput = False,
+    no_github_summary: NoGithubSummary = False,
 ) -> None:
     """Check agent files for hidden instructions, unsafe commands and risky MCP servers.
 
@@ -130,10 +139,36 @@ def audit(
     """
     from chaos_kitten.audit import audit_path
 
+    finish_audit(
+        ctx,
+        lambda: audit_path(path),
+        report_format=report_format,
+        output=output,
+        fail_on=fail_on,
+        min_confidence=min_confidence,
+        quiet=quiet,
+        json_output=json_output,
+        github_summary=not no_github_summary,
+    )
+
+
+def finish_audit(
+    ctx: typer.Context,
+    run: Callable[[], ScanResult],
+    *,
+    report_format: list[str] | None,
+    output: Path,
+    fail_on: FailOn | None,
+    min_confidence: MinConfidence,
+    quiet: bool,
+    json_output: bool,
+    github_summary: bool,
+) -> NoReturn:
+    """Run an audit, write its reports, print the summary and exit."""
     state = get_state(ctx)
     formats = normalize_formats(report_format or [])
     output_dir = prepare_output_dir(output) if formats else output
-    result = audit_path(path)
+    result = run()
     _drop_below(result, Confidence(min_confidence.value))
     threshold = fail_on.severity() if fail_on is not None else None
     reports = (
@@ -150,7 +185,7 @@ def audit(
     exit_code = int(scan_exit_code(result, threshold))
     for warning in result.warnings:
         state.warn(warning)
-    _github(result, summary=not no_github_summary)
+    _github(result, summary=github_summary)
     if quiet:
         state.err.print(
             quiet_line(result, reports=reports, exit_code=exit_code), soft_wrap=True
@@ -176,4 +211,4 @@ def audit(
     raise typer.Exit(exit_code)
 
 
-__all__ = ["REPORT_BASENAME", "audit"]
+__all__ = ["REPORT_BASENAME", "audit", "finish_audit"]

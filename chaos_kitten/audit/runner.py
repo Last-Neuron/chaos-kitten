@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -18,7 +18,14 @@ from chaos_kitten.audit.packages import check_packages
 from chaos_kitten.audit.packed import packed_hits
 from chaos_kitten.audit.rules import Hit, build_findings
 from chaos_kitten.audit.sources import install_hits, script_host_hits
-from chaos_kitten.audit.text import Lines, check_instructions, check_script, writable
+from chaos_kitten.audit.text import (
+    Lines,
+    check_instructions,
+    check_script,
+    visible,
+    writable,
+)
+from chaos_kitten.audit.tree import DiskTree, Tree, join
 from chaos_kitten.engine.paths import new_scan_id
 from chaos_kitten.models.common import Confidence, Severity
 from chaos_kitten.models.finding import Finding
@@ -56,7 +63,7 @@ _TAINTS = {
 }
 
 
-def _skills(files: list[AgentFile]) -> list[tuple[str, str]]:
+def skill_folders(files: list[AgentFile]) -> list[tuple[str, str]]:
     """``(folder, SKILL.md)`` of every skill."""
     return [
         (path.parent.as_posix() if path.parent.name else "", file.path)
@@ -133,51 +140,101 @@ def audit_path(root: Path) -> ScanResult:
     if not root.exists():
         raise FileNotFoundError(f"{root} does not exist")
     started = datetime.now(timezone.utc)
-    clock = time.monotonic()
-    names: list[str] = []
-    files, warnings = find_agent_files(root, names)
+    listed: list[str] = []
+    files, warnings = find_agent_files(root, listed)
     prefix = _shown_folder(root)
+    result = audit_files(
+        files,
+        warnings,
+        listed=listed,
+        tree=DiskTree(root) if root.is_dir() else None,
+        shown=lambda path: join(prefix.rstrip("/"), path) if prefix else path,
+        started=started,
+    )
+    result.target = root.resolve().name if str(root) == os.curdir else str(root)
+    return result
+
+
+def _is_late(until: float | None) -> bool:
+    return until is not None and time.monotonic() > until
+
+
+def audit_files(
+    files: list[AgentFile],
+    warnings: list[str],
+    *,
+    listed: list[str],
+    tree: Tree | None,
+    shown: Callable[[str], str],
+    started: datetime,
+    extra: Iterable[tuple[str, Hit]] = (),
+    until: float | None = None,
+) -> ScanResult:
+    """Check files that were found and read before (see :func:`find_agent_files`).
+
+    Args:
+        files: what to check.
+        warnings: what was not read, and why.
+        listed: the paths of all files of skills, for the check of their names.
+        tree: where the packages of the skills are (``None``: there are none).
+        shown: where a file is, for the reader of the report.
+        started: when the search for the files began.
+        extra: ``(path, hit)`` of checks that are not about the content of a file.
+        until: when to stop, as :func:`time.monotonic` tells the time. What was not
+            checked by then is in the warnings.
+    """
+    warnings = list(warnings)
     hits: dict[str, list[Hit]] = {}
-    for file in files:
+    for number, file in enumerate(files):
+        if _is_late(until):
+            warnings.append(f"{len(files) - number:,} file(s) were not checked in time")
+            break
         hits[file.path], problem = _check(file)
         if problem:
             warnings.append(f"{file.path} was not fully checked: {problem}")
-    for path, hit in name_hits(names):
+    for path, hit in name_hits(listed):
         hits.setdefault(path, []).append(hit)
-    skills = _skills(files) if root.is_dir() else []
-    for folder, skill_file in skills:
-        bundled = check_packages(root, folder, skill_file)
-        warnings += bundled.warnings
-        for path, hit in bundled.hits:
-            hits.setdefault(path, []).append(hit)
+    for path, hit in extra:
+        hits.setdefault(path, []).append(hit)
+    skills: list[tuple[str, str]] = []
+    if tree is not None:
+        skills = skill_folders(files)
+        for folder, skill_file in skills:
+            if _is_late(until):
+                warnings.append(f"the packages of {folder} were not checked in time")
+                break
+            bundled = check_packages(tree, folder, skill_file, until=until)
+            warnings += bundled.warnings
+            for path, hit in bundled.hits:
+                hits.setdefault(path, []).append(hit)
     suspect = _suspect_skills(skills, hits)
     if suspect:
         for file in files:
             if file.kind == "instructions":
-                hits[file.path] += _orders_into(file, suspect)
+                hits.setdefault(file.path, []).extend(_orders_into(file, suspect))
     findings: list[Finding] = []
     for path, found in hits.items():
-        shown = f"{prefix.rstrip('/')}/{path}" if prefix else path
-        findings += build_findings(writable(path), found, source=writable(shown))
+        findings += build_findings(writable(path), found, source=writable(shown(path)))
     findings.sort(
         key=lambda f: (-f.severity.rank, -f.confidence.rank, f.path or "", f.rule_id)
     )
+    finished = datetime.now(timezone.utc)
     result = ScanResult(
         id=new_scan_id(started),
         kind="audit",
         status=ScanStatus.COMPLETED,
-        target=root.resolve().name if str(root) == os.curdir else str(root),
+        target="",
         started_at=started,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=finished,
         tool_version=__version__,
         findings=findings,
-        warnings=[writable(warning) for warning in warnings],
+        warnings=[" ".join(visible(writable(warning)).split()) for warning in warnings],
     )
     result.stats.endpoints = len(files)
     result.stats.findings = len(findings)
     result.stats.by_severity = result.counts()
-    result.stats.duration_s = time.monotonic() - clock
+    result.stats.duration_s = max(0.0, (finished - started).total_seconds())
     return result
 
 
-__all__ = ["audit_path"]
+__all__ = ["audit_files", "audit_path", "skill_folders"]

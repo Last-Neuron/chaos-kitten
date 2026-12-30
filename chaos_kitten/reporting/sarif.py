@@ -300,7 +300,12 @@ def _result(
             }
         ]
     }
-    source = _artifact_location(finding.source.file) if finding.source else None
+    source = None
+    if finding.source is not None:
+        file = finding.source.file  # an address when the file was fetched to check it
+        source = (
+            {"uri": file} if file.startswith("https://") else _artifact_location(file)
+        )
     if finding.source is not None and source is not None:
         location["physicalLocation"] = {
             "artifactLocation": source,

@@ -21,6 +21,7 @@ COMMANDS = (
     "init",
     "scan",
     "audit",
+    "fetch-audit",
     "profiles",
     "report",
     "accept",

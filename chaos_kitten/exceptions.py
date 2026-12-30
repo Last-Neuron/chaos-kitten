@@ -31,6 +31,16 @@ class SpecError(ChaosKittenError):
     """An API specification could not be loaded or understood."""
 
 
+class AddressError(ChaosKittenError):
+    """A web address is not one that Chaos Kitten downloads from."""
+
+
+class FetchError(ChaosKittenError):
+    """A file could not be downloaded, or is not what it should be."""
+
+    exit_code = 3
+
+
 class ProfileError(ChaosKittenError):
     """An attack profile is invalid."""
 
@@ -86,6 +96,7 @@ ChaosKittenReportingError = ReportError
 ChaosKittenNetworkError = ScanError
 
 __all__ = [
+    "AddressError",
     "AuthError",
     "ChaosKittenConfigError",
     "ChaosKittenError",
@@ -94,6 +105,7 @@ __all__ = [
     "ChaosKittenReportingError",
     "ConfigError",
     "DependencyError",
+    "FetchError",
     "LLMError",
     "ProfileError",
     "ReportError",
