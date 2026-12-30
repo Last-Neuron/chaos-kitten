@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
 ### Added
 
 - **Audit: look-alike letters.** `chaos-kitten audit` reports a word, an address, a command,
@@ -340,5 +342,6 @@ Read [Migrating from 0.x to 1.0](docs/project/migration-0.x-to-1.0.md). In short
 Pre-1.0 development versions (LLM-driven agent built on LangChain/LangGraph). Never
 published to PyPI.
 
+[1.2.0]: https://github.com/Last-Neuron/chaos-kitten/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Last-Neuron/chaos-kitten/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Last-Neuron/chaos-kitten/releases/tag/v1.0.0
