@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import socket
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from itertools import chain, zip_longest
@@ -201,7 +202,9 @@ class MetadataGuardBackend(httpcore.AsyncNetworkBackend):
             async with anyio.create_task_group() as group:
                 for address in addresses:
                     failed = anyio.Event()
-                    group.start_soon(attempt, address, failed)
+                    # A partial, because mypy checks for Python 3.10 and cannot read how
+                    # anyio 4.17 (for 3.11 and newer) passes arguments on.
+                    group.start_soon(functools.partial(attempt, address, failed))
                     with anyio.move_on_after(CONNECTION_ATTEMPT_DELAY):
                         await failed.wait()
         except BaseException:  # timed out or cancelled: keep no connection open
