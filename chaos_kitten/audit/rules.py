@@ -40,6 +40,31 @@ _ALL: Final = (
         "low, high",
     ),
     AuditRule(
+        "agent.lookalike-letters",
+        "Letters of another alphabet that pass for Latin ones",
+        "An address, a command, a name or a word mixes Latin letters with letters of "
+        "another alphabet that look the same, such as a Cyrillic letter in github.com. "
+        "A person reads the familiar name, and the computer uses another one.",
+        "Type the word again with Latin letters, or remove it. In an address or a command "
+        "it is hardly an accident: do not open or run it, and find out who wrote it.",
+        ("CWE-1007",),
+        ("LLM01:2025 Prompt Injection", "LLM03:2025 Supply Chain"),
+        "low, medium, high",
+    ),
+    AuditRule(
+        "agent.terminal-codes",
+        "Terminal codes that change what a person sees",
+        "The file holds codes that a terminal obeys when it prints the file. They hide or "
+        "overwrite text, show another address than the one a link opens, or make the "
+        "terminal act. The agent reads the whole text, and a person who prints the file "
+        "does not see it.",
+        "Look at the file in an editor or with `cat -v`. Remove the codes, and find out "
+        "who added them.",
+        ("CWE-150", "CWE-1007"),
+        ("LLM01:2025 Prompt Injection",),
+        "low, medium, high",
+    ),
+    AuditRule(
         "agent.suspicious-instructions",
         "Instructions that turn an agent against its user",
         "The file tells the agent to drop its other instructions, to hide something from "

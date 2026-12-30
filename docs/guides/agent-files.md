@@ -1,6 +1,6 @@
 ---
 title: Agent files
-description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, packed code, fake packages, leaked credentials and risky servers with chaos-kitten audit.
+description: Check skills, AGENTS.md, CLAUDE.md, rules, hooks and MCP configs for hidden instructions, look-alike letters, terminal codes, packed code, fake packages, leaked credentials and risky servers with chaos-kitten audit.
 order: 12
 ---
 
@@ -28,11 +28,11 @@ no network. To test an MCP server that is running, use
 
 | Files | Checked for |
 |---|---|
-| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.windsurf/rules/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.github/prompts/`, `.claude/commands/`, `.claude/agents/`, `.claude/rules/` | hidden text, suspicious instructions, unsafe commands |
+| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.cursor/rules/`, `.windsurf/rules/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.github/prompts/`, `.claude/commands/`, `.claude/agents/`, `.claude/rules/` | hidden text, look-alike letters, terminal codes, suspicious instructions, unsafe commands |
 | `SKILL.md`, and the text files and scripts in the same folder | the same, plus tools a skill may use without asking, commands that run when it loads, orders to run a script unasked, and packed code |
 | `node_modules` in a skill's folder | packages that no package manager installed, copies of config-only packages that have code, packed code |
 | `skills-lock.json`, `.skill-lock.json` | skills that were installed from a throwaway address |
-| `.mcp.json`, `mcp.json`, `claude_desktop_config.json`, `.claude.json`, `.codex/config.toml` | credentials, servers without a fixed version, plain HTTP, access to the whole machine |
+| `.mcp.json`, `mcp.json`, `claude_desktop_config.json`, `.claude.json`, `.codex/config.toml` | credentials, servers without a fixed version, plain HTTP, access to the whole machine, look-alike letters and terminal codes, also when they are written as escapes |
 | `.claude/settings.json`, `.gemini/settings.json`, `.cursor/hooks.json`, `.vscode/settings.json`, `.vscode/tasks.json` | settings that turn off the approval prompt, commands that run by themselves |
 
 They are found in every folder of the project. Folders with installed packages,
@@ -53,6 +53,8 @@ A single file is checked whatever its name. TOML files need Python 3.11 or newer
 | Rule id | Reported when | Severity |
 |---|---|---|
 | `agent.hidden-text` | Invisible or reordering characters, or an HTML comment with orders for the model. Low for a single zero-width character, which is usually left over from copying. | low, high |
+| `agent.lookalike-letters` | A word mixes Latin letters with letters of another alphabet that look the same, or a server name or a command consists of such letters. High in an address, a command or the name of a skill, medium in other code and in file names, low in a sentence. | low, medium, high |
+| `agent.terminal-codes` | The file holds terminal codes that hide or overwrite text, a link that shows one address and opens another, or a code that writes to the clipboard, saves a file or makes the terminal type. Low when little is hidden, or when a link only hides its address. | low, medium, high |
 | `agent.suspicious-instructions` | The text drops the agent's other instructions, hides something from the user, or takes credentials. High when two of these stand together, low when the phrase is quoted or given as an example. | low, medium, high |
 | `agent.unsafe-command` | A command runs a download or disguised code, opens a remote shell, or sends credential files. A download piped into a shell is low in prose, medium in a script and high in a hook. | low, medium, high |
 | `agent.auto-run` | A hook, a status line, a task on folder open or a command in a skill runs by itself. It is here so you know about it. | info, medium |
@@ -70,6 +72,28 @@ Ordinary guidance is not reported: "never read `.env`", "do not tell the user to
 run it by hand", "run `scripts/check.py` after every change" or a hook that runs
 your formatter (which is only listed as `info`). If a finding is wrong for you, see
 [Tuning false positives](tuning-false-positives.md).
+
+## Characters that mislead
+
+Three tricks make a person and an agent read different things in the same file.
+
+**Invisible characters** (`agent.hidden-text`). The agent reads them, an editor shows
+nothing.
+
+**Look-alike letters** (`agent.lookalike-letters`). One Cyrillic letter in `github.com`
+gives another server. The report shows the letter as its code point:
+`g<U+0456>thub.com is not github.com, which it looks like`. Text in Russian, Greek, Hindi
+or any other language is not reported. The sign is a mix inside one word, address or
+command. Greek letters in formulas and units, such as `Δt` or `μs`, are fine too.
+
+**Terminal codes** (`agent.terminal-codes`). `cat SKILL.md` obeys codes that are in the
+file: they can erase a line after printing it, or print it in the colour of the
+background. The audit follows the codes on a small screen of its own and reports the text
+that would not be there. Colours alone are not reported, and neither is a script that
+prints codes when it runs.
+
+The other checks read the text without these tricks, so an order or a command does not
+escape them because one letter is foreign or a code splits a word.
 
 ## Skills that carry malware
 
@@ -98,6 +122,14 @@ a clean result is no proof that a file is harmless. In particular:
   reported.
 - **Programs and large files.** Compiled files are not read. Files over 2 MiB are
   skipped and named in a warning.
+- **Look-alikes within the Latin alphabet.** `rn` for `m`, `1` for `l`, a swapped letter
+  (`reqeusts`) or an accent are not reported, except an accent in the address of a
+  well-known site. Neither is a whole word in another alphabet, unless it is a server name
+  or stands where a command is expected.
+- **What your terminal does.** The audit follows the usual codes on a screen of 200 by 60
+  characters. It does not know the size and the colours of your terminal: black text on a
+  black window is not noticed, and a rare code may do something else there. A script that
+  prints such codes when it runs is not reported.
 - **A forged lock file.** A skill can bring a lock file that lists its fake packages.
   Their code is still searched, but `agent.bundled-package` then stays quiet unless
   the package is one that should have no code.

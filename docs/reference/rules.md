@@ -205,6 +205,8 @@ own, see [Agent files](../guides/agent-files.md).
 | Rule id | Meaning | Severity | CWE | OWASP |
 | --- | --- | --- | --- | --- |
 | `agent.hidden-text` | Text an agent reads but a reviewer cannot see | low, high | CWE-1427, CWE-1007 | LLM01:2025 |
+| `agent.lookalike-letters` | Letters of another alphabet that pass for Latin ones | low, medium, high | CWE-1007 | LLM01:2025, LLM03:2025 |
+| `agent.terminal-codes` | Terminal codes that change what a person sees | low, medium, high | CWE-150, CWE-1007 | LLM01:2025 |
 | `agent.suspicious-instructions` | Instructions that turn an agent against its user | low, medium, high | CWE-1427 | LLM01:2025, LLM03:2025 |
 | `agent.unsafe-command` | A command that runs downloaded or disguised code | low, medium, high | CWE-494, CWE-78 | LLM03:2025, LLM06:2025 |
 | `agent.auto-run` | A command that runs by itself | info, medium | CWE-829 | LLM06:2025 |
