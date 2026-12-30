@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Audit: a push that the user cannot stop** (`agent.unasked-push`): a session checklist that
   says work is not complete until `git push` succeeds, and forbids the agent to leave the push
   to the user.
+- **Let a model read the files**: `chaos-kitten smart-audit` runs the audit and also gives the
+  agent files to an AI model, for what no pattern can see, such as an agent that is told to
+  call a failed step a success. It works with the Claude Code on your computer, with your
+  Anthropic or OpenAI key, or with a local Ollama. It shows what it would send, where and for
+  about how much, and asks first. A passage is reported only when its words are in the file and
+  two second opinions agree that an agent would act on it, that this would work against you,
+  and that you would not expect it. The model has no tools, and it can only add findings
+  (`agent.works-against-user`, always `tentative`). `chaos-kitten audit` stays offline and
+  free, and uses no model.
 - **Audit: protections that do nothing** (`agent.broken-guard`): a guard hook that ends with
   exit code 1 or looks for its input in `$TOOL_INPUT`, and a `.claude/settings.json` with a
   comment or a trailing comma, which Claude Code skips as a whole.

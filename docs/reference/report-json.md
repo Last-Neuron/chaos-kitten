@@ -78,7 +78,7 @@ The top-level object of the JSON report.
 | --- | --- | --- | --- |
 | `id` | string | yes | Scan id. |
 | `name` | string \| null | no | Optional scan name. |
-| `kind` | `scan` \| `audit` | no | `scan`, or `audit` for a report of `chaos-kitten audit` or `fetch-audit`, where `stats.endpoints` counts files. |
+| `kind` | `scan` \| `audit` | no | `scan`, or `audit` for a report of `chaos-kitten audit`, `fetch-audit` or `smart-audit`, where `stats.endpoints` counts files. |
 | `status` | `pending` \| `running` \| `completed` \| `incomplete` \| `failed` \| `cancelled` | no | Final status, see `ScanStatus`. |
 | `target` | string | yes | Base URL that was scanned. |
 | `spec_source` | string \| null | no | Path or URL of the spec, if one was used. |
@@ -156,7 +156,7 @@ One security issue.
 | `parameter` | string \| null | no | Injected parameter, if any. MCP tool arguments are `params.arguments.<name>`. |
 | `location` | `path` \| `query` \| `header` \| `cookie` \| `body` \| null | no | Where the parameter lives: `path`, `query`, `header`, `cookie`, `body`. |
 | `payload` | string \| null | no | The payload that triggered the finding, if any. |
-| `source` | object \| null | no | File and line, see `SourceLocation`. Only findings of `chaos-kitten audit` and `fetch-audit` have one. |
+| `source` | object \| null | no | File and line, see `SourceLocation`. Only findings of `chaos-kitten audit`, `fetch-audit` and `smart-audit` have one. |
 | `evidence` | object | yes | Proof, see `Evidence`. |
 | `remediation` | string | no | How to fix it. |
 | `references` | list of string | no | Links for further reading. |

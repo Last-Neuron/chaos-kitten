@@ -22,6 +22,7 @@ COMMANDS = (
     "scan",
     "audit",
     "fetch-audit",
+    "smart-audit",
     "profiles",
     "report",
     "accept",

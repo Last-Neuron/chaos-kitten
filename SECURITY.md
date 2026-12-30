@@ -57,6 +57,10 @@ In scope -- vulnerabilities in code shipped by this repository:
 - `chaos-kitten fetch-audit`: reaching an address that is not on the public internet,
   following a redirect to another server, writing or running what it downloaded, or calling
   a skill clean that was not read completely;
+- `chaos-kitten smart-audit`: sending a file without the person's agreement, sending a
+  credential that a masked form should have caught, a file that gets another file of the
+  computer sent, that makes the model's reading run something, that keeps a marked passage out
+  of the result without a word, or that removes a finding of the audit;
 - the GitHub Action (`action.yml`), the release workflows and the container image
   `ghcr.io/last-neuron/chaos-kitten`.
 
